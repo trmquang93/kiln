@@ -202,3 +202,58 @@ fn host_status_reports_keyboard_and_animation_in_one_call() {
     assert_eq!(app.status().keyboard, app.wants_keyboard());
     assert_eq!(app.status().animating, app.is_animating());
 }
+
+// --- screenshot (headless renderer) ---
+
+const BG: [u8; 4] = [0xFA, 0xF8, 0xEF, 0xFF];
+const ACCENT: [u8; 4] = [0xE8, 0x66, 0x3A, 0xFF];
+
+fn px(v: f64) -> u32 {
+    (v * 2.0).round() as u32
+}
+
+fn count(img: &kiln::render::Image, want: [u8; 4]) -> usize {
+    (0..img.height()).flat_map(|y| (0..img.width()).map(move |x| (x, y))).filter(|&(x, y)| img.pixel(x, y) == want).count()
+}
+
+#[test]
+fn screenshot_follows_the_state_checking_a_task_paints_its_box() {
+    let mut a = app();
+    let before = a.screenshot(2.0).unwrap();
+    assert_eq!((before.width(), before.height()), (786, 1704));
+    ok(&mut a, "Toggle:1");
+    let after = a.screenshot(2.0).unwrap();
+    // The check box is accent colored once the task is done (the "All" filter chip already is).
+    assert!(count(&after, ACCENT) > count(&before, ACCENT), "no new accent pixels after Toggle:1");
+    // Each listed action's rect is drawn: the field, chips and rows all differ from the page.
+    for act in ls(&mut a)["actions"].as_array().unwrap() {
+        let r: Vec<f64> = act["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert_ne!(after.pixel(px(r[0] + r[2] - 4.0), px(r[1] + r[3] / 2.0)), BG, "{act}");
+    }
+}
+
+#[test]
+fn screenshot_clips_a_scrolled_list_to_its_area() {
+    let mut a = app();
+    add_many(&mut a, 12);
+    cmd(&mut a, "scroll tasks 150"); // a row straddles the top edge of the area
+    let r = ls(&mut a)["scrolls"][0]["rect"].clone();
+    let (x, y) = (px(r[0].as_f64().unwrap() + 100.0), r[1].as_f64().unwrap());
+    let img = a.screenshot(2.0).unwrap();
+    assert_ne!(img.pixel(x, px(y + 2.0)), BG, "the partly scrolled row shows inside the area");
+    assert_eq!(img.pixel(x, px(y - 3.0)), BG, "but does not bleed above it");
+}
+
+#[test]
+fn screenshot_fits_small_and_landscape_views() {
+    for (w, h, i) in [(320.0, 568.0, Insets { top: 20.0, ..Default::default() }), (852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 })] {
+        let mut rt = Runtime::<Todo>::new("");
+        rt.resize(w, h, i);
+        let img = rt.screenshot(2.0).unwrap();
+        assert_eq!((img.width(), img.height()), ((w * 2.0) as u32, (h * 2.0) as u32));
+        for act in ls(&mut rt)["actions"].as_array().unwrap() {
+            let v: Vec<f64> = act["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+            assert_ne!(img.pixel(px(v[0] + v[2] - 4.0), px(v[1] + v[3] / 2.0)), BG, "{act} on {w}x{h}");
+        }
+    }
+}

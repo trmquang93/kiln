@@ -165,3 +165,27 @@ fn new_game_action_is_listed_and_parses_leniently() {
     assert_eq!(Game2048::parse_action("NewGame"), Some(Action::NewGame));
     assert_eq!(Game2048::parse_action("nope"), None);
 }
+
+// --- screenshot (headless renderer) ---
+
+#[test]
+fn screenshot_shows_the_board_after_a_swipe_and_fits_small_and_landscape_views() {
+    let mut a = app();
+    a.app.game = State::with_cells([0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let before = a.screenshot(2.0).unwrap();
+    assert_eq!((before.width(), before.height()), (786, 1704));
+    cmd(&mut a, "swipe Left");
+    assert_eq!(board(&ls(&mut a))[0], 2);
+    let after = a.screenshot(2.0).unwrap();
+    // The 2 tile moved from the right-most to the left-most cell: its light tile color moves with it.
+    let tile = after.pixel(60, 580);
+    assert_ne!(tile, before.pixel(60, 580), "the cell the tile moved into changed");
+    assert_ne!(after.pixel(740, 580), tile);
+    for (w, h) in [(320.0, 568.0), (852.0, 393.0)] {
+        let mut rt = Runtime::<Game2048>::new("");
+        rt.resize(w, h, if w > h { Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 } } else { INSETS });
+        let img = rt.screenshot(2.0).unwrap();
+        assert_eq!((img.width(), img.height()), ((w * 2.0) as u32, (h * 2.0) as u32));
+        assert_ne!(img.pixel(img.width() / 2, img.height() / 2), img.pixel(2, 2), "{w}x{h}: the board is drawn in the middle");
+    }
+}

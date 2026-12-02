@@ -85,3 +85,77 @@ fn inbox_file_drives_a_running_app() {
     assert_eq!(last["state"]["count"], 2);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// --- screenshot (headless renderer) ---
+
+const BG: [u8; 4] = [0xFA, 0xF8, 0xEF, 0xFF];
+const ACCENT: [u8; 4] = [0xE8, 0x66, 0x3A, 0xFF];
+
+fn centre(a: &Value) -> (u32, u32) {
+    let v: Vec<f64> = a["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    (((v[0] + v[2] / 2.0) * 2.0) as u32, ((v[1] + v[3] / 2.0) * 2.0) as u32)
+}
+
+#[test]
+fn screenshot_draws_what_describe_lists() {
+    let mut a = app();
+    let img = a.screenshot(2.0).unwrap();
+    assert_eq!((img.width(), img.height()), (786, 1704));
+    assert_eq!(img.pixel(2, 2), BG);
+    let d = ls(&mut a);
+    let find = |d: &Value, id: &str| d["actions"].as_array().unwrap().iter().find(|x| x["id"] == id).cloned();
+    // The primary "+" button is drawn in the accent color where describe says it is; "-" is not.
+    let plus = find(&d, "Increment").unwrap();
+    let (x, y) = centre(&plus);
+    assert_eq!(img.pixel(x - 40, y), ACCENT);
+    let minus = find(&d, "Decrement").unwrap();
+    let (x, y) = centre(&minus);
+    assert_ne!(img.pixel(x - 40, y), ACCENT);
+    // After switching tab the "+" button is neither listed nor drawn.
+    ok(&mut a, "Tab:Settings");
+    assert!(find(&ls(&mut a), "Increment").is_none());
+    let img = a.screenshot(2.0).unwrap();
+    let (x, y) = centre(&plus);
+    assert_ne!(img.pixel(x - 40, y), ACCENT);
+}
+
+#[test]
+fn screenshot_command_writes_a_png_and_reports_its_size() {
+    let dir = std::env::temp_dir().join(format!("kiln-shot-counter-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("shot.png");
+    let mut a = app();
+    let r: Value = serde_json::from_str(&a.run_command(&format!("screenshot {}", path.display()))).unwrap();
+    assert_eq!((r["ok"].as_bool(), r["width_px"].as_u64(), r["height_px"].as_u64()), (Some(true), Some(786), Some(1704)), "{r}");
+    let png = std::fs::read(&path).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 786, "IHDR width");
+    let r: Value = serde_json::from_str(&a.run_command(&format!("screenshot {} 1", path.display()))).unwrap();
+    assert_eq!((r["width_px"].as_u64(), r["height_px"].as_u64()), (Some(393), Some(852)), "{r}");
+    for bad in ["screenshot", "screenshot a.png 0", "screenshot a.png x", "screenshot /nonexistent-dir/x.png"] {
+        let r: Value = serde_json::from_str(&a.run_command(bad)).unwrap();
+        assert_eq!(r["ok"], false, "{bad}: {r}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn screenshot_shows_every_listed_action_on_small_and_landscape_views() {
+    for (w, h, i) in [
+        (320.0, 568.0, Insets { top: 20.0, ..Default::default() }),
+        (852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+    ] {
+        let mut rt = Runtime::<Counter>::new("");
+        rt.resize(w, h, i);
+        for tab in ["Counter", "Settings"] {
+            rt.perform(&format!("Tab:{tab}"));
+            let img = rt.screenshot(2.0).unwrap();
+            assert_eq!((img.width(), img.height()), ((w * 2.0) as u32, (h * 2.0) as u32));
+            for a in ls(&mut rt)["actions"].as_array().unwrap() {
+                let (x, y) = centre(a);
+                // Control backgrounds differ from the page background: something is drawn there.
+                assert_ne!(img.pixel(x - 12, y), BG, "{tab} {} on {w}x{h}", a["id"]);
+            }
+        }
+    }
+}
