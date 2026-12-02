@@ -19,6 +19,7 @@ pub mod geom;
 pub mod render;
 pub mod layout;
 pub mod runtime;
+pub mod text;
 pub mod theme;
 pub mod ui;
 
@@ -27,6 +28,7 @@ pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
 pub use runtime::Runtime;
+pub use text::{FontSource, TextEngine};
 pub use ui::{Axis, ButtonKind, Target, Ui};
 
 /// Generates the Swift/Kotlin API for an `App` through UniFFI. Use once, in the app's cdylib crate
@@ -173,6 +175,14 @@ macro_rules! host {
             /// Call whenever the view's size or safe-area insets change.
             pub fn resize(&self, width: f32, height: f32, insets: Insets) {
                 self.rt.lock().unwrap().resize(width, height, $crate::Insets { top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right });
+            }
+
+            /// Gives Rust the font files the host draws text with (TTF/OTF bytes; `bold` falls back to
+            /// `regular`), so wrapping and sizes use real glyph metrics. Call before the first `scene()`;
+            /// false (and nothing changes) if the bytes are not a font. Without it, an app that does not
+            /// embed a font via `App::fonts` measures text approximately.
+            pub fn set_fonts(&self, regular: Vec<u8>, bold: Option<Vec<u8>>) -> bool {
+                self.rt.lock().unwrap().set_fonts($crate::FontSource::from_vecs(regular, bold))
             }
 
             /// Forward a touch / mouse event in view coordinates. True if `scene()` changed.

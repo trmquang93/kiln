@@ -9,7 +9,8 @@ Where things live and which test guards them. Code and tests are the source of t
 | `ui.rs` | immediate-mode `Ui`: draw commands + hit regions, widgets, scroll areas, lists, safe-area helpers |
 | `runtime.rs` | `Runtime<A>`: frame build, pointer/swipe/scroll/keyboard handling, clock, `describe`/`perform` |
 | `agent.rs` | agent command parser, JSON replies, inbox-file pump (`agent-in.txt` / `agent-out.txt`) |
-| `render.rs` | headless PNG renderer (`render` cargo feature: `tiny-skia` + `fontdue`; fonts come from the project's `assets/fonts/`, test font in `kiln/testdata/fonts/`); `Runtime::screenshot`, the `screenshot` agent command |
+| `text.rs` | text engine: shaped measure, wrap (UAX #14), bidi, glyph placement; `FontSource`, `TextEngine`, `measure` / `wrap` for the current app (cargo feature `shaping` = `swash` + `unicode-bidi`, else approximate); `App::fonts()`, `Runtime::set_fonts` |
+| `render.rs` | headless PNG renderer (`render` cargo feature: `tiny-skia` + `fontdue`; draws the glyphs `text.rs` shaped; fonts come from `App::fonts()` or the project's `assets/fonts/`, test font in `kiln/testdata/fonts/`); `Runtime::screenshot`, the `screenshot` agent command |
 | `cli.rs` | headless `reflex` driver, `cli::run::<App>()` |
 | `draw.rs`, `geom.rs`, `anim.rs`, `theme.rs` | draw commands and input types; rects, insets, edges; easing; colours |
 | `lib.rs` | re-exports and the `host!` macro that generates the UniFFI `UiApp` surface |
@@ -27,7 +28,8 @@ Where things live and which test guards them. Code and tests are the source of t
 ## Which test guards what
 | Area | Test |
 | --- | --- |
-| widgets, text wrapping | `#[cfg(test)]` in `kiln/src/ui.rs` |
+| widgets, approximate wrap | `#[cfg(test)]` in `kiln/src/ui.rs` |
+| text engine: kerning, wrap, bidi order, fallback glyphs, font hand-over | `#[cfg(test)]` in `kiln/src/text.rs`, flows in `kiln/tests/text_flows.rs` (describe/perform, pixels, small and landscape) |
 | pointer, scroll, runtime | `#[cfg(test)]` in `kiln/src/runtime.rs` |
 | renderer: pixels of round rects, clips, text, tinted images | `#[cfg(test)]` in `kiln/src/render.rs` |
 | `screenshot` against `describe()`, small/landscape sizes | `screenshot_*` tests in `examples/<app>/tests/flows.rs` |

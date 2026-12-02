@@ -73,7 +73,8 @@ pub(crate) fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
 impl<A: App> Runtime<A> {
     /// JSON: `screen`, `dark`, visible `texts`, available `actions` (id, label, rect), `fields`
     /// (text fields: id, value, focused), `scrolls` (areas: axis, offset, max_offset, content/viewport size),
-    /// `nodes` (the accessibility tree, see `a11y`), `keyboard` and `state`.
+    /// `nodes` (the accessibility tree, see `a11y`), `keyboard`, `text_metrics` (`font` when text is
+    /// measured with the project's font, `approximate` otherwise) and `state`.
     pub fn describe(&mut self) -> String {
         self.settle();
         let frame = self.frame();
@@ -142,6 +143,7 @@ impl<A: App> Runtime<A> {
             "scrolls": scrolls,
             "nodes": nodes,
             "keyboard": focus.is_some(),
+            "text_metrics": self.text.metrics_name(),
             "state": self.app.state(),
         });
         // Swipes work wherever the app reacts to them; list them so agents discover them.

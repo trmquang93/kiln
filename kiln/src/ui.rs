@@ -6,29 +6,13 @@ use crate::geom::{Edges, Insets, Rect};
 use crate::theme::{with_alpha, Theme};
 use std::collections::HashMap;
 
-pub const LINE_HEIGHT: f32 = 1.35;
-pub const GLYPH_WIDTH: f32 = 0.5;
+pub use crate::text::{GLYPH_WIDTH, LINE_HEIGHT};
 pub const TAB_H: f32 = 56.0;
 
-/// Greedy word wrap using an approximate glyph width (hosts never measure text).
+/// Greedy word wrap with the app's text engine: real glyph metrics when the app provides a font
+/// (`App::fonts()`), else an approximate glyph width. Regular weight.
 pub fn wrap(text: &str, width: f32, size: f32) -> Vec<String> {
-    let max_chars = ((width / (size * GLYPH_WIDTH)).floor() as usize).max(1);
-    let mut lines = Vec::new();
-    for para in text.split('\n') {
-        let mut line = String::new();
-        for word in para.split_whitespace() {
-            let len = line.chars().count() + word.chars().count() + usize::from(!line.is_empty());
-            if !line.is_empty() && len > max_chars {
-                lines.push(std::mem::take(&mut line));
-            }
-            if !line.is_empty() {
-                line.push(' ');
-            }
-            line.push_str(word);
-        }
-        lines.push(line);
-    }
-    lines
+    crate::text::wrap(text, width, size, false)
 }
 
 pub fn paragraph_height(text: &str, width: f32, size: f32) -> f32 {
@@ -339,18 +323,15 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         let size = 17.0;
         let inner = Rect::new(r.x + 14.0, r.y, (r.w - 28.0).max(0.0), r.h);
+        // Show the tail when the value is wider than the field.
+        let shown = crate::text::tail_that_fits(value, inner.w, size, false);
         if value.is_empty() {
             self.text(placeholder, inner, size, false, muted, TextAlign::Left);
         } else {
-            // Show the tail when the value is wider than the field.
-            let max_chars = ((inner.w / (size * GLYPH_WIDTH)).floor() as usize).max(1);
-            let n = value.chars().count();
-            let shown: String = if n > max_chars { value.chars().skip(n - max_chars).collect() } else { value.to_string() };
-            self.text(shown, inner, size, false, text, TextAlign::Left);
+            self.text(shown.clone(), inner, size, false, text, TextAlign::Left);
         }
         if focused {
-            let n = value.chars().count().min(((inner.w / (size * GLYPH_WIDTH)).floor() as usize).max(1));
-            let cx = (inner.x + n as f32 * size * GLYPH_WIDTH + 1.0).min(inner.right());
+            let cx = (inner.x + crate::text::measure(&shown, size, false) + 1.0).min(inner.right());
             self.fill(Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
         }
         self.fields.push(FieldInfo { id: id.to_string(), rect: r, value: value.to_string() });

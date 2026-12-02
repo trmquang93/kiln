@@ -1,6 +1,7 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
 use crate::draw::{Dir, ImageAsset, Input};
+use crate::text::FontSource;
 use crate::ui::Ui;
 use serde_json::Value;
 
@@ -82,6 +83,15 @@ pub trait App: Send + Sized + 'static {
     /// Bundled PNG icons (white on transparent), referenced by name from `ui.image`.
     fn images() -> Vec<ImageAsset> {
         Vec::new()
+    }
+
+    /// The project's font files (TTF/OTF; kiln embeds none), so layout wraps and sizes text with
+    /// real glyph metrics instead of the approximate `GLYPH_WIDTH` per character:
+    /// `Some(FontSource::new(include_bytes!("../assets/fonts/Inter-Regular.otf"), None))`.
+    /// Headless runs (`reflex`, `cargo test`) also pick up `<crate>/assets/fonts` when this is `None`.
+    /// The host must draw with the same font for pixels to match; see README "Text".
+    fn fonts() -> Option<FontSource> {
+        None
     }
 
     /// Debug aid for screenshots: `-autoplay N` on iOS, `--ei autoplay N` on Android.

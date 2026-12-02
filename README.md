@@ -13,7 +13,7 @@ Make kiln the best place for an agent to build, test and prove an app, so a huma
 - **Fast, exact feedback.** Tests are `cargo test` and run in microseconds, with no simulator.
 - **The compiler checks the agent's work.** Types and the `Action` enum turn mistakes into compile errors.
 - **The agent can verify itself.** `describe()` is built from the frame being drawn, so it cannot drift from the pixels.
-- **The agent can prove it to a human.** `screenshot out.png` renders the frame to a PNG headlessly, to attach to each change (text is approximate until real text layout lands).
+- **The agent can prove it to a human.** `screenshot out.png` renders the frame to a PNG headlessly, to attach to each change (text comes from the same engine that laid the screen out, see Text).
 - **Small, consistent API.** Easy for an agent to hold in context and to document in a skill.
 
 Not a goal: matching Flutter's ecosystem (maps, payments, video, plugins). Use a native-widget escape hatch for those.
@@ -79,16 +79,17 @@ available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer ev
 ## Headless screenshots
 
 `screenshot <out.png> [scale]` (default 2 pixels per point, size from `--size`) rasterizes the settled frame with
-`tiny-skia` (anti-aliased round rects, nested clips, tinted template images) and `fontdue` with a font the
-project provides: kiln embeds none. Put a `.ttf`/`.otf` in `<app crate>/assets/fonts/` (a file named `*Bold*` is the
-bold face; one file serves for both; the examples ship Inter, SIL OFL) or pass `--fonts DIR` / set `KILN_FONTS`. The
-renderer lives in `kiln/src/render.rs` behind the `render` cargo
+`tiny-skia` (anti-aliased round rects, nested clips, tinted template images) and `fontdue`, drawing the glyphs
+that kiln's text engine shaped (see Text) with a font the project provides: kiln embeds none. Put a `.ttf`/`.otf` in
+`<app crate>/assets/fonts/` (a file named `*Bold*` is the bold face; one file serves for both; the examples ship Inter,
+SIL OFL) or pass `--fonts DIR` / set `KILN_FONTS`. The renderer lives in `kiln/src/render.rs` behind the `render` cargo
 feature: the reflex binaries have it on by default, device builds pass `--no-default-features` (the scaffolded
 build scripts do) so the app does not carry it. `Runtime::screenshot(scale)` returns the pixels to tests.
-Shapes, clips and images match the hosts. **Text does not match a device exactly**: the font and its metrics are not the
-system font's, symbols Inter lacks are mapped to a close glyph or an empty square, and the host text-width
-approximation still drives wrapping. Use the PNG to check layout, colors and what is on screen, not text pixels
-(real text layout is roadmap item 1).
+Shapes, clips and images match the hosts. **Text matches the layout, not a device's glyph pixels**: lines are wrapped,
+sized and aligned by the same shaped metrics `describe()` reports, but the hosts still paint each line with the system
+font unless they load the project's font (roadmap item 1), so glyph shapes and widths on a device differ slightly,
+and symbols the font lacks show as a close glyph or an empty square. Read the PNG for layout, wrapping, clipping,
+colors and what is on screen; do not compare text pixels with a device screenshot.
 
 ## Adopt it in your project
 
@@ -128,10 +129,29 @@ state matched the screenshot on both, and a real touch on Android changed the fi
 ## Design
 
 - **Canvas, not native widgets.** Rust emits `RoundRect | Text | Image` commands in points; hosts only scale and paint.
-  Wrapping is done in Rust with an approximate glyph width, so text metrics differ slightly per platform.
+  Wrapping is done in Rust from shaped glyph metrics of the project's font (approximate without one), so hosts never measure.
 - **Immediate mode.** `view()` rebuilds the frame; a widget draws and registers its hit region in one call, so what is drawn and what is tappable cannot disagree.
 - **Rust owns time.** `Cx::animate(ms)` / `Ui::animate_until`; hosts loop frames only while `is_animating()`. Agents' `describe`/`perform` fast-forward the clock, so tests never sleep.
 - **Actions are the API.** Every action has a stable string id; `describe()` lists only actions that are really on screen. This is the agent interface, and humans use the same actions with their fingers.
+
+## Text
+
+Wrapping, sizes and caret positions come from a text engine in Rust (`kiln/src/text.rs`), not from the hosts. Given the
+project's font it **shapes** (`swash`: kerning, ligatures, Arabic joining), breaks lines at Unicode break opportunities
+(UAX #14, so CJK breaks between characters; a word wider than the line breaks between letters), orders mixed-direction
+text (`unicode-bidi`, Hebrew/Arabic) and measures in points. `ui.paragraph`, layout `text(..)` nodes and the text field
+all use it, so the widget API is unchanged. Where the font comes from: `App::fonts()` (e.g. `include_bytes!`), else
+`UiApp::set_fonts(..)` from a host that bundles it, else (headless only) `<crate>/assets/fonts`. An app with none keeps
+the old approximation (half the size per character) and `describe()["text_metrics"]` says `"approximate"` instead of
+`"font"`: check that first when wrapping looks off. The headless PNG draws exactly the glyphs the engine shaped.
+
+What still differs from a device: the hosts paint each line with the system font (SF / Roboto) unless they load the same
+file, so on a device lines are never re-wrapped, but glyph widths can be a few percent off and a line can end a few points
+earlier or later than in the PNG; vertical metrics (baseline inside the line box) are the host's. An agent should trust the
+PNG and `describe()` rects for wrapping, line count, heights and what fits, and not for exact glyph shapes or sub-point
+positions. The cargo feature `shaping` (default) is the size cost: `todo`'s arm64 iOS release library goes from 1.04 MB to 1.55 MB
+(+0.5 MB; 0.99 to 1.44 MB size-optimised, stripped, LTO). `kiln = { default-features = false }` drops it (+4% over the
+old library) and every app is then measured approximately.
 
 ## Text input
 
@@ -141,7 +161,7 @@ space dismisses. The host watches `wants_keyboard()`, shows the system keyboard 
 (iOS `UIKeyInput`, Android `InputConnection`) and forwards committed text and keys. The keyboard counts as a bottom
 inset, so Rust lays out above it. Agents: `focus <field>`, `type <text>`, `key Backspace|Enter`; `describe()` lists `fields`
 and `keyboard`. Limits for now: caret is always at the end (no selection, cursor moves, marked-text underline) and its
-x position uses the approximate glyph width, so it can sit a few points off.
+x position is measured from the shown text with the same engine (the field shows the end of a long value).
 
 ## Scrolling
 
@@ -221,8 +241,8 @@ ui.list("rows", l["list"], 64.0, n, |ui, i, r| ..);
 ```
 
 Fixed `w`/`h`, `grow(n)` (like CSS `flex: n`), `min_*`/`max_*`, `gap`, `pad`/`pad_xy`/`insets`, `align` / `align_self`
-(`Stretch` default), `justify` (`Start|Center|End|SpaceBetween|..`); `text(..)` nodes size and wrap from the same approximate
-text measure as `ui.paragraph`. Children never shrink by default: on a small screen the `grow` item (a list) gets 0
+(`Stretch` default), `justify` (`Start|Center|End|SpaceBetween|..`); `text(..)` nodes size and wrap with the same text engine
+as `ui.paragraph` (see Text). Children never shrink by default: on a small screen the `grow` item (a list) gets 0
 and fixed controls keep their tappable size. Solve into `ui.safe` or `ui.safe_edges(..)`, or into `ui.viewport` with
 `.insets(ui.insets)` on the root. Rects are not rounded. Keys are unique per tree (`layout["x"]` panics, listing the known keys,
 on a typo). `counter` and `todo` use it. Cost: about 130-145 KB on a stripped, LTO, size-optimised arm64 library, and
@@ -252,8 +272,10 @@ booted simulators / attached devices and says so. `--device` for iOS builds for 
 
 Ordered by how much each helps "agent builds, human verifies the result".
 
-1. **Real text layout** (shaping, fonts, RTL) in Rust (e.g. `cosmic-text` / `parley`), so the headless PNG matches the
-   device and the approximate glyph width goes away.
+1. **Hosts draw with the project's font.** Text is measured and shaped in Rust (see Text), but the iOS and Android hosts
+   still paint with the system font. They should bundle the font file, pass its bytes to `UiApp::set_fonts` (exists, no
+   host calls it yet) and paint with it, so device glyphs match the PNG; also an `App::fonts()` that avoids embedding the
+   font twice.
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
 3. Scrolling extras: variable-height virtualized rows; a gesture arena to replace the fixed tap/scroll slop

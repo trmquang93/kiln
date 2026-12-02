@@ -99,7 +99,7 @@ Coordinates are points. Draw and hit region are registered in the same call.
 |---|---|
 | Screen areas | `ui.viewport` (whole), `ui.safe` (minus insets), `ui.safe_edges(Edges::TOP \| ..)`, `ui.insets` |
 | Layout | `Stack::new(rect)` then `.row(h)`, `.gap(g)`, `.y()`, `.remaining()`; `Rect::{inset, columns(n, gap), centered_w, intersect}` |
-| Text | `ui.label(s, r, size, bold)`, `ui.muted(..)`, `ui.paragraph(s, r, size, color)` (wraps, returns height), `ui.text(.., TextAlign)` |
+| Text | `ui.label(s, r, size, bold)`, `ui.muted(..)`, `ui.paragraph(s, r, size, color)` (wraps, returns height), `ui.text(.., TextAlign)`; layout `text(s, size)` nodes wrap too. Measured with the project's font (`App::fonts()` / `assets/fonts`); `describe()["text_metrics"]` is `font` or `approximate` |
 | Shapes, icons | `ui.card(r)`, `ui.fill(r, radius, color)`, `ui.image(name, r, tint)` (PNG from `App::images`) |
 | Tappable | `ui.button(r, label, ButtonKind::{Primary,Secondary,Danger}, action)`, `ui.toggle_row(r, label, on, action)`, `ui.hit(r, action)` on any region, `ui.tab_bar(&[(label, action, selected)])` returns the content rect |
 | Not tappable | `ui.disabled_button(r, label)`: not an action, so agents do not see it |

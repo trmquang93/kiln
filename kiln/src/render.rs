@@ -2,15 +2,17 @@
 //! Behind the `render` cargo feature, so device builds do not carry it; the reflex CLI has it.
 //!
 //! Shapes, clipping and template images follow the host contract exactly (`draw.rs`): the same
-//! frame an iOS or Android host paints. Text is the one approximation: it uses a font file the
-//! project provides (`<project>/assets/fonts/`, see `Fonts::for_project`) and its own metrics, so
-//! glyph shapes, widths and baselines differ slightly from the system font on a device (real text
-//! layout is a roadmap item). kiln embeds no font. Use the PNG to check layout,
-//! colors, clipping and what is on screen, not to compare text pixel for pixel.
+//! frame an iOS or Android host paints. Text is shaped by the same engine layout measured with
+//! (`text::TextEngine`, the project's font; kiln embeds none) and rasterized by `fontdue`, so lines
+//! break and align exactly as Rust laid them out. A host that draws with the system font instead
+//! differs in glyph shapes and widths: use the PNG to check layout, colors, clipping and what is on
+//! screen, not to compare text pixel for pixel.
 use crate::app::App;
 use crate::draw::{Argb, DrawCmd, ImageAsset, TextAlign};
 use crate::runtime::Runtime;
+use crate::text::{FontSource, TextEngine};
 use std::collections::HashMap;
+use std::sync::Arc;
 use tiny_skia::{FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect as SkRect, Transform};
 
 /// Largest output side in pixels, so a typo like `screenshot x.png 500` cannot allocate gigabytes.
@@ -60,63 +62,43 @@ fn decode_images(images: &[ImageAsset]) -> HashMap<String, Pixmap> {
     images.iter().filter_map(|a| Pixmap::decode_png(&a.png).ok().map(|p| (a.name.clone(), p))).collect()
 }
 
-/// The regular and bold fonts used for text.
+/// The fonts used to rasterize text, and the engine that shapes it (the same one layout measures with).
 pub struct Fonts {
     regular: fontdue::Font,
     bold: fontdue::Font,
+    engine: Arc<TextEngine>,
 }
 
 impl Fonts {
     /// From font file bytes (TTF/OTF). `bold` falls back to `regular` when `None`.
     pub fn from_bytes(regular: &[u8], bold: Option<&[u8]>) -> Result<Fonts, String> {
+        Fonts::from_source(FontSource::from_vecs(regular.to_vec(), bold.map(<[u8]>::to_vec)))
+    }
+
+    /// From a font source; shapes with a fresh `TextEngine` over the same files.
+    pub fn from_source(source: FontSource) -> Result<Fonts, String> {
+        let engine = Arc::new(TextEngine::new(source)?);
+        Fonts::with_engine(engine)
+    }
+
+    /// Rasterizes with the fonts `engine` shapes with, so the PNG matches the measured layout.
+    pub fn with_engine(engine: Arc<TextEngine>) -> Result<Fonts, String> {
+        let source = engine.source().ok_or("no font to draw text with: the app provides none (App::fonts or <project>/assets/fonts)")?;
         let load = |bytes: &[u8]| fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(|e| e.to_string());
-        Ok(Fonts { regular: load(regular)?, bold: load(bold.unwrap_or(regular))? })
+        let regular = load(&source.regular)?;
+        let bold = load(source.bold.as_deref().unwrap_or(&source.regular))?;
+        Ok(Fonts { regular, bold, engine })
     }
 
-    /// Loads every `.ttf` / `.otf` in `dir`: a file whose name contains "bold" (e.g. `Inter-SemiBold.otf`,
-    /// `Roboto-Bold.ttf`) or "semibold" is the bold face, the first other file is the regular one.
-    /// One file alone serves for both.
+    /// Loads every `.ttf` / `.otf` in `dir` (see `FontSource::from_dir`).
     pub fn from_dir(dir: &std::path::Path) -> Result<Fonts, String> {
-        let mut files: Vec<_> = std::fs::read_dir(dir)
-            .map_err(|e| format!("cannot read font folder {}: {e}", dir.display()))?
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| matches!(p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref(), Some("ttf" | "otf")))
-            .collect();
-        files.sort();
-        let is_bold = |p: &std::path::PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("bold"));
-        let regular = files.iter().find(|p| !is_bold(p)).or(files.first()).ok_or_else(|| format!("no .ttf or .otf font in {}", dir.display()))?;
-        let bold = files.iter().find(|p| is_bold(p));
-        let read = |p: &std::path::PathBuf| std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()));
-        let bold_bytes = bold.map(read).transpose()?;
-        Fonts::from_bytes(&read(regular)?, bold_bytes.as_deref())
+        Fonts::from_source(FontSource::from_dir(dir)?)
     }
 
-    /// The project's fonts: the folder in `KILN_FONTS` (reflex `--fonts DIR`), else
-    /// `$CARGO_MANIFEST_DIR/assets/fonts` (set by `cargo run` / `cargo test` for the app's crate),
-    /// else `./assets/fonts`.
+    /// The project's fonts (see `FontSource::for_project`).
     pub fn for_project() -> Result<Fonts, String> {
-        let dir = match (std::env::var_os("KILN_FONTS"), std::env::var_os("CARGO_MANIFEST_DIR")) {
-            (Some(d), _) => std::path::PathBuf::from(d),
-            (None, Some(m)) => std::path::Path::new(&m).join("assets/fonts"),
-            (None, None) => std::path::PathBuf::from("assets/fonts"),
-        };
-        Fonts::from_dir(&dir).map_err(|e| format!("{e}; screenshots need a font the project provides: put a .ttf/.otf (e.g. Inter, SIL OFL) in <project>/assets/fonts or pass --fonts DIR"))
+        Fonts::from_source(FontSource::for_project()?)
     }
-}
-
-/// The char to draw for `ch`: Inter lacks some symbols apps use, so map the known ones to a close
-/// glyph and anything else it cannot draw to an empty square instead of the font's notdef box.
-fn drawable(font: &fontdue::Font, ch: char) -> char {
-    if ch.is_whitespace() || font.lookup_glyph_index(ch) != 0 {
-        return ch;
-    }
-    let near = match ch {
-        '\u{2715}' | '\u{2716}' | '\u{2573}' => '\u{00D7}',
-        '\u{2714}' => '\u{2713}',
-        _ => '\u{25A1}',
-    };
-    if font.lookup_glyph_index(near) != 0 { near } else { '?' }
 }
 
 struct Canvas {
@@ -231,8 +213,8 @@ impl Canvas {
         }
         let font = if bold { &self.fonts.bold } else { &self.fonts.regular };
         let Some(lm) = font.horizontal_line_metrics(size) else { return };
-        let chars: Vec<char> = text.chars().map(|ch| drawable(font, ch)).collect();
-        let width: f32 = chars.iter().map(|&ch| font.metrics(ch, size).advance_width).sum();
+        let Some(line) = self.fonts.engine.shape_line(text, size, bold) else { return };
+        let width = line.width;
         let left = match align {
             TextAlign::Left => x,
             TextAlign::Center => x + (w - width) / 2.0,
@@ -244,12 +226,10 @@ impl Canvas {
         let (pw, ph) = (self.pixmap.width() as i32, self.pixmap.height() as i32);
         let stride = pw as usize;
         let data = self.pixmap.pixels_mut();
-        let mut pen = left;
-        for ch in chars {
-            let (m, bitmap) = font.rasterize(ch, size);
-            let gx = (pen + m.xmin as f32).round() as i32;
-            let gy = baseline as i32 - m.ymin - m.height as i32;
-            pen += m.advance_width;
+        for glyph in &line.glyphs {
+            let (m, bitmap) = font.rasterize_indexed(glyph.id, size);
+            let gx = (left + glyph.x + m.xmin as f32).round() as i32;
+            let gy = (baseline - glyph.y).round() as i32 - m.ymin - m.height as i32;
             for row in 0..m.height {
                 let py = gy + row as i32;
                 if py < 0 || py >= ph {
@@ -283,7 +263,9 @@ impl<A: App> Runtime<A> {
     pub fn screenshot(&mut self, scale: f32) -> Result<Image, String> {
         self.settle();
         let frame = self.frame();
-        render(&frame.cmds, &A::images(), Fonts::for_project()?, self.width, self.height, scale)
+        // The engine layout measured with; apps without a font fall back to the project's folder (or say so).
+        let fonts = if self.text.source().is_some() { Fonts::with_engine(self.text.clone())? } else { Fonts::for_project()? };
+        render(&frame.cmds, &A::images(), fonts, self.width, self.height, scale)
     }
 
     /// Agent command: `screenshot <out.png> [scale]` writes a PNG and replies with its size.

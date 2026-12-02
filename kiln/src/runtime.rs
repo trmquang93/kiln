@@ -205,6 +205,8 @@ pub struct Runtime<A: App> {
     scrolls: HashMap<String, ScrollState>,
     /// Extent of each scroll area, learned from the last frame.
     geoms: HashMap<String, AreaGeom>,
+    /// Measures, wraps and shapes this app's text (see `text`).
+    pub(crate) text: std::sync::Arc<crate::text::TextEngine>,
 }
 
 impl<A: App> Runtime<A> {
@@ -221,6 +223,19 @@ impl<A: App> Runtime<A> {
             focus: None,
             scrolls: HashMap::new(),
             geoms: HashMap::new(),
+            text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
+        }
+    }
+
+    /// Measure and shape text with these font files from now on (a host that bundles the project's
+    /// font passes it here). False, changing nothing, if they are not readable fonts.
+    pub fn set_fonts(&mut self, source: crate::text::FontSource) -> bool {
+        match crate::text::TextEngine::new(source) {
+            Ok(engine) => {
+                self.text = std::sync::Arc::new(engine);
+                true
+            }
+            Err(_) => false,
         }
     }
 
@@ -354,6 +369,7 @@ impl<A: App> Runtime<A> {
             ui.scroll_offsets.insert(id.clone(), self.scroll_offset(id));
         }
         ui.background();
+        let _text = crate::text::enter(&self.text);
         self.app.view(&mut ui);
         self.busy_until = self.busy_until.max(ui.busy_until);
 

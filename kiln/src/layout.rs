@@ -22,10 +22,11 @@
 //! main-axis space (like CSS `flex: n`, basis 0) and min/max limits. Children do NOT shrink by
 //! default: when they do not fit they overflow, so fixed controls keep a tappable size and a
 //! `grow` item simply gets 0. Across the axis children stretch unless you set `align`. Text
-//! nodes (`text(s, size)`) size from the framework's approximate text measure and wrap.
+//! nodes (`text(s, size)`) size and wrap with the app's text engine (`text` module).
 //! Rects are not rounded to whole points, so they equal the hand-computed ones.
 use crate::geom::{Insets, Rect};
-use crate::ui::{paragraph_height, GLYPH_WIDTH};
+use crate::text;
+use crate::ui::LINE_HEIGHT;
 use std::ops::Index;
 use taffy::prelude::{auto, length, zero};
 use taffy::{AvailableSpace, Display, FlexDirection, NodeId, Size, Style, TaffyTree};
@@ -281,7 +282,7 @@ fn collect(tree: &TaffyTree<Measure>, id: NodeId, origin: (f32, f32), keys: &[(N
     }
 }
 
-/// Text size from the framework's approximate measure (`GLYPH_WIDTH`, `LINE_HEIGHT`).
+/// Text size from the app's text engine (real glyph metrics with a font, else the approximation).
 struct Measure {
     text: String,
     size: f32,
@@ -289,17 +290,12 @@ struct Measure {
 
 impl Measure {
     fn measure(&self, known: Size<Option<f32>>, avail: Size<AvailableSpace>) -> Size<f32> {
-        let glyph = self.size * GLYPH_WIDTH;
-        let chars = |s: &str| s.chars().count() as f32;
-        let natural = self.text.split('\n').map(chars).fold(0.0, f32::max) * glyph;
-        let longest_word = self.text.split_whitespace().map(chars).fold(0.0, f32::max) * glyph;
-        let width = known.width.unwrap_or(match avail.width {
-            AvailableSpace::Definite(w) => natural.min(w),
-            AvailableSpace::MinContent => longest_word,
-            AvailableSpace::MaxContent => natural,
+        let width = known.width.unwrap_or_else(|| match avail.width {
+            AvailableSpace::Definite(w) => text::measure(&self.text, self.size, false).min(w),
+            AvailableSpace::MinContent => text::min_content(&self.text, self.size, false),
+            AvailableSpace::MaxContent => text::measure(&self.text, self.size, false),
         });
-        // Half a glyph of slack so a width computed from the text itself never re-wraps it.
-        let height = known.height.unwrap_or_else(|| paragraph_height(&self.text, width + glyph / 2.0, self.size));
+        let height = known.height.unwrap_or_else(|| text::wrap(&self.text, width, self.size, false).len() as f32 * self.size * LINE_HEIGHT);
         Size { width, height }
     }
 }
