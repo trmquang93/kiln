@@ -104,9 +104,14 @@ x position uses the approximate glyph width, so it can sit a few points off.
 `ui.scroll_area(id, rect, content_h, |ui, content_rect| ..)` clips (host `PushClip`/`PopClip`), shifts content by the
 scroll offset and clips hit regions to the area; `ui.list(id, rect, row_h, count, |ui, i, row_rect| ..)` also builds only the
 visible rows. The runtime owns offsets: drag past a 10 pt slop scrolls (and cancels the tap), release flings with
-exponential decay (a pure function of the Rust clock, so agents fast-forward it), touching stops it, edges clamp
-(no overscroll bounce yet). Vertical only. Agents: `describe()` lists `scrolls` (offset, max_offset, content/viewport
-height) and `texts`/`actions` only include what is inside the clip; `scroll <area> <offset|top|bottom|by dy>` jumps.
+exponential decay (a pure function of the Rust clock, so agents fast-forward it), touching stops it. Past an end the
+content follows the finger with rubber-band resistance and springs back on release (a fling that reaches an end overshoots
+a little and settles; same clock, no timers). `ui.hscroll_area(id, rect, content_w, ..)` is the horizontal twin
+(`scroll_area_axis` takes the `Axis`); a drag scrolls the innermost area that moves the way the finger goes. Hosts forward
+wheel / trackpad events with `UiApp::wheel(x, y, dx, dy)` (points toward the end; it clamps, no bounce). Agents:
+`describe()` lists `scrolls` (axis, offset, max_offset, content/viewport size; vertical areas also keep
+content/viewport height) and `texts`/`actions` only include what is inside the clip; `scroll <area> <offset|top|bottom|by dy>`
+jumps and `wheel <x> <y> <dx> <dy>` sends a wheel event.
 
 ## Safe area
 
@@ -117,7 +122,7 @@ rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars 
 
 ## Roadmap (not built yet)
 
-1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
+1. Scrolling extras: variable-height virtualized rows (horizontal areas, overscroll bounce and wheel/trackpad are done).
 2. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
 3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
 4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.

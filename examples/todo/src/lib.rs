@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
 const FADE_MS: f32 = 220.0;
+const CHIP_MIN_W: f32 = 104.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -97,11 +98,15 @@ impl App for Todo {
         col.gap(12.0);
 
         // Filter chips.
-        let chips = col.row(40.0).columns(3, 8.0);
-        for (r, (label, f)) in chips.into_iter().zip([("All", Filter::All), ("Active", Filter::Active), ("Done", Filter::Done)]) {
-            let kind = if self.filter == f { ButtonKind::Primary } else { ButtonKind::Secondary };
-            ui.button(r, label, kind, Action::Filter(f));
-        }
+        // They share the row on a normal phone and scroll sideways when the screen is too narrow.
+        let strip = col.row(40.0);
+        let chip_w = ((strip.w - 16.0) / 3.0).max(CHIP_MIN_W);
+        ui.hscroll_area("filters", strip, chip_w * 3.0 + 16.0, |ui, c| {
+            for (i, (label, f)) in [("All", Filter::All), ("Active", Filter::Active), ("Done", Filter::Done)].into_iter().enumerate() {
+                let kind = if self.filter == f { ButtonKind::Primary } else { ButtonKind::Secondary };
+                ui.button(Rect::new(c.x + i as f32 * (chip_w + 8.0), c.y, chip_w, c.h), label, kind, Action::Filter(f));
+            }
+        });
         col.gap(12.0);
 
         // Rows: a scrolling, virtualized list between the chips and the footer.
