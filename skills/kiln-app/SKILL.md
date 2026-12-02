@@ -104,7 +104,7 @@ Coordinates are points. Draw and hit region are registered in the same call.
 | Tappable | `ui.button(r, label, ButtonKind::{Primary,Secondary,Danger}, action)`, `ui.toggle_row(r, label, on, action)`, `ui.hit(r, action)` on any region, `ui.tab_bar(&[(label, action, selected)])` returns the content rect |
 | Not tappable | `ui.disabled_button(r, label)`: not an action, so agents do not see it |
 | Text input | `ui.text_field(id, r, &value, placeholder)`; app edits its own string in `on_input` (`input.apply(&mut s)`; `Input::Submit` on Enter); agent: `focus <id>`, `type`, `key Enter` |
-| Scrolling | `ui.scroll_area(id, r, content_h, \|ui, content\| ..)`, `ui.list(id, r, row_h, count, \|ui, i, row\| ..)` (builds only visible rows); `_padded` variants scroll under the bars |
+| Scrolling | `ui.scroll_area(id, r, content_h, \|ui, content\| ..)`, `ui.list(id, r, row_h, count, \|ui, i, row\| ..)` (builds only visible rows); `_padded` variants scroll under the bars; `ui.list_var(id, r, count, estimate_h, \|i, width\| height, \|ui, i, row\| ..)` for rows as tall as their content (`ui::paragraph_height`); `ui.hscroll_area` sideways |
 | Animation | `ui.now`, `kiln::anim::{progress, ease_out, ease_out_back, lerp}`, `ui.animate_until(t)`, `ui.mark()` + `ui.transform_since(mark, dx, dy, alpha)`; theme: `ui.theme.{bg, card, text, muted, accent, danger}`, `kiln::theme::with_alpha` |
 
 Pattern: **offer an action only when it can do something** (Tally hides Reset at zero). `describe()` then lists exactly what is valid, and tests assert it.

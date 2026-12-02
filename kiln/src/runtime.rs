@@ -6,10 +6,12 @@ use crate::draw::{Dir, DrawCmd, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
 use crate::theme::Theme;
 use crate::a11y::Node;
-use crate::ui::{Axis, FieldInfo, Hit, ScrollInfo, Target, Ui};
+use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
 use std::collections::HashMap;
 
-/// Finger travel (points) before a touch becomes a scroll or stops being a tap.
+/// Finger travel (points, straight-line distance) before a touch is more than a tap and the gesture
+/// arena picks its winner. Points are about the same physical size on every screen, so the slop is
+/// the same in points; `Runtime::set_density` only rounds it up to whole device pixels.
 pub const TOUCH_SLOP: f32 = 10.0;
 /// Fling deceleration: velocity decays as `e^(-FLING_K * ms)`.
 const FLING_K: f32 = 0.003;
@@ -43,13 +45,44 @@ struct Active {
     anchor_raw: f32,
 }
 
+/// Who owns a pointer sequence. One recognizer wins each sequence, at most once, and the sequence
+/// stays with it until the finger lifts.
+enum Claim {
+    /// Nobody yet: the finger is within the slop, or moves along an axis no area scrolls on.
+    Open,
+    /// A scroll area follows the finger.
+    Scroll(Active),
+    /// The app's swipe (`App::on_swipe`): a drag that started on empty space. Delivered on release.
+    Swipe,
+}
+
+/// The gesture arena's entry for one pointer sequence: the candidates found at touch-down and,
+/// once the finger has moved past the slop, the winner. The rules, in order:
+///
+/// 1. Within the slop nothing wins. A release there is a **tap** on the widget under the touch
+///    (or, on empty space, the keyboard-dismissing tap).
+/// 2. The first move past the slop looks at the dominant axis of the movement from touch-down
+///    (vertical on a tie). The innermost scroll area under the touch that scrolls on that axis and
+///    has room to move **claims** the sequence. The tap is cancelled (no press look, no tap on
+///    release) and the area keeps the sequence, locked to its axis, even if the finger turns.
+/// 3. If no area scrolls that way and the touch began on empty space of an app that handles swipes,
+///    the **swipe** claims it.
+/// 4. Otherwise the sequence stays open and is decided again on every move; an open sequence that
+///    ends on the widget it began on is still a tap (a button inside a list that cannot scroll, or
+///    along the other axis, stays pressable even if the finger wobbles more than the slop).
 struct Drag<A> {
     start: (f32, f32),
-    target: Option<Hit<A>>,
     current: (f32, f32),
-    /// Scroll areas under the finger at touch-down, innermost first.
+    /// The widget under the touch-down: the **tap** candidate.
+    tap: Option<Hit<A>>,
+    /// Scroll areas under the finger at touch-down, innermost first: the **scroll** candidates.
     areas: Vec<(String, Axis)>,
-    active: Option<Active>,
+    /// The touch began on empty space: the **swipe** candidate.
+    swipe: bool,
+    /// Areas this touch caught while they were moving: held where they are while the finger is
+    /// down, released (to coast on or bounce back) when it lifts without scrolling them.
+    caught: Vec<String>,
+    claim: Claim,
     /// Recent (time, x, y) samples, for the fling velocity.
     samples: Vec<(u64, f32, f32)>,
 }
@@ -205,6 +238,10 @@ pub struct Runtime<A: App> {
     scrolls: HashMap<String, ScrollState>,
     /// Extent of each scroll area, learned from the last frame.
     geoms: HashMap<String, AreaGeom>,
+    /// Row heights of the variable-height lists (`Ui::list_var`), kept between frames.
+    lists: HashMap<String, ListMeasure>,
+    /// Device pixels per point, if the host said (1 = unknown).
+    density: f32,
 }
 
 impl<A: App> Runtime<A> {
@@ -221,7 +258,20 @@ impl<A: App> Runtime<A> {
             focus: None,
             scrolls: HashMap::new(),
             geoms: HashMap::new(),
+            lists: HashMap::new(),
+            density: 1.0,
         }
+    }
+
+    /// The host's device pixels per point (`UIScreen.scale`, Android's `density`). Optional: without
+    /// it the slop is `TOUCH_SLOP` points; with it, that distance rounded up to whole device pixels.
+    pub fn set_density(&mut self, pixels_per_point: f32) {
+        self.density = if pixels_per_point.is_finite() && pixels_per_point > 0.0 { pixels_per_point } else { 1.0 };
+    }
+
+    /// How far (points) a finger may travel before it is more than a tap.
+    pub fn touch_slop(&self) -> f32 {
+        (TOUCH_SLOP * self.density).ceil() / self.density
     }
 
     pub fn resize(&mut self, width: f32, height: f32, insets: Insets) {
@@ -286,6 +336,18 @@ impl<A: App> Runtime<A> {
         s.motion = None;
     }
 
+    /// Jumps to the very end of an area. A variable-height list only knows its length once it has
+    /// built the rows, so this goes there, looks again, and repeats until the end stays put.
+    pub fn scroll_to_end(&mut self, id: &str) {
+        for _ in 0..16 {
+            let Some(max) = self.frame().scrolls.iter().find(|s| s.id == id).map(|s| s.max_offset()) else { return };
+            if self.scroll_offset(id) >= max - 0.01 && self.scroll_offset(id) <= max + 0.01 {
+                return;
+            }
+            self.scroll_to(id, max);
+        }
+    }
+
     /// Stops a coasting or bouncing area where it is. True if it was moving.
     fn stop_motion(&mut self, id: &str) -> bool {
         let o = self.scroll_offset(id);
@@ -344,25 +406,49 @@ impl<A: App> Runtime<A> {
 
     // ---- frames -------------------------------------------------------------------------------
 
-    /// Builds the current frame (and learns how long it keeps animating).
+    /// Builds the current frame (and learns how long it keeps animating). If an area at rest was
+    /// out of range (the content got shorter, or a list learned its true length), the frame is built
+    /// again with the corrected offset, so the one returned is never a frame that is about to change.
     pub fn frame(&mut self) -> Frame<A::Action> {
+        let mut passes = 0;
+        loop {
+            let (frame, again) = self.build_frame();
+            passes += 1;
+            if !again || passes == 3 {
+                return frame;
+            }
+        }
+    }
+
+    fn build_frame(&mut self) -> (Frame<A::Action>, bool) {
         let now = self.now();
         let pressed = self.pressed();
         let mut ui = Ui::new(self.width, self.height, self.insets, Theme::new(self.app.dark()), now, pressed);
         ui.focus = self.focus.clone();
+        ui.lists = std::mem::take(&mut self.lists);
         for id in self.scrolls.keys() {
             ui.scroll_offsets.insert(id.clone(), self.scroll_offset(id));
         }
         ui.background();
         self.app.view(&mut ui);
         self.busy_until = self.busy_until.max(ui.busy_until);
+        self.lists = std::mem::take(&mut ui.lists);
+        // A variable-height list that measured rows above its top edge moved its offset to keep the
+        // picture still: carry that into everything that remembers an offset.
+        for (id, by) in std::mem::take(&mut ui.scroll_shifts) {
+            self.shift_scroll(&id, by);
+        }
 
         // Learn the scroll extents, then settle motion that has ended and clamp areas at rest.
         for s in &ui.scrolls {
             self.geoms.insert(s.id.clone(), AreaGeom { max: s.max_offset(), view: s.viewport_len() });
         }
-        let dragged = self.drag.as_ref().and_then(|d| d.active.as_ref()).map(|a| a.id.as_str());
-        let mut until = 0;
+        // Areas a finger holds keep their offset (it may be past an end) until it lets go.
+        let held: Vec<&str> = match self.drag.as_ref() {
+            Some(d) => d.caught.iter().map(String::as_str).chain(if let Claim::Scroll(a) = &d.claim { Some(a.id.as_str()) } else { None }).collect(),
+            None => Vec::new(),
+        };
+        let (mut until, mut again) = (0, false);
         for (id, st) in self.scrolls.iter_mut() {
             let max = self.geoms.get(id).map_or(f32::MAX, |g| g.max);
             match st.motion {
@@ -376,7 +462,11 @@ impl<A: App> Runtime<A> {
                         st.motion = None;
                     }
                 },
-                None if dragged != Some(id.as_str()) => st.offset = st.offset.clamp(0.0, max),
+                None if !held.contains(&id.as_str()) => {
+                    let at = st.offset.clamp(0.0, max);
+                    again |= (at - st.offset).abs() > 0.01;
+                    st.offset = at;
+                }
                 None => {}
             }
         }
@@ -385,73 +475,88 @@ impl<A: App> Runtime<A> {
         if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
             self.focus = None;
         }
-        Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls }
+        (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls }, again)
+    }
+
+    /// Moves an area's remembered position by `by` (see `Ui::scroll_shifts`).
+    fn shift_scroll(&mut self, id: &str, by: f32) {
+        let s = self.scrolls.entry(id.to_string()).or_default();
+        s.offset += by;
+        match &mut s.motion {
+            Some(Motion::Fling { from, .. }) => *from += by,
+            Some(Motion::Spring { edge, .. }) if *edge > 0.0 => *edge += by,
+            _ => {}
+        }
+        if let Some(Drag { claim: Claim::Scroll(a), .. }) = self.drag.as_mut() {
+            if a.id == id {
+                a.anchor_raw += by;
+            }
+        }
     }
 
     fn pressed(&self) -> Option<A::Action> {
         let d = self.drag.as_ref()?;
-        if d.active.is_some() {
+        if !matches!(d.claim, Claim::Open) {
             return None;
         }
-        let t = d.target.as_ref()?;
+        let t = d.tap.as_ref()?;
         t.rect.contains(d.current.0, d.current.1).then(|| t.action().cloned()).flatten()
     }
 
     // ---- pointer ------------------------------------------------------------------------------
 
-    /// Forward a touch / mouse event. Returns true if the scene changed.
+    /// Forward a touch / mouse event. Returns true if the scene changed. Which recognizer owns a
+    /// touch (tap, scroll, swipe) is decided by the arena rules on `Drag`.
     pub fn pointer(&mut self, phase: Phase, x: f32, y: f32) -> bool {
         match phase {
             Phase::Down => {
+                // A touch that never got its Up or Cancel ends here, so its scroll still settles.
+                if let Some(Drag { claim: Claim::Scroll(a), .. }) = self.drag.take() {
+                    self.release_scroll(&a.id, 0.0);
+                }
                 let frame = self.frame();
-                let mut target = frame.hits.into_iter().rev().find(|h| h.rect.contains(x, y));
+                let mut tap = frame.hits.into_iter().rev().find(|h| h.rect.contains(x, y));
                 // Areas under the finger, innermost first (a nested area is recorded before its parent).
                 let areas: Vec<(String, Axis)> = frame.scrolls.iter().filter(|s| s.rect.contains(x, y)).map(|s| (s.id.clone(), s.axis)).collect();
                 // Touching a coasting or bouncing list stops it, and that touch is not a tap.
-                let mut stopped = false;
+                let mut caught = Vec::new();
                 for (id, _) in &areas {
-                    stopped |= self.stop_motion(id);
+                    if self.stop_motion(id) {
+                        caught.push(id.clone());
+                    }
                 }
-                if stopped {
-                    target = None;
+                if !caught.is_empty() {
+                    tap = None;
                 }
-                let pressed = target.is_some() || stopped;
-                self.drag = Some(Drag { start: (x, y), target, current: (x, y), areas, active: None, samples: vec![(self.now(), x, y)] });
+                let pressed = tap.is_some() || !caught.is_empty();
+                let swipe = tap.is_none();
+                self.drag = Some(Drag { start: (x, y), current: (x, y), tap, areas, swipe, caught, claim: Claim::Open, samples: vec![(self.now(), x, y)] });
                 pressed
             }
             Phase::Move => {
                 let before = self.pressed();
                 let now = self.now();
-                let Some(d) = self.drag.as_mut() else { return false };
+                let slop = self.touch_slop();
+                let Some(mut d) = self.drag.take() else { return false };
                 d.current = (x, y);
-                if d.active.is_none() {
-                    // The first movement past the slop picks the area: the innermost one that scrolls
-                    // the way the finger is going (so a vertical drag on a horizontal strip still
-                    // scrolls the page behind it).
-                    let (dx, dy) = (x - d.start.0, y - d.start.1);
-                    let axis = if dy.abs() >= dx.abs() { Axis::Vertical } else { Axis::Horizontal };
-                    if dx.abs().max(dy.abs()) > TOUCH_SLOP {
-                        let found = d.areas.iter().find(|(id, a)| *a == axis && self.geoms.get(id).is_some_and(|g| g.max > 0.0)).cloned();
-                        if let Some((id, axis)) = found {
-                            let anchor_pos = if axis == Axis::Vertical { d.start.1 } else { d.start.0 };
-                            let g = self.geoms.get(&id).copied().unwrap_or(AreaGeom { max: f32::MAX, view: 0.0 });
-                            let shown = self.scrolls.get(&id).map_or(0.0, |s| s.offset);
-                            d.active = Some(Active { id, axis, anchor_pos, anchor_raw: unband(shown, g.max, g.view) });
-                        }
-                    }
+                if matches!(d.claim, Claim::Open) {
+                    d.claim = self.decide(&d, slop);
                 }
-                let Some(a) = d.active.as_ref() else { return before != self.pressed() };
-                d.samples.push((now, x, y));
-                d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
-                let pos = if a.axis == Axis::Vertical { y } else { x };
-                // Fingers move up to scroll down: the content follows the finger, past the ends with resistance.
-                let g = self.geoms.get(&a.id).copied().unwrap_or(AreaGeom { max: f32::MAX, view: 0.0 });
-                let shown = band(a.anchor_raw - (pos - a.anchor_pos), g.max, g.view);
-                let id = a.id.clone();
-                let s = self.scrolls.entry(id).or_default();
-                s.offset = shown;
-                s.motion = None;
-                true
+                let mut scrolled = false;
+                if let Claim::Scroll(a) = &d.claim {
+                    d.samples.push((now, x, y));
+                    d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
+                    let pos = if a.axis == Axis::Vertical { y } else { x };
+                    // Fingers move up to scroll down: the content follows the finger, past the ends with resistance.
+                    let g = self.geom(&a.id);
+                    let shown = band(a.anchor_raw - (pos - a.anchor_pos), g.max, g.view);
+                    let s = self.scrolls.entry(a.id.clone()).or_default();
+                    s.offset = shown;
+                    s.motion = None;
+                    scrolled = true;
+                }
+                self.drag = Some(d);
+                scrolled || before != self.pressed()
             }
             Phase::Up => {
                 // Some hosts and synthetic drags deliver only down and up: treat the jump as a move first.
@@ -459,7 +564,7 @@ impl<A: App> Runtime<A> {
                     self.pointer(Phase::Move, x, y);
                 }
                 let Some(d) = self.drag.take() else { return false };
-                if let Some(a) = &d.active {
+                if let Claim::Scroll(a) = &d.claim {
                     let now = self.now();
                     let at = |s: &(u64, f32, f32)| if a.axis == Axis::Vertical { s.2 } else { s.1 };
                     let first = d.samples.first().copied().unwrap_or((now, x, y));
@@ -470,7 +575,11 @@ impl<A: App> Runtime<A> {
                     self.release_scroll(&a.id, v);
                     return true;
                 }
-                if let Some(hit) = d.target {
+                // Lifting a caught area that was held past an end lets it bounce back.
+                for id in &d.caught {
+                    self.release_scroll(id, 0.0);
+                }
+                if let Some(hit) = d.tap {
                     // A tap fires only if the finger is still on the widget it went down on.
                     if hit.rect.contains(x, y) {
                         match hit.target {
@@ -495,12 +604,34 @@ impl<A: App> Runtime<A> {
             }
             Phase::Cancel => {
                 let Some(d) = self.drag.take() else { return false };
-                if let Some(a) = &d.active {
+                if let Claim::Scroll(a) = &d.claim {
                     self.release_scroll(&a.id, 0.0);
                 }
-                d.target.is_some() || d.active.is_some()
+                for id in &d.caught {
+                    self.release_scroll(id, 0.0);
+                }
+                d.tap.is_some() || !matches!(d.claim, Claim::Open)
             }
         }
+    }
+
+    /// The arena's decision for an open sequence (rules 2 to 4 on `Drag`).
+    fn decide(&self, d: &Drag<A::Action>, slop: f32) -> Claim {
+        let (dx, dy) = (d.current.0 - d.start.0, d.current.1 - d.start.1);
+        if dx * dx + dy * dy <= slop * slop {
+            return Claim::Open;
+        }
+        let axis = if dy.abs() >= dx.abs() { Axis::Vertical } else { Axis::Horizontal };
+        if let Some((id, axis)) = d.areas.iter().find(|(id, a)| *a == axis && self.geoms.get(id).is_some_and(|g| g.max > 0.0)) {
+            let anchor_pos = if *axis == Axis::Vertical { d.start.1 } else { d.start.0 };
+            let g = self.geom(id);
+            let shown = self.scrolls.get(id).map_or(0.0, |s| s.offset);
+            return Claim::Scroll(Active { id: id.clone(), axis: *axis, anchor_pos, anchor_raw: unband(shown, g.max, g.view) });
+        }
+        if d.swipe && A::handles_swipes() {
+            return Claim::Swipe;
+        }
+        Claim::Open
     }
 
     pub fn swipe(&mut self, dir: Dir) -> bool {
@@ -1070,5 +1201,174 @@ mod tests {
         let strip = d["scrolls"].as_array().unwrap().iter().find(|s| s["id"] == "strip").unwrap().clone();
         assert_eq!((strip["axis"].clone(), strip["max_offset"].clone(), strip["content_size"].clone()), ("horizontal".into(), 300.0.into(), 600.0.into()));
         assert!(strip.get("content_height").is_none());
+    }
+
+    // ---- the gesture arena ----------------------------------------------------------------------
+
+    #[test]
+    fn the_slop_is_a_straight_line_distance_and_the_host_density_rounds_it_to_whole_pixels() {
+        let tap_after = |density: Option<f32>, dx: f32, dy: f32| {
+            let mut r = list_rt();
+            if let Some(d) = density {
+                r.set_density(d);
+            }
+            r.pointer(Phase::Down, 100.0, 325.0);
+            r.pointer(Phase::Move, 100.0 + dx, 325.0 + dy);
+            r.pointer(Phase::Move, 100.0, 325.0); // back where it started
+            r.pointer(Phase::Up, 100.0, 325.0);
+            (r.app.taps.len(), r.scroll_offset("l"))
+        };
+        assert_eq!(tap_after(None, 0.0, 9.9).0, 1, "inside the slop it is a tap");
+        assert_eq!(tap_after(None, 0.0, -10.1), (0, 0.0), "past it the list claims the touch (and is back at 0 when the finger returns)");
+        assert_eq!(tap_after(None, 7.0, 7.0).0, 1, "9.9 pt along the diagonal is still a tap");
+        assert_eq!(tap_after(None, 8.0, 8.0).0, 0, "11.3 pt along the diagonal is not: the slop is a distance, not a box");
+        let mut r = list_rt();
+        assert_eq!(r.touch_slop(), 10.0);
+        r.set_density(2.625);
+        assert!((r.touch_slop() - 27.0 / 2.625).abs() < 1e-5, "10 pt is 26.25 px: 27 whole pixels");
+        r.set_density(3.0);
+        assert_eq!(r.touch_slop(), 10.0);
+        r.set_density(f32::NAN);
+        assert_eq!(r.touch_slop(), 10.0, "nonsense falls back to points");
+        assert_eq!(tap_after(Some(2.625), 0.0, -10.2).0, 1, "10.2 pt is inside the slop on a 2.625x screen");
+        assert_eq!(tap_after(Some(2.625), 0.0, -10.4).0, 0);
+    }
+
+    #[test]
+    fn a_tap_on_a_button_in_a_scroll_area_and_a_swipe_from_it_each_have_one_winner() {
+        let mut r = list_rt();
+        // Tap: the button wins.
+        r.pointer(Phase::Down, 150.0, 130.0);
+        assert!(r.pressed().is_some(), "pressed while the finger is down");
+        r.pointer(Phase::Up, 150.0, 130.0);
+        assert_eq!((r.app.taps.clone(), r.scroll_offset("l")), (vec![0], 0.0));
+        // Swipe from the very same button: the list wins, the button does not fire, and nothing is pressed.
+        r.pointer(Phase::Down, 150.0, 130.0);
+        r.pointer(Phase::Move, 150.0, 100.0);
+        assert!(r.pressed().is_none(), "the press look goes as soon as the list claims the touch");
+        r.pointer(Phase::Move, 150.0, 60.0);
+        assert_eq!(r.scroll_offset("l"), 70.0, "the list followed the finger");
+        r.pointer(Phase::Up, 150.0, 130.0); // back over the button: still not a tap
+        assert_eq!(r.app.taps, vec![0], "the second touch was a scroll, not a tap");
+    }
+
+    #[test]
+    fn the_first_area_to_claim_a_touch_keeps_it_even_if_the_finger_turns() {
+        let mut r = strip_rt();
+        r.pointer(Phase::Down, 250.0, 125.0); // on a chip, in the strip, in the page list
+        r.pointer(Phase::Move, 200.0, 126.0); // sideways: the strip claims it
+        r.pointer(Phase::Move, 200.0, 20.0); // now straight up
+        r.pointer(Phase::Move, 150.0, -300.0);
+        r.pointer(Phase::Up, 150.0, -300.0);
+        assert_eq!(r.scroll_offset("page"), 0.0, "the page did not get a share of it");
+        assert_eq!(r.scroll_offset("strip"), 100.0, "the strip followed the x movement only");
+        assert!(r.app.taps.is_empty());
+    }
+
+    #[test]
+    fn a_diagonal_drag_goes_to_the_axis_it_mostly_moves_on_and_a_tie_goes_to_the_vertical_one() {
+        let run = |dx: f32, dy: f32| {
+            let mut r = strip_rt();
+            r.pointer(Phase::Down, 250.0, 125.0);
+            r.pointer(Phase::Move, 250.0 - dx, 125.0 - dy);
+            r.pointer(Phase::Up, 250.0 - dx, 125.0 - dy);
+            (r.scroll_offset("strip"), r.scroll_offset("page"))
+        };
+        assert_eq!(run(60.0, 40.0), (60.0, 0.0));
+        assert_eq!(run(40.0, 60.0), (0.0, 60.0));
+        assert_eq!(run(50.0, 50.0), (0.0, 50.0));
+    }
+
+    /// A vertical list of 20 rows of 100 pt in a 300 x 400 area, each with a button on its left
+    /// 100 pt and empty space on the right, in an app that handles swipes.
+    struct SwipeList {
+        taps: Vec<u32>,
+        swipes: Vec<Dir>,
+    }
+
+    impl App for SwipeList {
+        type Action = u32;
+        fn new(_: &Env) -> Self {
+            SwipeList { taps: vec![], swipes: vec![] }
+        }
+        fn view(&self, ui: &mut Ui<u32>) {
+            ui.list("l", Rect::new(0.0, 0.0, 300.0, 400.0), 100.0, 20, |ui, i, r| {
+                ui.button(Rect::new(r.x, r.y + 10.0, 100.0, 80.0), &format!("B{i}"), ButtonKind::Secondary, i as u32);
+            });
+        }
+        fn update(&mut self, a: u32, _: &mut Cx) {
+            self.taps.push(a);
+        }
+        fn action_id(a: &u32) -> String {
+            format!("B:{a}")
+        }
+        fn parse_action(id: &str) -> Option<u32> {
+            id.strip_prefix("B:")?.parse().ok()
+        }
+        fn handles_swipes() -> bool {
+            true
+        }
+        fn on_swipe(&mut self, d: Dir, _: &mut Cx) -> bool {
+            self.swipes.push(d);
+            true
+        }
+    }
+
+    fn swipe_list() -> Runtime<SwipeList> {
+        let mut r = Runtime::<SwipeList>::new("");
+        r.resize(300.0, 600.0, Insets::default());
+        r.clock.set(1000);
+        r.frame();
+        r
+    }
+
+    #[test]
+    fn a_swipe_from_empty_space_is_the_apps_unless_an_area_can_scroll_that_way() {
+        let mut r = swipe_list();
+        // Sideways on empty space (x 200): nothing scrolls sideways, so the app's swipe claims it.
+        r.pointer(Phase::Down, 250.0, 200.0);
+        r.pointer(Phase::Move, 200.0, 202.0);
+        r.pointer(Phase::Move, 100.0, 205.0);
+        r.pointer(Phase::Up, 100.0, 205.0);
+        assert_eq!(r.app.swipes, vec![Dir::Left]);
+        // The claim is final: turning vertical afterwards does not scroll the list.
+        r.pointer(Phase::Down, 250.0, 200.0);
+        r.pointer(Phase::Move, 200.0, 200.0);
+        r.pointer(Phase::Move, 200.0, 0.0);
+        r.pointer(Phase::Up, 200.0, 0.0);
+        assert_eq!((r.scroll_offset("l"), r.app.swipes.clone()), (0.0, vec![Dir::Left, Dir::Up]));
+        // Vertical on the same empty space scrolls the list and is not a swipe.
+        r.pointer(Phase::Down, 250.0, 300.0);
+        r.pointer(Phase::Move, 250.0, 250.0);
+        r.pointer(Phase::Move, 250.0, 100.0);
+        r.pointer(Phase::Up, 250.0, 100.0);
+        assert_eq!((r.scroll_offset("l"), r.app.swipes.len()), (200.0, 2));
+    }
+
+    #[test]
+    fn a_sideways_drag_that_starts_on_a_button_is_neither_a_swipe_nor_a_tap_once_it_leaves_the_button() {
+        let mut r = swipe_list();
+        r.pointer(Phase::Down, 50.0, 50.0);
+        r.pointer(Phase::Move, 150.0, 52.0);
+        r.pointer(Phase::Up, 250.0, 55.0);
+        assert!(r.app.swipes.is_empty() && r.app.taps.is_empty());
+        // A wobble of a few points beyond the slop that ends on the button is still its tap (nothing claimed it).
+        r.pointer(Phase::Down, 30.0, 50.0);
+        r.pointer(Phase::Move, 60.0, 52.0);
+        r.pointer(Phase::Up, 60.0, 52.0);
+        assert_eq!(r.app.taps, vec![0]);
+    }
+
+    #[test]
+    fn a_touch_that_never_ended_is_finished_by_the_next_one() {
+        let mut r = list_rt();
+        r.pointer(Phase::Down, 150.0, 200.0);
+        r.pointer(Phase::Move, 150.0, 350.0); // pulls past the top ...
+        r.pointer(Phase::Down, 40.0, 450.0); // ... and the host lost the Up
+        assert!(r.is_animating(), "the pulled list springs back");
+        r.pointer(Phase::Up, 40.0, 450.0);
+        r.clock.skip(1000);
+        r.frame();
+        assert_eq!(r.scroll_offset("l"), 0.0);
     }
 }
