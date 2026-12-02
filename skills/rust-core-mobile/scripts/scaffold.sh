@@ -64,6 +64,8 @@ if [ "$UI" = canvas ]; then
   cp "$C/src/lib.rs" "$DEST/__CRATE__/src/lib.rs"
   cp "$C/src/bin/reflex.rs" "$DEST/__CRATE__/src/bin/reflex.rs"
   cp "$C/tests/flows.rs" "$DEST/__CRATE__/tests/flows.rs"
+  # font for the headless `screenshot` (a project resource: swap in your own .ttf/.otf)
+  mkdir -p "$DEST/__CRATE__/assets" && cp -R "$C/assets/fonts" "$DEST/__CRATE__/assets/fonts"
   sed -i '' -e 's/counter::/__CRATE__::/g' -e 's/counter-reflex/reflex/g' -e 's/-p counter --bin //g' \
     "$DEST/__CRATE__/src/bin/reflex.rs" "$DEST/__CRATE__/tests/flows.rs"
   cat > "$DEST/__CRATE__/Cargo.toml" <<EOF

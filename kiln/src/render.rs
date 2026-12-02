@@ -2,18 +2,16 @@
 //! Behind the `render` cargo feature, so device builds do not carry it; the reflex CLI has it.
 //!
 //! Shapes, clipping and template images follow the host contract exactly (`draw.rs`): the same
-//! frame an iOS or Android host paints. Text is the one approximation: it uses an embedded font
-//! (Inter) and its own metrics, so glyph shapes, widths and baselines differ slightly from the
-//! system font on a device (real text layout is a roadmap item). Use the PNG to check layout,
+//! frame an iOS or Android host paints. Text is the one approximation: it uses a font file the
+//! project provides (`<project>/assets/fonts/`, see `Fonts::for_project`) and its own metrics, so
+//! glyph shapes, widths and baselines differ slightly from the system font on a device (real text
+//! layout is a roadmap item). kiln embeds no font. Use the PNG to check layout,
 //! colors, clipping and what is on screen, not to compare text pixel for pixel.
 use crate::app::App;
 use crate::draw::{Argb, DrawCmd, ImageAsset, TextAlign};
 use crate::runtime::Runtime;
 use std::collections::HashMap;
 use tiny_skia::{FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect as SkRect, Transform};
-
-const REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-Regular.otf");
-const SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.otf");
 
 /// Largest output side in pixels, so a typo like `screenshot x.png 500` cannot allocate gigabytes.
 const MAX_SIDE: f32 = 8192.0;
@@ -41,7 +39,7 @@ impl Image {
 }
 
 /// Renders `cmds` for a `width` x `height` pt view at `scale` pixels per point, on white.
-pub fn render(cmds: &[DrawCmd], images: &[ImageAsset], width: f32, height: f32, scale: f32) -> Result<Image, String> {
+pub fn render(cmds: &[DrawCmd], images: &[ImageAsset], fonts: Fonts, width: f32, height: f32, scale: f32) -> Result<Image, String> {
     if scale.is_nan() || width.is_nan() || height.is_nan() || scale <= 0.0 || width <= 0.0 || height <= 0.0 {
         return Err(format!("nothing to render: size {width}x{height} at scale {scale}"));
     }
@@ -51,7 +49,7 @@ pub fn render(cmds: &[DrawCmd], images: &[ImageAsset], width: f32, height: f32, 
     }
     let mut pixmap = Pixmap::new(pw as u32, ph as u32).ok_or("could not allocate the image")?;
     pixmap.fill(tiny_skia::Color::WHITE);
-    let mut canvas = Canvas { pixmap, scale, clips: Vec::new(), fonts: Fonts::load()?, icons: decode_images(images) };
+    let mut canvas = Canvas { pixmap, scale, clips: Vec::new(), fonts, icons: decode_images(images) };
     for cmd in cmds {
         canvas.draw(cmd);
     }
@@ -62,15 +60,48 @@ fn decode_images(images: &[ImageAsset]) -> HashMap<String, Pixmap> {
     images.iter().filter_map(|a| Pixmap::decode_png(&a.png).ok().map(|p| (a.name.clone(), p))).collect()
 }
 
-struct Fonts {
+/// The regular and bold fonts used for text.
+pub struct Fonts {
     regular: fontdue::Font,
     bold: fontdue::Font,
 }
 
 impl Fonts {
-    fn load() -> Result<Fonts, String> {
+    /// From font file bytes (TTF/OTF). `bold` falls back to `regular` when `None`.
+    pub fn from_bytes(regular: &[u8], bold: Option<&[u8]>) -> Result<Fonts, String> {
         let load = |bytes: &[u8]| fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).map_err(|e| e.to_string());
-        Ok(Fonts { regular: load(REGULAR)?, bold: load(SEMIBOLD)? })
+        Ok(Fonts { regular: load(regular)?, bold: load(bold.unwrap_or(regular))? })
+    }
+
+    /// Loads every `.ttf` / `.otf` in `dir`: a file whose name contains "bold" (e.g. `Inter-SemiBold.otf`,
+    /// `Roboto-Bold.ttf`) or "semibold" is the bold face, the first other file is the regular one.
+    /// One file alone serves for both.
+    pub fn from_dir(dir: &std::path::Path) -> Result<Fonts, String> {
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .map_err(|e| format!("cannot read font folder {}: {e}", dir.display()))?
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| matches!(p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref(), Some("ttf" | "otf")))
+            .collect();
+        files.sort();
+        let is_bold = |p: &std::path::PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("bold"));
+        let regular = files.iter().find(|p| !is_bold(p)).or(files.first()).ok_or_else(|| format!("no .ttf or .otf font in {}", dir.display()))?;
+        let bold = files.iter().find(|p| is_bold(p));
+        let read = |p: &std::path::PathBuf| std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()));
+        let bold_bytes = bold.map(read).transpose()?;
+        Fonts::from_bytes(&read(regular)?, bold_bytes.as_deref())
+    }
+
+    /// The project's fonts: the folder in `KILN_FONTS` (reflex `--fonts DIR`), else
+    /// `$CARGO_MANIFEST_DIR/assets/fonts` (set by `cargo run` / `cargo test` for the app's crate),
+    /// else `./assets/fonts`.
+    pub fn for_project() -> Result<Fonts, String> {
+        let dir = match (std::env::var_os("KILN_FONTS"), std::env::var_os("CARGO_MANIFEST_DIR")) {
+            (Some(d), _) => std::path::PathBuf::from(d),
+            (None, Some(m)) => std::path::Path::new(&m).join("assets/fonts"),
+            (None, None) => std::path::PathBuf::from("assets/fonts"),
+        };
+        Fonts::from_dir(&dir).map_err(|e| format!("{e}; screenshots need a font the project provides: put a .ttf/.otf (e.g. Inter, SIL OFL) in <project>/assets/fonts or pass --fonts DIR"))
     }
 }
 
@@ -252,7 +283,7 @@ impl<A: App> Runtime<A> {
     pub fn screenshot(&mut self, scale: f32) -> Result<Image, String> {
         self.settle();
         let frame = self.frame();
-        render(&frame.cmds, &A::images(), self.width, self.height, scale)
+        render(&frame.cmds, &A::images(), Fonts::for_project()?, self.width, self.height, scale)
     }
 
     /// Agent command: `screenshot <out.png> [scale]` writes a PNG and replies with its size.
@@ -290,8 +321,12 @@ mod tests {
         DrawCmd::RoundRect { x, y, w, h, radius, color }
     }
 
+    fn fonts() -> Fonts {
+        Fonts::from_dir(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/fonts")).unwrap()
+    }
+
     fn render1(cmds: &[DrawCmd], images: &[ImageAsset], w: f32, h: f32, scale: f32) -> Image {
-        render(cmds, images, w, h, scale).unwrap()
+        render(cmds, images, fonts(), w, h, scale).unwrap()
     }
 
     /// Bounding box (px) of every pixel that differs from white, or None.
@@ -314,9 +349,9 @@ mod tests {
         assert_eq!((img.width(), img.height()), (200, 100));
         let img = render1(&[], &[], 100.0, 50.0, 1.0);
         assert_eq!((img.width(), img.height()), (100, 50));
-        assert!(render(&[], &[], 0.0, 50.0, 2.0).is_err());
-        assert!(render(&[], &[], 100.0, 50.0, 0.0).is_err());
-        assert!(render(&[], &[], 100.0, 50.0, 1000.0).is_err());
+        assert!(render(&[], &[], fonts(), 0.0, 50.0, 2.0).is_err());
+        assert!(render(&[], &[], fonts(), 100.0, 50.0, 0.0).is_err());
+        assert!(render(&[], &[], fonts(), 100.0, 50.0, 1000.0).is_err());
     }
 
     #[test]
@@ -442,6 +477,19 @@ mod tests {
         // Unknown image names draw nothing instead of failing.
         let missing = DrawCmd::Image { name: "nope".into(), x: 0.0, y: 0.0, w: 20.0, h: 20.0, tint: RED };
         assert_eq!(ink(&render1(&[missing], &assets, 20.0, 20.0, 1.0)), None);
+    }
+
+    #[test]
+    fn fonts_come_from_the_given_folder_and_a_missing_one_says_so() {
+        let dir = std::env::temp_dir().join(format!("kiln-fonts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let err = Fonts::from_dir(&dir).err().unwrap();
+        assert!(err.contains("no .ttf or .otf"), "{err}");
+        // A single file serves for regular and bold.
+        std::fs::copy(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/fonts/Inter-Regular.otf"), dir.join("Only.otf")).unwrap();
+        assert!(Fonts::from_dir(&dir).is_ok());
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(Fonts::from_dir(&dir).err().unwrap().contains("cannot read font folder"));
     }
 
     #[test]

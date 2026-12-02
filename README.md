@@ -78,8 +78,10 @@ available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer ev
 ## Headless screenshots
 
 `screenshot <out.png> [scale]` (default 2 pixels per point, size from `--size`) rasterizes the settled frame with
-`tiny-skia` (anti-aliased round rects, nested clips, tinted template images) and `fontdue` with an embedded
-Inter font for text (SIL OFL, in `kiln/assets/fonts/`). It lives in `kiln/src/render.rs` behind the `render` cargo
+`tiny-skia` (anti-aliased round rects, nested clips, tinted template images) and `fontdue` with a font the
+project provides: kiln embeds none. Put a `.ttf`/`.otf` in `<app crate>/assets/fonts/` (a file named `*Bold*` is the
+bold face; one file serves for both; the examples ship Inter, SIL OFL) or pass `--fonts DIR` / set `KILN_FONTS`. The
+renderer lives in `kiln/src/render.rs` behind the `render` cargo
 feature: the reflex binaries have it on by default, device builds pass `--no-default-features` (the scaffolded
 build scripts do) so the app does not carry it. `Runtime::screenshot(scale)` returns the pixels to tests.
 Shapes, clips and images match the hosts. **Text does not match a device exactly**: the font and its metrics are not the

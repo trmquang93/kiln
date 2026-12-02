@@ -35,6 +35,6 @@ Not exercised in this session; recipe from `README.md` ("On a device"). A runnin
 - `do <id>` for an action that is not on screen is refused with `ok:false` and an `available` list; read it instead of guessing ids.
 - Anything clipped or scrolled out of view is absent from `texts` and `actions`; scroll first.
 - No sleeps are needed: the Rust clock is fast-forwarded by `describe` / `perform`.
-- The PNG is not a device screenshot: shapes, clips and icons match the hosts, but text uses an embedded Inter font with its own metrics (glyph shapes, widths and baseline differ slightly; symbols Inter lacks, e.g. emoji, show as a stand-in square). Compare layout and colors, not text pixels. It has no status bar or system chrome (insets are just empty space).
+- The PNG is not a device screenshot: shapes, clips and icons match the hosts, but text uses the project's own font file (`<app crate>/assets/fonts/`, or `--fonts DIR` / `KILN_FONTS`; no font there means `screenshot` replies `ok:false` saying so) with its own metrics (glyph shapes, widths and baseline differ slightly; symbols Inter lacks, e.g. emoji, show as a stand-in square). Compare layout and colors, not text pixels. It has no status bar or system chrome (insets are just empty space).
 - `screenshot` needs kiln's `render` feature: on by default in the examples and the scaffolded crate; an app built with `--no-default-features` (device builds) answers `ok:false` to it.
 - If a simulator, emulator or device is not available, report "inconclusive", not "done".
