@@ -1,0 +1,12 @@
+{
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "sim-pool-ephemeral-47c73a61-simulator",
+ "workload": "W5",
+ "run": 4,
+ "size_mb": 1.16,
+ "metrics": {
+  "Duration (AppLaunch), s": 1.743939
+ }
+}

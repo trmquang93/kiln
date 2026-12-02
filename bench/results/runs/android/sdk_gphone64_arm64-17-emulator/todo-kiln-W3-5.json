@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 91,
+  "dropped": 45,
+  "janky_pct": 49.45,
+  "p50_ms": 19.0,
+  "p90_ms": 21.0,
+  "p95_ms": 22.0,
+  "p99_ms": 23.0
+ },
+ "cpu_pct": 6.5,
+ "rss_mb": 39.1,
+ "size_mb": 8.97,
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "sdk_gphone64_arm64-17-emulator",
+ "workload": "W3",
+ "run": 5
+}

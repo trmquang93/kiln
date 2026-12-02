@@ -1,0 +1,18 @@
+{
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "sim-pool-ephemeral-47c73a61-simulator",
+ "workload": "W3",
+ "run": 2,
+ "size_mb": 1.16,
+ "metrics": {
+  "Clock Monotonic Time, s": 7.888379,
+  "Memory Physical (todo), kB": 31295.936,
+  "Absolute Memory Physical (todo), kB": 31295.936,
+  "CPU Instructions Retired (todo), kI": 38420620.554,
+  "CPU Cycles (todo), kC": 11516772.135,
+  "CPU Time (todo), s": 3.095532,
+  "Memory Peak Physical (todo), kB": 31640.0
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "cold_start_ms": 97,
+ "cold_start_all_ms": [
+  87,
+  93,
+  97,
+  97,
+  102
+ ],
+ "size_mb": 8.97,
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "sdk_gphone64_arm64-17-emulator",
+ "workload": "W5",
+ "run": 4
+}
