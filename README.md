@@ -1,0 +1,80 @@
+# kiln (working name)
+
+Write the whole app in Rust: state, layout, input, animation and drawing. Each platform host is **one canvas view**
+(about 120 lines of Swift / Kotlin, no app logic). Think React Native's "write once", but the UI is drawn by Rust,
+so iOS and Android are pixel-identical, and an agent can drive and test the UI with no simulator.
+
+```rust
+struct Counter { n: i64 }
+
+impl kiln::App for Counter {
+    type Action = Action;                       // everything a user can do
+    fn new(env: &Env) -> Self { .. }
+    fn view(&self, ui: &mut Ui<Action>) {       // draw the screen; widgets register their own taps
+        ui.button(rect, "+", ButtonKind::Primary, Action::Increment);
+    }
+    fn update(&mut self, a: Action, cx: &mut Cx) { .. }   // react (cx.animate(ms) starts an animation)
+    fn action_id(a: &Action) -> String { .. }   // stable ids = the agent/test API
+    fn parse_action(id: &str) -> Option<Action> { .. }
+}
+kiln::host!(Counter);                           // generates the Swift/Kotlin API (UniFFI)
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
+| `examples/counter/` | smallest app (tabs, toggle) |
+| `examples/todo/` | list, filters, animated check-off |
+| `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
+
+## Try it (no simulator)
+
+```bash
+cargo test                                                        # engine + both apps' flow tests
+cargo run -q -p todo --bin todo-reflex -- -c "ls; do Toggle:1; do Filter:Active; ls; tap 100 160"
+```
+
+`ls` prints JSON: current `screen`, visible `texts`, available `actions` (id, label, rect) and the app's `state`.
+`do <id>` performs an action (refused, with the list of what *is* available, if it isn't on screen);
+`tap` / `drag` send real pointer events through hit-testing.
+
+## On a device
+
+`host!` generates `UiApp` (`resize`, `pointer`, `scene`, `images`, `is_animating`, `describe`, `perform`,
+`run_command`, `agent_pump`). The host view in the `rust-core-mobile` skill (`--ui canvas`) works with any `kiln` app:
+copy the example crate in place of the template's, point its `Cargo.toml` at `kiln`, build.
+
+A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
+
+```bash
+# iOS simulator
+D="$(xcrun simctl get_app_container booted <bundle id> data)/Library/Application Support"
+echo "do Toggle:1; ls" > "$D/agent-in.txt"; sleep 1; cat "$D/agent-out.txt"
+# Android (quote so the redirect runs as the app, not as the shell user)
+adb shell "run-as <package> sh -c 'echo \"do Toggle:1; ls\" > files/agent-in.txt'"
+adb shell "run-as <package> cat files/agent-out.txt"
+```
+
+Verified: the `todo` example builds and runs on an iOS simulator and an Android emulator, rendering identically; the JSON
+state matched the screenshot on both, and a real touch on Android changed the filter.
+
+## Design
+
+- **Canvas, not native widgets.** Rust emits `RoundRect | Text | Image` commands in points; hosts only scale and paint.
+  Wrapping is done in Rust with an approximate glyph width, so text metrics differ slightly per platform.
+- **Immediate mode.** `view()` rebuilds the frame; a widget draws and registers its hit region in one call, so what is drawn and what is tappable cannot disagree.
+- **Rust owns time.** `Cx::animate(ms)` / `Ui::animate_until`; hosts loop frames only while `is_animating()`. Agents' `describe`/`perform` fast-forward the clock, so tests never sleep.
+- **Actions are the API.** Every action has a stable string id; `describe()` lists only actions that are really on screen.
+
+## Roadmap (not built yet)
+
+1. **Text input and keyboard** (host forwards key events and IME; widget `ui.text_field`). Needed before most real apps.
+2. **Scrolling and lists** (`ui.scroll_area`, fling physics, virtualized rows).
+3. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
+4. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
+5. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
+6. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+7. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
+8. **Port 2048** from `rust-core-demo` as the third example (animation-heavy), and a native-widget escape hatch for things Rust should not draw.

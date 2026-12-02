@@ -1,0 +1,82 @@
+//! The one trait an app implements. Everything else (layout helpers, input, animation clock,
+//! hit-testing, agent API, host bindings) is the framework's job.
+use crate::draw::{Dir, ImageAsset};
+use crate::ui::Ui;
+use serde_json::Value;
+
+/// Passed to `App::new`.
+pub struct Env {
+    /// Writable folder for settings and saves ("" = keep in memory). Also hosts the agent inbox.
+    pub data_dir: String,
+}
+
+/// Passed to `App::update`: lets an action start an animation.
+pub struct Cx {
+    pub now: u64,
+    pub(crate) busy_until: u64,
+}
+
+impl Cx {
+    /// Something animates for the next `ms`: hosts keep drawing frames until then.
+    pub fn animate(&mut self, ms: f32) {
+        self.busy_until = self.busy_until.max(self.now + ms.ceil() as u64);
+    }
+}
+
+pub trait App: Send + Sized + 'static {
+    /// Everything a user can do. Carry data when needed (`Toggle(TaskId)`).
+    type Action: Clone + PartialEq + Send + 'static;
+
+    fn new(env: &Env) -> Self;
+
+    /// Draw the whole screen. Called every frame, so keep it cheap and side-effect free.
+    /// Register tappable regions with `ui.button(..)` / `ui.hit(..)`.
+    fn view(&self, ui: &mut Ui<Self::Action>);
+
+    /// Change state in response to an action (a tap, or an agent's `perform`).
+    fn update(&mut self, action: Self::Action, cx: &mut Cx);
+
+    /// Stable string id for an action: the contract with agents, tests and the CLI.
+    fn action_id(action: &Self::Action) -> String;
+
+    /// Inverse of `action_id`. Be lenient (case-insensitive) so agents can't trip on casing.
+    fn parse_action(id: &str) -> Option<Self::Action>;
+
+    /// A swipe that started on empty space (not on a widget). Return true if it did something.
+    fn on_swipe(&mut self, _dir: Dir, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// Does this app react to swipes? If true, `describe()` lists `Swipe:<dir>` actions.
+    fn handles_swipes() -> bool {
+        false
+    }
+
+    /// Minimum finger travel, in points, for a swipe. Make it a user setting if you like.
+    fn swipe_min(&self) -> f32 {
+        20.0
+    }
+
+    /// Name of the current screen, for `describe()`.
+    fn screen(&self) -> String {
+        "Main".into()
+    }
+
+    /// Per-screen facts worth asserting on. This is what agents read instead of pixels.
+    fn state(&self) -> Value {
+        Value::Null
+    }
+
+    /// Dark theme? Drives `Theme` and the host's system bar style.
+    fn dark(&self) -> bool {
+        false
+    }
+
+    /// Bundled PNG icons (white on transparent), referenced by name from `ui.image`.
+    fn images() -> Vec<ImageAsset> {
+        Vec::new()
+    }
+
+    /// Debug aid for screenshots: `-autoplay N` on iOS, `--ei autoplay N` on Android.
+    fn autoplay(&mut self, _n: u32, _cx: &mut Cx) {}
+}

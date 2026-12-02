@@ -1,0 +1,174 @@
+//! kiln: write the whole app in Rust. State, layout, input, animation and drawing live here; each
+//! platform host is ONE canvas view that reports its size, forwards pointer events and paints
+//! the draw commands. Agents and tests drive the same app through a semantic JSON API.
+//!
+//! ```ignore
+//! struct Counter { n: i64 }
+//! impl kiln::App for Counter { /* new, view, update, action_id, parse_action */ }
+//! kiln::host!(Counter);              // in the app's cdylib crate: generates the UniFFI surface
+//! fn main() { kiln::cli::run::<Counter>() }   // src/bin/reflex.rs: headless CLI
+//! ```
+pub mod agent;
+pub mod anim;
+pub mod app;
+pub mod cli;
+pub mod draw;
+pub mod geom;
+pub mod runtime;
+pub mod theme;
+pub mod ui;
+
+pub use app::{App, Cx, Env};
+pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Phase, TextAlign};
+pub use geom::{Insets, Rect, Stack};
+pub use runtime::Runtime;
+pub use ui::{ButtonKind, Ui};
+
+/// Generates the Swift/Kotlin API for an `App` through UniFFI. Use once, in the app's cdylib crate
+/// (which needs `uniffi` as a dependency). Hosts get `UiApp` plus the draw/input types.
+#[macro_export]
+macro_rules! host {
+    ($app:ty) => {
+        ::uniffi::setup_scaffolding!();
+
+        /// Generated host surface. Kept in a module so the app's own names never collide with it.
+        #[allow(dead_code)]
+        pub mod kiln_host {
+        use super::*;
+
+        #[derive(Clone, Copy, Debug, Default, PartialEq, ::uniffi::Record)]
+        pub struct Insets {
+            pub top: f32,
+            pub left: f32,
+            pub bottom: f32,
+            pub right: f32,
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+        pub enum TextAlign {
+            Center,
+            Left,
+            Right,
+        }
+
+        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+        pub struct ImageAsset {
+            pub name: String,
+            pub png: Vec<u8>,
+        }
+
+        #[derive(Clone, Debug, PartialEq, ::uniffi::Enum)]
+        pub enum DrawCmd {
+            RoundRect { x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32 },
+            Text { text: String, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, color: u32, align: TextAlign },
+            Image { name: String, x: f32, y: f32, w: f32, h: f32, tint: u32 },
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+        pub enum PointerPhase {
+            Down,
+            Move,
+            Up,
+            Cancel,
+        }
+
+        /// The app. The host creates one, feeds it size and pointer events, and paints `scene()`.
+        #[derive(::uniffi::Object)]
+        pub struct UiApp {
+            rt: ::std::sync::Mutex<$crate::Runtime<$app>>,
+        }
+
+        fn kiln_cmd(c: $crate::DrawCmd) -> DrawCmd {
+            match c {
+                $crate::DrawCmd::RoundRect { x, y, w, h, radius, color } => DrawCmd::RoundRect { x, y, w, h, radius, color },
+                $crate::DrawCmd::Text { text, x, y, w, h, size, bold, color, align } => DrawCmd::Text {
+                    text,
+                    x,
+                    y,
+                    w,
+                    h,
+                    size,
+                    bold,
+                    color,
+                    align: match align {
+                        $crate::TextAlign::Center => TextAlign::Center,
+                        $crate::TextAlign::Left => TextAlign::Left,
+                        $crate::TextAlign::Right => TextAlign::Right,
+                    },
+                },
+                $crate::DrawCmd::Image { name, x, y, w, h, tint } => DrawCmd::Image { name, x, y, w, h, tint },
+            }
+        }
+
+        #[::uniffi::export]
+        impl UiApp {
+            /// `data_dir` is a writable folder for saves ("" = in memory). It also hosts the agent inbox.
+            #[uniffi::constructor]
+            pub fn new(data_dir: String) -> Self {
+                Self { rt: ::std::sync::Mutex::new($crate::Runtime::new(&data_dir)) }
+            }
+
+            /// Call whenever the view's size or safe-area insets change.
+            pub fn resize(&self, width: f32, height: f32, insets: Insets) {
+                self.rt.lock().unwrap().resize(width, height, $crate::Insets { top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right });
+            }
+
+            /// Forward a touch / mouse event in view coordinates. True if `scene()` changed.
+            pub fn pointer(&self, phase: PointerPhase, x: f32, y: f32) -> bool {
+                let phase = match phase {
+                    PointerPhase::Down => $crate::Phase::Down,
+                    PointerPhase::Move => $crate::Phase::Move,
+                    PointerPhase::Up => $crate::Phase::Up,
+                    PointerPhase::Cancel => $crate::Phase::Cancel,
+                };
+                self.rt.lock().unwrap().pointer(phase, x, y)
+            }
+
+            /// Draw commands for the current frame, back to front.
+            pub fn scene(&self) -> Vec<DrawCmd> {
+                self.rt.lock().unwrap().frame().cmds.into_iter().map(kiln_cmd).collect()
+            }
+
+            /// Bundled PNG images: decode once, keep by name.
+            pub fn images(&self) -> Vec<ImageAsset> {
+                <$app as $crate::App>::images().into_iter().map(|i| ImageAsset { name: i.name, png: i.png }).collect()
+            }
+
+            /// For the host's system bars.
+            pub fn is_dark(&self) -> bool {
+                $crate::App::dark(&self.rt.lock().unwrap().app)
+            }
+
+            /// True while something moves: keep requesting frames until it turns false.
+            pub fn is_animating(&self) -> bool {
+                self.rt.lock().unwrap().is_animating()
+            }
+
+            /// Debug aid for screenshots (`-autoplay N`).
+            pub fn autoplay(&self, n: u32) {
+                self.rt.lock().unwrap().autoplay(n);
+            }
+
+            /// JSON: screen, dark, visible texts, available actions (id, label, rect), state.
+            pub fn describe(&self) -> String {
+                self.rt.lock().unwrap().describe()
+            }
+
+            /// Performs an action by id. JSON: `{"ok":true,..}` or `{"ok":false,"error":..,"available":[..]}`.
+            pub fn perform(&self, id: &str) -> String {
+                self.rt.lock().unwrap().perform(id)
+            }
+
+            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`.
+            pub fn run_command(&self, line: String) -> String {
+                self.rt.lock().unwrap().run_command(&line)
+            }
+
+            /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it every ~250 ms.
+            pub fn agent_pump(&self) -> bool {
+                self.rt.lock().unwrap().pump()
+            }
+        }
+        }
+    };
+}

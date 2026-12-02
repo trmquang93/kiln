@@ -1,0 +1,8 @@
+[package]
+name = "kiln"
+version = "0.1.0"
+edition = "2021"
+description = "Write the whole app UI once in Rust; each platform host is one thin canvas view."
+
+[dependencies]
+serde_json = { workspace = true }

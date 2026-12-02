@@ -1,0 +1,17 @@
+[package]
+name = "counter"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "counter"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "counter-reflex"
+path = "src/bin/reflex.rs"
+
+[dependencies]
+kiln = { path = "../../kiln" }
+serde_json = { workspace = true }
+uniffi = { workspace = true }
