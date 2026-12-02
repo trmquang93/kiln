@@ -1,0 +1,242 @@
+---
+name: kiln-app
+description: Build, drive and test an app with kiln (the Rust UI framework in this repo: the whole UI is Rust, each iOS/Android host is one canvas view). Use when writing or changing a kiln app or example (App trait, Ui widgets, actions, animations, scroll, text fields), when driving an app headless with the reflex CLI or describe/perform, or when writing flow tests. Teaches the agent loop (ls, do, verify) so no simulator is needed.
+---
+
+# Build a kiln app
+
+kiln: state, layout, input, animation and drawing are Rust; hosts only paint. An agent builds and verifies the app through text: `describe()` JSON in, action ids out, flow tests in `cargo test`. No simulator, no screenshots, no sleeps. Design and roadmap: `README.md`. Rules: `CLAUDE.md`.
+
+cargo may not be on PATH (macOS rustup): `export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`.
+
+## 1. The App trait (`kiln/src/app.rs`)
+
+Five required items, the rest have defaults:
+
+| Method | Job |
+|---|---|
+| `type Action` | everything a user can do (`Clone + PartialEq + Send`); carry data: `Toggle(u32)` |
+| `new(&Env) -> Self` | initial state; `env.data_dir` is a writable folder ("" = memory) |
+| `view(&self, &mut Ui<Action>)` | draw the whole screen, every frame: cheap, no side effects |
+| `update(&mut self, Action, &mut Cx)` | change state; `cx.animate(ms)` starts an animation, `cx.now` is the clock |
+| `action_id(&Action) -> String` | stable string id (the agent/test API) |
+| `parse_action(&str) -> Option<Action>` | inverse; lowercase it so casing never trips agents |
+
+Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`.
+
+A complete minimal app (compiled and tested; copy `examples/counter` for the full crate layout):
+
+```rust
+use kiln::{App, ButtonKind, Cx, Env, Stack, Ui};
+use serde_json::{json, Value};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Add(i64),
+    Reset,
+}
+
+pub struct Tally {
+    n: i64,
+}
+
+impl App for Tally {
+    type Action = Action;
+
+    fn new(_env: &Env) -> Self {
+        Tally { n: 0 }
+    }
+
+    fn view(&self, ui: &mut Ui<Action>) {
+        let mut col = Stack::new(ui.safe.inset(16.0));
+        ui.label(&format!("Total: {}", self.n), col.row(40.0), 28.0, true);
+        col.gap(12.0);
+        ui.button(col.row(52.0), "+1", ButtonKind::Primary, Action::Add(1));
+        col.gap(8.0);
+        if self.n != 0 {
+            ui.button(col.row(52.0), "Reset", ButtonKind::Secondary, Action::Reset); // offered only when it can do something
+        }
+    }
+
+    fn update(&mut self, action: Action, _cx: &mut Cx) {
+        match action {
+            Action::Add(d) => self.n += d,
+            Action::Reset => self.n = 0,
+        }
+    }
+
+    fn action_id(a: &Action) -> String {
+        match a {
+            Action::Add(d) => format!("Add:{d}"),
+            Action::Reset => "Reset".into(),
+        }
+    }
+
+    fn parse_action(id: &str) -> Option<Action> {
+        let id = id.trim().to_lowercase();
+        match id.split_once(':') {
+            Some(("add", d)) => Some(Action::Add(d.parse().ok()?)),
+            None if id == "reset" => Some(Action::Reset),
+            _ => None,
+        }
+    }
+
+    fn state(&self) -> Value {
+        json!({ "total": self.n })
+    }
+}
+
+kiln::host!(Tally);
+```
+
+`src/bin/reflex.rs` is `fn main() { kiln::cli::run::<tally::Tally>() }`. `Cargo.toml`: `crate-type = ["staticlib", "cdylib", "lib"]`, a `[[bin]] name = "tally-reflex"`, deps `kiln` (path), `serde_json = "1"`, `uniffi = { version = "0.29", features = ["cli"] }`; in this repo add the crate to the workspace `members` and use `{ workspace = true }`.
+
+## 2. Ui widgets (`kiln/src/ui.rs`)
+
+Coordinates are points. Draw and hit region are registered in the same call.
+
+| Need | Call |
+|---|---|
+| Screen areas | `ui.viewport` (whole), `ui.safe` (minus insets), `ui.safe_edges(Edges::TOP \| ..)`, `ui.insets` |
+| Layout | `Stack::new(rect)` then `.row(h)`, `.gap(g)`, `.y()`, `.remaining()`; `Rect::{inset, columns(n, gap), centered_w, intersect}` |
+| Text | `ui.label(s, r, size, bold)`, `ui.muted(..)`, `ui.paragraph(s, r, size, color)` (wraps, returns height), `ui.text(.., TextAlign)` |
+| Shapes, icons | `ui.card(r)`, `ui.fill(r, radius, color)`, `ui.image(name, r, tint)` (PNG from `App::images`) |
+| Tappable | `ui.button(r, label, ButtonKind::{Primary,Secondary,Danger}, action)`, `ui.toggle_row(r, label, on, action)`, `ui.hit(r, action)` on any region, `ui.tab_bar(&[(label, action, selected)])` returns the content rect |
+| Not tappable | `ui.disabled_button(r, label)`: not an action, so agents do not see it |
+| Text input | `ui.text_field(id, r, &value, placeholder)`; app edits its own string in `on_input` (`input.apply(&mut s)`; `Input::Submit` on Enter); agent: `focus <id>`, `type`, `key Enter` |
+| Scrolling | `ui.scroll_area(id, r, content_h, \|ui, content\| ..)`, `ui.list(id, r, row_h, count, \|ui, i, row\| ..)` (builds only visible rows); `_padded` variants scroll under the bars |
+| Animation | `ui.now`, `kiln::anim::{progress, ease_out, ease_out_back, lerp}`, `ui.animate_until(t)`, `ui.mark()` + `ui.transform_since(mark, dx, dy, alpha)`; theme: `ui.theme.{bg, card, text, muted, accent, danger}`, `kiln::theme::with_alpha` |
+
+Pattern: **offer an action only when it can do something** (Tally hides Reset at zero). `describe()` then lists exactly what is valid, and tests assert it.
+
+## 3. Actions with stable ids
+
+- The id is the contract: `Toggle:1`, `Filter:Active`, `Tab:Settings`, `Reset`. Pick `Name` or `Name:arg`; rename deliberately.
+- `describe()` lists an action only if its widget is on screen and not clipped. Each entry is `{id, label, rect}`; `label` is the text drawn inside the rect.
+- `do <id>` is refused unless that exact id is listed: `Add:2` fails if only `Add:1` is on screen. The reply `{"ok":false,"error":..,"available":[..]}` names what is valid: read it, do not guess.
+- Text fields appear as `Focus:<field>`; apps with `handles_swipes()` get `Swipe:<Dir>`.
+- Put facts worth asserting in `state()` (`{"total": 2}`), not only in drawn text.
+
+## 4. The loop: describe, perform, verify
+
+`Runtime<A>` (`kiln/src/runtime.rs`, `kiln/src/agent.rs`):
+
+| Call | Returns |
+|---|---|
+| `rt.describe()` | JSON: `screen`, `dark`, `texts` (visible only), `actions`, `fields`, `scrolls`, `keyboard`, `state` |
+| `rt.perform("Toggle:1")` | `{"ok":true,"screen":..}` or the refusal with `available` |
+| `rt.run_command(line)` | one command line (below) |
+| `rt.pointer(Phase::Down/Move/Up, x, y)` | real hit-testing, scroll and swipe handling |
+| `rt.clock.set(ms)` / `.skip(ms)`, `rt.is_animating()`, `rt.frame()` | test the animation clock |
+
+Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
+
+Loop: `ls` (read `actions` and `state`), `do <id>`, `ls` again and check `state`/`texts`. A change is done only when the second `ls` shows it.
+
+## 5. Reflex CLI (headless, no simulator)
+
+```bash
+cargo run -q -p todo --bin todo-reflex -- -c "ls; do Toggle:1; ls"
+cargo run -q -p todo --bin todo-reflex -- -c "focus new_task; type Call mum; key Enter; scroll tasks bottom; tap 100 160"
+cargo run -q -p game2048 --bin game2048-reflex -- -c "swipe Left; ls"
+cargo run -q --bin tally-reflex -- -c "ls; do Add:1; ls"        # your own app, from its crate dir
+```
+
+Options: `--size WxH` (default 393x852), `--insets T,L,B,R` (default 59,0,34,0), `--data-dir DIR`, `-f FILE`; with neither `-c` nor `-f` it reads commands from stdin. `--help` lists commands. State is per process, so chain steps in one `-c` script. Try small and landscape too: `--size 320x568 --insets 20,0,0,0`, `--size 852x393 --insets 0,59,21,59`.
+
+## 6. Flow tests (`tests/flows.rs`, plain `cargo test`)
+
+One test per user flow, through `describe` / `perform` / pointer events. Copy this (compiled and passing):
+
+```rust
+use kiln::{Insets, Phase, Runtime};
+use serde_json::Value;
+use tally::Tally;
+
+fn app() -> Runtime<Tally> {
+    let mut rt = Runtime::new(""); // "" = no data dir, nothing saved
+    rt.resize(393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 });
+    rt
+}
+
+fn ls(rt: &mut Runtime<Tally>) -> Value {
+    serde_json::from_str(&rt.describe()).unwrap()
+}
+
+fn ok(rt: &mut Runtime<Tally>, id: &str) {
+    let r: Value = serde_json::from_str(&rt.perform(id)).unwrap();
+    assert_eq!(r["ok"], true, "{id}: {r}");
+}
+
+#[test]
+fn adding_then_resetting() {
+    let mut a = app();
+    assert_eq!(ls(&mut a)["actions"].as_array().unwrap().len(), 1, "Reset is not offered at zero");
+    ok(&mut a, "Add:1");
+    ok(&mut a, "Add:1");
+    assert_eq!(ls(&mut a)["state"]["total"], 2);
+    assert!(ls(&mut a)["texts"].as_array().unwrap().iter().any(|t| t == "Total: 2"));
+    ok(&mut a, "Reset");
+    assert_eq!(ls(&mut a)["state"]["total"], 0);
+    assert!(a.perform("Reset").contains("\"ok\":false"), "refused again: nothing to reset");
+}
+
+#[test]
+fn a_real_tap_on_the_listed_rect_does_the_same() {
+    let mut a = app();
+    let d = ls(&mut a);
+    let r = &d["actions"][0]["rect"];
+    let (x, y) = (r[0].as_f64().unwrap() as f32 + 5.0, r[1].as_f64().unwrap() as f32 + 5.0);
+    a.pointer(Phase::Down, x, y);
+    a.pointer(Phase::Up, x, y);
+    assert_eq!(ls(&mut a)["state"]["total"], 1);
+}
+
+#[test]
+fn every_action_fits_on_a_small_screen() {
+    let mut a = Runtime::<Tally>::new("");
+    a.resize(320.0, 568.0, Insets { top: 20.0, ..Default::default() });
+    ok(&mut a, "Add:1");
+    for act in ls(&mut a)["actions"].as_array().unwrap() {
+        let v: Vec<f64> = act["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+        assert!(v[0] >= 0.0 && v[0] + v[2] <= 320.0 && v[1] + v[3] <= 568.0 && v[3] >= 28.0, "{} {v:?}", act["id"]);
+    }
+}
+```
+
+Always cover: the flow through ids, one real tap on a listed rect (proves what is drawn is tappable), a small screen and a landscape one (`resize(852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 })`), and for animation pin the clock:
+
+```rust
+a.clock.set(5_000);              // never sleep
+a.dispatch(todo::Action::Toggle(1));
+a.frame();
+assert!(a.is_animating());       // mid-animation
+a.clock.skip(1_000);
+a.frame();
+assert!(!a.is_animating());      // settled
+```
+
+Text and scroll flows: see `examples/todo/tests/flows.rs`; swipes and animation: `examples/game2048/tests/flows.rs`. Run one app with `cargo test -p todo`, one test with `cargo test -p todo <name>`.
+
+## 7. Common mistakes
+
+| Mistake | Instead |
+|---|---|
+| Drawing a control with `fill`/`text` and registering `ui.hit` separately, so pixels and taps drift | one widget call (`ui.button`, `toggle_row`, `text_field`); if you must use `ui.hit`, pass the same rect you drew |
+| `sleep`, polling or wall-clock time in tests, hosts or `view` | `rt.clock.set/skip`; animate from `ui.now` and `cx.animate(ms)`; `describe`/`perform` already fast-forward |
+| Rect math, text wrapping or insets in a Swift/Kotlin host | hosts only paint; layout in `view` from `ui.safe` / `ui.insets`, text via `ui.paragraph` |
+| Hard-coded pixel sizes for one phone | derive from `ui.safe`; test `320x568` and landscape |
+| `do` an id that is off screen, or with an argument not listed | scroll first (`scroll <area> bottom`); read `available` |
+| Asserting on pixels or drawn text only | assert `state()` plus `actions`; text can be clipped |
+| Mutating state in `view` | `view` is called every frame; change state only in `update` / `on_input` / `on_swipe` |
+| Renaming an action id casually | ids are the API; `parse_action` must accept the old id or tests/agents break |
+| Reporting done after a green build | show the second `ls` or the flow test that fails without the change |
+| Slow device loops for logic bugs | fix headless first; devices only for host-level issues |
+
+## 8. On a device
+
+`kiln::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/`; the scaffold skill `rust-core-mobile` (`--ui canvas`) copies them. A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `README.md` ("On a device").
+
+## 9. Coming (not on main yet)
+
+A headless pixel renderer, declarative layout and a `kiln` CLI (`kiln new`, `kiln dev`, `kiln build`) are in progress on other branches; use the rect helpers and `reflex` until they land. Check `README.md` roadmap before relying on them.

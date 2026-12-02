@@ -60,6 +60,8 @@ This is the loop an agent uses: `ls` prints the JSON description (current `scree
 `actions` with id, label, rect, and the app's `state`); `do <id>` performs an action (refused, with the list of what *is*
 available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer events through hit-testing.
 
+An agent that has to build a kiln app starts from the skill [`skills/kiln-app/SKILL.md`](skills/kiln-app/SKILL.md) (App trait, widgets, action ids, the loop, flow-test template, common mistakes).
+
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
