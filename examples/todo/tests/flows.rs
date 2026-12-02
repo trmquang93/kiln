@@ -42,11 +42,70 @@ fn checking_off_filters_and_clearing() {
     assert_eq!(ls(&mut a)["state"]["tasks"].as_array().unwrap().len(), 2);
 }
 
+fn cmd(rt: &mut Runtime<Todo>, line: &str) -> Value {
+    serde_json::from_str(&rt.run_command(line)).unwrap()
+}
+
+#[test]
+fn add_needs_a_title_and_uses_the_typed_one() {
+    let mut a = app();
+    // Nothing typed: Add is not offered.
+    assert_eq!(cmd(&mut a, "do Add")["ok"], false);
+    assert_eq!(cmd(&mut a, "type hello")["ok"], false, "no field is focused yet");
+    ok(&mut a, "Focus:new_task");
+    assert_eq!(cmd(&mut a, "type Call mum")["value"], "Call mum");
+    assert_eq!(ls(&mut a)["fields"][0]["focused"], true);
+    ok(&mut a, "Add");
+    assert!(sees(&mut a, "Call mum"));
+    assert_eq!(ls(&mut a)["state"]["draft"], "");
+    assert_eq!(ls(&mut a)["state"]["tasks"][3]["title"], "Call mum");
+}
+
+#[test]
+fn enter_submits_backspace_edits_and_blank_titles_are_ignored() {
+    let mut a = app();
+    ok(&mut a, "Focus:new_task");
+    cmd(&mut a, "type   ");
+    cmd(&mut a, "key Enter");
+    assert_eq!(ls(&mut a)["state"]["tasks"].as_array().unwrap().len(), 3);
+    cmd(&mut a, "type Walkk");
+    assert_eq!(cmd(&mut a, "key Backspace")["value"], "  Walk");
+    cmd(&mut a, "type  dog");
+    assert_eq!(cmd(&mut a, "key Enter")["changed"], true);
+    assert!(sees(&mut a, "Walk dog"), "{}", ls(&mut a));
+    assert_eq!(cmd(&mut a, "key Tab")["ok"], false);
+}
+
+#[test]
+fn a_real_tap_focuses_the_field_and_a_tap_elsewhere_dismisses_the_keyboard() {
+    let mut a = app();
+    assert_eq!(ls(&mut a)["keyboard"], false);
+    let d = ls(&mut a);
+    let r = d["fields"][0]["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    cmd(&mut a, &format!("tap {} {}", r[0] + 20.0, r[1] + 10.0));
+    assert_eq!(ls(&mut a)["keyboard"], true);
+    assert!(a.wants_keyboard());
+    cmd(&mut a, "tap 5 700"); // empty space
+    assert!(!a.wants_keyboard());
+}
+
+#[test]
+fn text_with_a_semicolon_survives_the_command_splitter() {
+    let mut a = app();
+    ok(&mut a, "Focus:new_task");
+    for line in kiln::agent::split_commands("type a\\;b; ls") {
+        a.run_command(&line);
+    }
+    assert_eq!(ls(&mut a)["state"]["draft"], "a;b");
+}
+
 #[test]
 fn add_and_delete() {
     let mut a = app();
+    ok(&mut a, "Focus:new_task");
+    cmd(&mut a, "type Extra");
     ok(&mut a, "Add");
-    assert!(sees(&mut a, "Task 4"));
+    assert!(sees(&mut a, "Extra"));
     ok(&mut a, "Delete:2");
     let tasks = ls(&mut a)["state"]["tasks"].clone();
     assert!(tasks.as_array().unwrap().iter().all(|t| t["id"] != 2));

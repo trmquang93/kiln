@@ -1,8 +1,8 @@
-//! A second, different kiln app: a todo list with filters and an animated check-off/removal.
-//! (No text entry yet: "Add" creates "Task N". Text input is on the framework roadmap.)
+//! A second, different kiln app: a todo list with a text field, filters and an animated
+//! check-off/removal.
 use kiln::anim::{ease_out, progress};
 use kiln::theme::with_alpha;
-use kiln::{App, ButtonKind, Cx, Env, Rect, Stack, TextAlign, Ui};
+use kiln::{App, ButtonKind, Cx, Env, Input, Rect, Stack, TextAlign, Ui};
 use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
@@ -17,6 +17,7 @@ pub enum Filter {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    /// Adds the title typed so far (only offered when there is one).
     Add,
     Toggle(u32),
     Delete(u32),
@@ -36,9 +37,25 @@ pub struct Todo {
     tasks: Vec<Task>,
     next_id: u32,
     filter: Filter,
+    /// What the "new task" field holds.
+    draft: String,
 }
 
+const NEW_TASK: &str = "new_task";
+
 impl Todo {
+    fn add_draft(&mut self) -> bool {
+        let title = self.draft.trim().to_string();
+        if title.is_empty() {
+            return false;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        self.tasks.push(Task { id, title, done: false, toggled_at: 0 });
+        self.draft.clear();
+        true
+    }
+
     fn visible(&self) -> impl Iterator<Item = &Task> {
         self.tasks.iter().filter(move |t| match self.filter {
             Filter::All => true,
@@ -57,7 +74,7 @@ impl App for Todo {
             .enumerate()
             .map(|(i, t)| Task { id: i as u32 + 1, title: t.to_string(), done: false, toggled_at: 0 })
             .collect();
-        Todo { tasks, next_id: 4, filter: Filter::All }
+        Todo { tasks, next_id: 4, filter: Filter::All, draft: String::new() }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -66,6 +83,17 @@ impl App for Todo {
         let left = self.tasks.iter().filter(|t| !t.done).count();
         ui.label("Todo", col.row(40.0), 28.0, true);
         ui.muted(&format!("{left} left"), col.row(22.0), 15.0);
+        col.gap(12.0);
+
+        // New task: a text field and an Add button (offered only once there is a title).
+        let input = col.row(48.0);
+        let (field, add) = (Rect::new(input.x, input.y, input.w - 88.0, input.h), Rect::new(input.right() - 80.0, input.y, 80.0, input.h));
+        ui.text_field(NEW_TASK, field, &self.draft, "What needs doing?");
+        if self.draft.trim().is_empty() {
+            ui.disabled_button(add, "Add");
+        } else {
+            ui.button(add, "Add", ButtonKind::Primary, Action::Add);
+        }
         col.gap(12.0);
 
         // Filter chips.
@@ -78,7 +106,7 @@ impl App for Todo {
 
         // Rows.
         for t in self.visible() {
-            if col.remaining() < ROW_H + 80.0 {
+            if col.remaining() < ROW_H + 64.0 {
                 break;
             }
             let row = col.row(ROW_H);
@@ -110,20 +138,16 @@ impl App for Todo {
             ui.muted("Nothing here.", col.row(24.0), 16.0);
         }
 
-        // Footer actions pinned to the bottom of the safe area.
-        let footer = Rect::new(content.x, content.bottom() - 52.0, content.w, 52.0).columns(2, 8.0);
-        ui.button(footer[0], "Add task", ButtonKind::Primary, Action::Add);
+        // Footer action pinned to the bottom of the safe area.
         if self.tasks.iter().any(|t| t.done) {
-            ui.button(footer[1], "Clear done", ButtonKind::Secondary, Action::ClearDone);
+            ui.button(Rect::new(content.x, content.bottom() - 52.0, content.w, 52.0), "Clear done", ButtonKind::Secondary, Action::ClearDone);
         }
     }
 
     fn update(&mut self, action: Action, cx: &mut Cx) {
         match action {
             Action::Add => {
-                let id = self.next_id;
-                self.next_id += 1;
-                self.tasks.push(Task { id, title: format!("Task {id}"), done: false, toggled_at: 0 });
+                self.add_draft();
             }
             Action::Toggle(id) => {
                 if let Some(t) = self.tasks.iter_mut().find(|t| t.id == id) {
@@ -135,6 +159,16 @@ impl App for Todo {
             Action::Delete(id) => self.tasks.retain(|t| t.id != id),
             Action::ClearDone => self.tasks.retain(|t| !t.done),
             Action::Filter(f) => self.filter = f,
+        }
+    }
+
+    fn on_input(&mut self, field: &str, input: Input, _cx: &mut Cx) -> bool {
+        if field != NEW_TASK {
+            return false;
+        }
+        match input {
+            Input::Submit => self.add_draft(),
+            edit => edit.apply(&mut self.draft),
         }
     }
 
@@ -173,6 +207,7 @@ impl App for Todo {
     fn state(&self) -> Value {
         json!({
             "filter": format!("{:?}", self.filter),
+            "draft": self.draft,
             "left": self.tasks.iter().filter(|t| !t.done).count(),
             "tasks": self.tasks.iter().map(|t| json!({ "id": t.id, "title": t.title, "done": t.done })).collect::<Vec<_>>(),
         })

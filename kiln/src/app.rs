@@ -1,6 +1,6 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
-use crate::draw::{Dir, ImageAsset};
+use crate::draw::{Dir, ImageAsset, Input};
 use crate::ui::Ui;
 use serde_json::Value;
 
@@ -41,6 +41,13 @@ pub trait App: Send + Sized + 'static {
 
     /// Inverse of `action_id`. Be lenient (case-insensitive) so agents can't trip on casing.
     fn parse_action(id: &str) -> Option<Self::Action>;
+
+    /// Keyboard input for the focused text field `field` (the id given to `ui.text_field`).
+    /// The app owns the text: apply it with `input.apply(&mut self.text)`, react to `Input::Submit`.
+    /// Return true if anything changed.
+    fn on_input(&mut self, _field: &str, _input: Input, _cx: &mut Cx) -> bool {
+        false
+    }
 
     /// A swipe that started on empty space (not on a widget). Return true if it did something.
     fn on_swipe(&mut self, _dir: Dir, _cx: &mut Cx) -> bool {

@@ -1,21 +1,66 @@
-//! Runs an `App`: owns size, clock, pointer tracking and animation state. Hosts talk to this
-//! (through the `host!` bindings) and nothing else.
+//! Runs an `App`: owns size, clock, pointer tracking, keyboard focus, scroll positions and
+//! animation state. Hosts talk to this (through the `host!` bindings) and nothing else.
 use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
-use crate::draw::{Dir, DrawCmd, Phase};
+use crate::draw::{Dir, DrawCmd, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
 use crate::theme::Theme;
-use crate::ui::{Hit, Ui};
+use crate::ui::{FieldInfo, Hit, ScrollInfo, Target, Ui};
+use std::collections::HashMap;
+
+/// Finger travel (points) before a touch becomes a scroll or stops being a tap.
+pub const TOUCH_SLOP: f32 = 10.0;
+/// Fling deceleration: velocity decays as `e^(-FLING_K * ms)`.
+const FLING_K: f32 = 0.003;
+/// A fling stops once it is slower than this (points per ms).
+const FLING_STOP: f32 = 0.02;
+/// Releases slower than this (points per ms) do not fling.
+const FLING_START: f32 = 0.15;
+const FLING_MAX: f32 = 8.0;
 
 pub struct Frame<A> {
     pub cmds: Vec<DrawCmd>,
     pub hits: Vec<Hit<A>>,
+    pub fields: Vec<FieldInfo>,
+    pub scrolls: Vec<ScrollInfo>,
 }
 
 struct Drag<A> {
     start: (f32, f32),
     target: Option<Hit<A>>,
     current: (f32, f32),
+    /// The innermost scroll area under the finger at touch-down.
+    scroll: Option<String>,
+    scrolling: bool,
+    anchor_y: f32,
+    anchor_offset: f32,
+    /// Recent (time, y) samples, for the fling velocity.
+    samples: Vec<(u64, f32)>,
+}
+
+/// A coasting scroll: a pure function of time, so tests and agents can fast-forward it.
+#[derive(Clone, Copy)]
+struct Fling {
+    start: u64,
+    from: f32,
+    /// Points per ms, in scroll-offset direction.
+    v: f32,
+}
+
+impl Fling {
+    fn offset_at(&self, now: u64) -> f32 {
+        let dt = now.saturating_sub(self.start) as f32;
+        self.from + self.v / FLING_K * (1.0 - (-FLING_K * dt).exp())
+    }
+    fn end(&self) -> u64 {
+        self.start + ((self.v.abs() / FLING_STOP).ln() / FLING_K).ceil().max(0.0) as u64
+    }
+}
+
+#[derive(Default)]
+struct ScrollState {
+    offset: f32,
+    fling: Option<Fling>,
 }
 
 pub struct Runtime<A: App> {
@@ -27,6 +72,11 @@ pub struct Runtime<A: App> {
     pub clock: Clock,
     busy_until: u64,
     drag: Option<Drag<A::Action>>,
+    /// The focused text field (validated every frame: it must still be on screen).
+    pub(crate) focus: Option<String>,
+    scrolls: HashMap<String, ScrollState>,
+    /// Largest scroll offset per area, learned from the last frame.
+    max_offsets: HashMap<String, f32>,
 }
 
 impl<A: App> Runtime<A> {
@@ -40,6 +90,9 @@ impl<A: App> Runtime<A> {
             clock: Clock::default(),
             busy_until: 0,
             drag: None,
+            focus: None,
+            scrolls: HashMap::new(),
+            max_offsets: HashMap::new(),
         }
     }
 
@@ -81,48 +134,159 @@ impl<A: App> Runtime<A> {
         self.busy_until = cx.busy_until;
     }
 
+    // ---- scrolling ----------------------------------------------------------------------------
+
+    fn max_offset(&self, id: &str) -> f32 {
+        self.max_offsets.get(id).copied().unwrap_or(f32::MAX)
+    }
+
+    /// Current scroll offset of an area (coasting included).
+    pub fn scroll_offset(&self, id: &str) -> f32 {
+        let Some(s) = self.scrolls.get(id) else { return 0.0 };
+        let raw = s.fling.map_or(s.offset, |f| f.offset_at(self.now()));
+        raw.clamp(0.0, self.max_offset(id))
+    }
+
+    /// Jumps to an offset (clamped) and stops any fling. Used by agents.
+    pub fn scroll_to(&mut self, id: &str, offset: f32) {
+        let o = offset.clamp(0.0, self.max_offset(id));
+        let s = self.scrolls.entry(id.to_string()).or_default();
+        s.offset = o;
+        s.fling = None;
+    }
+
+    fn stop_fling(&mut self, id: &str) -> bool {
+        let o = self.scroll_offset(id);
+        match self.scrolls.get_mut(id) {
+            Some(s) if s.fling.is_some() => {
+                s.offset = o;
+                s.fling = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    // ---- frames -------------------------------------------------------------------------------
+
     /// Builds the current frame (and learns how long it keeps animating).
     pub fn frame(&mut self) -> Frame<A::Action> {
+        let now = self.now();
         let pressed = self.pressed();
-        let mut ui = Ui::new(self.width, self.height, self.insets, Theme::new(self.app.dark()), self.now(), pressed);
+        let mut ui = Ui::new(self.width, self.height, self.insets, Theme::new(self.app.dark()), now, pressed);
+        ui.focus = self.focus.clone();
+        for id in self.scrolls.keys() {
+            ui.scroll_offsets.insert(id.clone(), self.scroll_offset(id));
+        }
         ui.background();
         self.app.view(&mut ui);
         self.busy_until = self.busy_until.max(ui.busy_until);
-        Frame { cmds: ui.cmds, hits: ui.hits }
+
+        // Learn the scroll extents, then settle flings that have ended or hit an edge.
+        for s in &ui.scrolls {
+            self.max_offsets.insert(s.id.clone(), s.max_offset());
+        }
+        let mut until = 0;
+        for (id, st) in self.scrolls.iter_mut() {
+            let max = self.max_offsets.get(id).copied().unwrap_or(f32::MAX);
+            st.offset = st.offset.clamp(0.0, max);
+            if let Some(f) = st.fling {
+                let raw = f.offset_at(now);
+                if now >= f.end() || raw <= 0.0 || raw >= max {
+                    st.offset = raw.clamp(0.0, max);
+                    st.fling = None;
+                } else {
+                    until = until.max(f.end());
+                }
+            }
+        }
+        self.busy_until = self.busy_until.max(until);
+
+        if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
+            self.focus = None;
+        }
+        Frame { cmds: ui.cmds, hits: ui.hits, fields: ui.fields, scrolls: ui.scrolls }
     }
 
     fn pressed(&self) -> Option<A::Action> {
         let d = self.drag.as_ref()?;
+        if d.scrolling {
+            return None;
+        }
         let t = d.target.as_ref()?;
-        t.rect.contains(d.current.0, d.current.1).then(|| t.action.clone())
+        t.rect.contains(d.current.0, d.current.1).then(|| t.action().cloned()).flatten()
     }
 
-    fn hit_at(&mut self, x: f32, y: f32) -> Option<Hit<A::Action>> {
-        self.frame().hits.into_iter().rev().find(|h| h.rect.contains(x, y))
-    }
+    // ---- pointer ------------------------------------------------------------------------------
 
     /// Forward a touch / mouse event. Returns true if the scene changed.
     pub fn pointer(&mut self, phase: Phase, x: f32, y: f32) -> bool {
         match phase {
             Phase::Down => {
-                let target = self.hit_at(x, y);
-                let pressed = target.is_some();
-                self.drag = Some(Drag { start: (x, y), target, current: (x, y) });
+                let frame = self.frame();
+                let mut target = frame.hits.into_iter().rev().find(|h| h.rect.contains(x, y));
+                let scroll = frame.scrolls.iter().rev().find(|s| s.rect.contains(x, y)).map(|s| s.id.clone());
+                // Touching a coasting list stops it, and that touch is not a tap.
+                let stopped = scroll.as_deref().is_some_and(|id| self.stop_fling(id));
+                if stopped {
+                    target = None;
+                }
+                let pressed = target.is_some() || stopped;
+                let anchor_offset = scroll.as_deref().map_or(0.0, |id| self.scroll_offset(id));
+                self.drag = Some(Drag { start: (x, y), target, current: (x, y), scroll, scrolling: false, anchor_y: y, anchor_offset, samples: vec![(self.now(), y)] });
                 pressed
             }
             Phase::Move => {
                 let before = self.pressed();
-                if let Some(d) = self.drag.as_mut() {
-                    d.current = (x, y);
+                let now = self.now();
+                let Some(d) = self.drag.as_mut() else { return false };
+                d.current = (x, y);
+                let mut scrolled = None;
+                if let Some(id) = d.scroll.clone() {
+                    let (dx, dy) = (x - d.start.0, y - d.start.1);
+                    if !d.scrolling && dy.abs() > TOUCH_SLOP && dy.abs() >= dx.abs() {
+                        d.scrolling = true;
+                        d.anchor_y = y;
+                    }
+                    if d.scrolling {
+                        d.samples.push((now, y));
+                        d.samples.retain(|(t, _)| now.saturating_sub(*t) <= 100);
+                        scrolled = Some((id, d.anchor_offset - (y - d.anchor_y)));
+                    }
+                }
+                if let Some((id, offset)) = scrolled {
+                    self.scroll_to(&id, offset);
+                    return true;
                 }
                 before != self.pressed()
             }
             Phase::Up => {
                 let Some(d) = self.drag.take() else { return false };
+                if d.scrolling {
+                    let id = d.scroll.clone().unwrap_or_default();
+                    let now = self.now();
+                    let first = d.samples.first().copied().unwrap_or((now, y));
+                    let dt = now.saturating_sub(first.0) as f32;
+                    if dt >= 1.0 {
+                        // Fingers move up to scroll down, so the offset velocity is the opposite sign.
+                        let v = (-(y - first.1) / dt).clamp(-FLING_MAX, FLING_MAX);
+                        if v.abs() >= FLING_START {
+                            let from = self.scroll_offset(&id);
+                            self.scrolls.entry(id).or_default().fling = Some(Fling { start: now, from, v });
+                            self.busy_until = self.busy_until.max(Fling { start: now, from, v }.end());
+                        }
+                    }
+                    return true;
+                }
                 if let Some(hit) = d.target {
                     // A tap fires only if the finger is still on the widget it went down on.
                     if hit.rect.contains(x, y) {
-                        self.dispatch(hit.action);
+                        match hit.target {
+                            Target::Action(a) => {
+                                self.dispatch(a);
+                            }
+                            Target::Focus(id) => self.focus = Some(id),
+                        }
                     }
                     return true;
                 }
@@ -133,16 +297,63 @@ impl<A: App> Runtime<A> {
                         self.busy_until = cx.busy_until;
                         did
                     }
-                    None => false,
+                    // A tap on empty space dismisses the keyboard.
+                    None => self.focus.take().is_some(),
                 }
             }
-            Phase::Cancel => self.drag.take().is_some_and(|d| d.target.is_some()),
+            Phase::Cancel => {
+                let d = self.drag.take();
+                d.is_some_and(|d| d.target.is_some() || d.scrolling)
+            }
         }
     }
 
     pub fn swipe(&mut self, dir: Dir) -> bool {
         let mut cx = self.cx();
         let did = self.app.on_swipe(dir, &mut cx);
+        self.busy_until = cx.busy_until;
+        did
+    }
+
+    // ---- keyboard -----------------------------------------------------------------------------
+
+    /// Should the host show the soft keyboard? (True while a text field has focus.)
+    pub fn wants_keyboard(&mut self) -> bool {
+        self.frame();
+        self.focus.is_some()
+    }
+
+    pub fn focus(&self) -> Option<&str> {
+        self.focus.as_deref()
+    }
+
+    /// Focuses a text field by id; false if it is not on screen.
+    pub fn focus_field(&mut self, id: &str) -> bool {
+        match self.frame().fields.iter().find(|f| f.id == id) {
+            Some(f) => {
+                self.focus = Some(f.id.clone());
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Typed, pasted or IME-committed text for the focused field. False if none is focused.
+    pub fn text_input(&mut self, text: &str) -> bool {
+        self.input(Input::Text(text.to_string()))
+    }
+
+    pub fn key(&mut self, key: Key) -> bool {
+        self.input(match key {
+            Key::Backspace => Input::Backspace,
+            Key::Enter => Input::Submit,
+        })
+    }
+
+    fn input(&mut self, input: Input) -> bool {
+        let Some(field) = self.focus.clone() else { return false };
+        let mut cx = self.cx();
+        let did = self.app.on_input(&field, input, &mut cx);
         self.busy_until = cx.busy_until;
         did
     }

@@ -19,10 +19,10 @@ pub mod theme;
 pub mod ui;
 
 pub use app::{App, Cx, Env};
-pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Phase, TextAlign};
+pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Insets, Rect, Stack};
 pub use runtime::Runtime;
-pub use ui::{ButtonKind, Ui};
+pub use ui::{ButtonKind, Target, Ui};
 
 /// Generates the Swift/Kotlin API for an `App` through UniFFI. Use once, in the app's cdylib crate
 /// (which needs `uniffi` as a dependency). Hosts get `UiApp` plus the draw/input types.
@@ -62,6 +62,16 @@ macro_rules! host {
             RoundRect { x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32 },
             Text { text: String, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, color: u32, align: TextAlign },
             Image { name: String, x: f32, y: f32, w: f32, h: f32, tint: u32 },
+            /// Clip everything up to the matching `PopClip` to this rect (they nest).
+            PushClip { x: f32, y: f32, w: f32, h: f32 },
+            PopClip,
+        }
+
+        /// Non-text keys the host forwards with `UiApp::key`.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+        pub enum HostKey {
+            Backspace,
+            Enter,
         }
 
         #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
@@ -97,6 +107,8 @@ macro_rules! host {
                     },
                 },
                 $crate::DrawCmd::Image { name, x, y, w, h, tint } => DrawCmd::Image { name, x, y, w, h, tint },
+                $crate::DrawCmd::PushClip { x, y, w, h } => DrawCmd::PushClip { x, y, w, h },
+                $crate::DrawCmd::PopClip => DrawCmd::PopClip,
             }
         }
 
@@ -122,6 +134,24 @@ macro_rules! host {
                     PointerPhase::Cancel => $crate::Phase::Cancel,
                 };
                 self.rt.lock().unwrap().pointer(phase, x, y)
+            }
+
+            /// Typed, pasted or IME-committed text for the focused text field. True if anything changed.
+            pub fn text_input(&self, text: String) -> bool {
+                self.rt.lock().unwrap().text_input(&text)
+            }
+
+            /// Backspace / Enter for the focused text field. True if anything changed.
+            pub fn key(&self, key: HostKey) -> bool {
+                self.rt.lock().unwrap().key(match key {
+                    HostKey::Backspace => $crate::Key::Backspace,
+                    HostKey::Enter => $crate::Key::Enter,
+                })
+            }
+
+            /// True while a text field has focus: show the soft keyboard (and forward `text_input` / `key`).
+            pub fn wants_keyboard(&self) -> bool {
+                self.rt.lock().unwrap().wants_keyboard()
             }
 
             /// Draw commands for the current frame, back to front.
@@ -159,7 +189,7 @@ macro_rules! host {
                 self.rt.lock().unwrap().perform(id)
             }
 
-            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`.
+            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`.
             pub fn run_command(&self, line: String) -> String {
                 self.rt.lock().unwrap().run_command(&line)
             }

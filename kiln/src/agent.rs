@@ -1,21 +1,76 @@
 //! Agent API, generic over any `App`: inspect and drive the app by meaning instead of by pixels.
 //! Everything is derived from the same frame the user sees, so an action is only listed if its
-//! widget is really on screen and tappable.
+//! widget is really on screen and tappable, and text that is scrolled out of view is not listed.
 use crate::app::App;
-use crate::draw::{Dir, DrawCmd, Phase};
+use crate::draw::{Dir, DrawCmd, Key, Phase};
+use crate::geom::Rect;
 use crate::runtime::Runtime;
+use crate::ui::Target;
 use serde_json::{json, Value};
 
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | quit";
+
+fn round1(v: f32) -> f64 {
+    (v as f64 * 10.0).round() / 10.0
+}
+
+fn rect_json(r: Rect) -> Vec<f64> {
+    [r.x, r.y, r.w, r.h].iter().map(|v| round1(*v)).collect()
+}
+
+/// Splits a script into commands at `;` and newlines (`\;` is a literal `;` inside a command).
+pub fn split_commands(script: &str) -> Vec<String> {
+    let mut out = vec![String::new()];
+    let mut chars = script.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&';') => {
+                chars.next();
+                out.last_mut().unwrap().push(';');
+            }
+            ';' | '\n' => out.push(String::new()),
+            '\r' => {}
+            c => out.last_mut().unwrap().push(c),
+        }
+    }
+    out
+}
+
+/// The draw commands that can actually be seen: everything outside the active clip is dropped.
+fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
+    let mut clips: Vec<Rect> = Vec::new();
+    let mut out = Vec::new();
+    for c in cmds {
+        let r = match c {
+            DrawCmd::PushClip { x, y, w, h } => {
+                let r = Rect::new(*x, *y, *w, *h);
+                clips.push(clips.last().and_then(|p| p.intersect(&r)).unwrap_or(Rect::default()));
+                continue;
+            }
+            DrawCmd::PopClip => {
+                clips.pop();
+                continue;
+            }
+            DrawCmd::RoundRect { x, y, w, h, .. } | DrawCmd::Text { x, y, w, h, .. } | DrawCmd::Image { x, y, w, h, .. } => Rect::new(*x, *y, *w, *h),
+        };
+        match clips.last() {
+            Some(clip) if clip.intersect(&r).is_none() => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
 
 impl<A: App> Runtime<A> {
-    /// JSON: `screen`, `dark`, visible `texts`, available `actions` (id, label, rect) and `state`.
+    /// JSON: `screen`, `dark`, visible `texts`, available `actions` (id, label, rect), `fields`
+    /// (text fields: id, value, focused), `scrolls` (areas: offset, content/viewport height),
+    /// `keyboard` and `state`.
     pub fn describe(&mut self) -> String {
         self.settle();
         let frame = self.frame();
+        let seen = visible(&frame.cmds);
         // Only text the user can actually see (nearly transparent text counts as gone; dimmed text, e.g. a done task, still counts).
-        let texts: Vec<&str> = frame
-            .cmds
+        let texts: Vec<&str> = seen
             .iter()
             .filter_map(|c| match c {
                 DrawCmd::Text { text, color, .. } if color >> 24 >= 0x30 => Some(text.as_str()),
@@ -27,17 +82,38 @@ impl<A: App> Runtime<A> {
             .iter()
             .map(|hit| {
                 let r = hit.rect;
-                let id = A::action_id(&hit.action);
-                let label = frame
-                    .cmds
+                let id = match &hit.target {
+                    Target::Action(a) => A::action_id(a),
+                    Target::Focus(f) => format!("Focus:{f}"),
+                };
+                let label = seen
                     .iter()
                     .find_map(|c| match c {
                         DrawCmd::Text { text, x, y, w, h, .. } if r.contains(x + w / 2.0, y + h / 2.0) => Some(text.clone()),
                         _ => None,
                     })
                     .unwrap_or_else(|| id.clone());
-                let rect: Vec<f64> = [r.x, r.y, r.w, r.h].iter().map(|v| (*v as f64 * 10.0).round() / 10.0).collect();
-                json!({ "id": id, "label": label, "rect": rect })
+                json!({ "id": id, "label": label, "rect": rect_json(r) })
+            })
+            .collect();
+        let focus = self.focus().map(str::to_string);
+        let fields: Vec<Value> = frame
+            .fields
+            .iter()
+            .map(|f| json!({ "id": f.id, "value": f.value, "focused": focus.as_deref() == Some(f.id.as_str()), "rect": rect_json(f.rect) }))
+            .collect();
+        let scrolls: Vec<Value> = frame
+            .scrolls
+            .iter()
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "offset": round1(s.offset),
+                    "max_offset": round1(s.max_offset()),
+                    "content_height": round1(s.content_h),
+                    "viewport_height": round1(s.rect.h),
+                    "rect": rect_json(s.rect),
+                })
             })
             .collect();
         let mut out = json!({
@@ -45,10 +121,13 @@ impl<A: App> Runtime<A> {
             "dark": self.app.dark(),
             "texts": texts,
             "actions": actions,
+            "fields": fields,
+            "scrolls": scrolls,
+            "keyboard": focus.is_some(),
             "state": self.app.state(),
         });
         // Swipes work wherever the app reacts to them; list them so agents discover them.
-        if self.accepts_swipes() {
+        if A::handles_swipes() {
             let list = out["actions"].as_array_mut().unwrap();
             for d in Dir::ALL {
                 list.push(json!({ "id": format!("Swipe:{}", d.name()), "label": format!("swipe {}", d.name().to_lowercase()) }));
@@ -57,22 +136,44 @@ impl<A: App> Runtime<A> {
         out.to_string()
     }
 
-    /// Probes whether the app reacts to swipes (without changing anything the user keeps).
-    fn accepts_swipes(&self) -> bool {
-        A::handles_swipes()
+    fn available_ids(&mut self) -> Vec<String> {
+        self.frame()
+            .hits
+            .iter()
+            .map(|h| match &h.target {
+                Target::Action(a) => A::action_id(a),
+                Target::Focus(f) => format!("Focus:{f}"),
+            })
+            .collect()
+    }
+
+    fn field_ids(&mut self) -> Vec<String> {
+        self.frame().fields.into_iter().map(|f| f.id).collect()
     }
 
     /// Performs an action by id; refuses actions that are not available right now.
+    /// `Focus:<field>` focuses a text field; `Swipe:<dir>` swipes.
     pub fn perform(&mut self, id: &str) -> String {
         self.settle();
-        let available: Vec<String> = self.frame().hits.iter().map(|h| A::action_id(&h.action)).collect();
-        if let Some(dir) = id.trim().strip_prefix("Swipe:").or_else(|| id.trim().strip_prefix("swipe:")).and_then(Dir::parse) {
-            if !self.accepts_swipes() {
+        let available = self.available_ids();
+        let id = id.trim();
+        if let Some(dir) = id.strip_prefix("Swipe:").or_else(|| id.strip_prefix("swipe:")).and_then(Dir::parse) {
+            if !A::handles_swipes() {
                 return json!({ "ok": false, "error": format!("swiping does nothing on the {} screen", self.app.screen()), "available": available }).to_string();
             }
             let changed = self.swipe(dir);
             self.settle();
             return json!({ "ok": true, "changed": changed, "screen": self.app.screen() }).to_string();
+        }
+        if id.len() > 6 && id[..6].eq_ignore_ascii_case("focus:") {
+            let wanted = &id[6..];
+            return match self.field_ids().into_iter().find(|f| f.eq_ignore_ascii_case(wanted)) {
+                Some(f) => {
+                    self.focus_field(&f);
+                    json!({ "ok": true, "focus": f }).to_string()
+                }
+                None => json!({ "ok": false, "error": format!("no text field '{wanted}' on the {} screen right now", self.app.screen()), "available": available }).to_string(),
+            };
         }
         let Some(action) = A::parse_action(id) else {
             return json!({ "ok": false, "error": format!("unknown action '{id}'"), "available": available }).to_string();
@@ -88,21 +189,90 @@ impl<A: App> Runtime<A> {
 
     /// Runs one command line and returns its JSON reply ("" for blank lines and comments).
     pub fn run_command(&mut self, line: &str) -> String {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
+        let line = line.trim_start();
+        if line.trim().is_empty() || line.starts_with('#') {
             return String::new();
         }
-        let mut parts = line.split_whitespace();
-        let cmd = parts.next().unwrap_or("");
-        let rest: Vec<&str> = parts.collect();
+        let (cmd, rest) = line.split_once(' ').unwrap_or((line.trim_end(), ""));
+        let args: Vec<&str> = rest.split_whitespace().collect();
         match cmd {
             "ls" | "state" => self.describe(),
-            "do" => self.perform(&rest.join(" ")),
-            "swipe" => self.perform(&format!("Swipe:{}", rest.first().unwrap_or(&""))),
-            "tap" | "drag" => self.pointer_command(cmd, &rest),
+            "do" => self.perform(&args.join(" ")),
+            "swipe" => self.perform(&format!("Swipe:{}", args.first().unwrap_or(&""))),
+            "tap" | "drag" => self.pointer_command(cmd, &args),
+            "focus" => self.perform(&format!("Focus:{}", args.join(" "))),
+            // The text is everything after "type ", spaces and all.
+            "type" => self.type_command(rest.trim_end_matches(['\r', '\n'])),
+            "key" => self.key_command(args.first().unwrap_or(&"")),
+            "scroll" => self.scroll_command(&args),
             "help" => HELP.to_string(),
-            other => json!({ "ok": false, "error": format!("unknown command '{other}'") }).to_string(),
+            other => json!({ "ok": false, "error": format!("unknown command '{other}'"), "help": HELP }).to_string(),
         }
+    }
+
+    fn focused_value(&mut self) -> Value {
+        let focus = self.focus().map(str::to_string);
+        let value = self.frame().fields.into_iter().find(|f| Some(&f.id) == focus.as_ref()).map(|f| f.value);
+        json!({ "field": focus, "value": value })
+    }
+
+    fn no_focus(&mut self) -> String {
+        let fields = self.field_ids();
+        json!({ "ok": false, "error": "no text field is focused (focus one first: `focus <field>`)", "fields": fields }).to_string()
+    }
+
+    fn type_command(&mut self, text: &str) -> String {
+        self.settle();
+        self.frame(); // drops a focus whose field left the screen
+        if self.focus().is_none() {
+            return self.no_focus();
+        }
+        let changed = self.text_input(text);
+        self.settle();
+        let mut out = self.focused_value();
+        out["ok"] = json!(true);
+        out["changed"] = json!(changed);
+        out.to_string()
+    }
+
+    fn key_command(&mut self, name: &str) -> String {
+        let Some(key) = Key::parse(name) else {
+            return json!({ "ok": false, "error": format!("unknown key '{name}' (Backspace, Enter)") }).to_string();
+        };
+        self.settle();
+        self.frame();
+        if self.focus().is_none() {
+            return self.no_focus();
+        }
+        let changed = self.key(key);
+        self.settle();
+        let mut out = self.focused_value();
+        out["ok"] = json!(true);
+        out["changed"] = json!(changed);
+        out.to_string()
+    }
+
+    /// `scroll <area> <offset>` | `top` | `bottom` | `by <dy>`: moves a scroll area directly.
+    fn scroll_command(&mut self, args: &[&str]) -> String {
+        self.settle();
+        let frame = self.frame();
+        let ids: Vec<&str> = frame.scrolls.iter().map(|s| s.id.as_str()).collect();
+        let Some(area) = frame.scrolls.iter().find(|s| args.first().is_some_and(|a| s.id.eq_ignore_ascii_case(a))) else {
+            return json!({ "ok": false, "error": "usage: scroll <area> <offset|top|bottom|by dy>", "areas": ids }).to_string();
+        };
+        let (id, current, max) = (area.id.clone(), area.offset, area.max_offset());
+        let target = match &args[1..] {
+            ["top"] => Some(0.0),
+            ["bottom"] => Some(max),
+            ["by", dy] => dy.parse::<f32>().ok().map(|d| current + d),
+            [v] => v.parse::<f32>().ok(),
+            _ => None,
+        };
+        let Some(target) = target else {
+            return json!({ "ok": false, "error": "usage: scroll <area> <offset|top|bottom|by dy>", "areas": ids }).to_string();
+        };
+        self.scroll_to(&id, target);
+        json!({ "ok": true, "area": id, "offset": round1(self.scroll_offset(&id)), "max_offset": round1(max) }).to_string()
     }
 
     /// Real pointer events, so hit-testing and gesture recognition are exercised too.
@@ -116,6 +286,7 @@ impl<A: App> Runtime<A> {
         let mut changed = self.pointer(Phase::Down, from.0, from.1);
         if from != to {
             changed |= self.pointer(Phase::Move, (from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+            changed |= self.pointer(Phase::Move, to.0, to.1);
         }
         changed |= self.pointer(Phase::Up, to.0, to.1);
         self.settle();
@@ -132,8 +303,18 @@ impl<A: App> Runtime<A> {
         let (input, output) = (dir.join("agent-in.txt"), dir.join("agent-out.txt"));
         let Ok(text) = std::fs::read_to_string(&input) else { return false };
         let _ = std::fs::remove_file(&input);
-        let replies: Vec<String> = text.split([';', '\n']).map(|l| self.run_command(l)).filter(|r| !r.is_empty()).collect();
+        let replies: Vec<String> = split_commands(&text).iter().map(|l| self.run_command(l)).filter(|r| !r.is_empty()).collect();
         let _ = std::fs::write(&output, replies.join("\n") + "\n");
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_split_on_semicolons_and_newlines_but_not_escaped_ones() {
+        assert_eq!(split_commands("ls; do A\ntype a\\;b"),["ls", " do A", "type a;b"]);
     }
 }

@@ -3,9 +3,10 @@
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Insets, Rect};
 use crate::theme::{with_alpha, Theme};
+use std::collections::HashMap;
 
 pub const LINE_HEIGHT: f32 = 1.35;
-const GLYPH_WIDTH: f32 = 0.5;
+pub const GLYPH_WIDTH: f32 = 0.5;
 pub const TAB_H: f32 = 56.0;
 
 /// Greedy word wrap using an approximate glyph width (hosts never measure text).
@@ -33,11 +34,53 @@ pub fn paragraph_height(text: &str, width: f32, size: f32) -> f32 {
     wrap(text, width, size).len() as f32 * size * LINE_HEIGHT
 }
 
+/// What a tappable region does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target<A> {
+    /// Run the app's action.
+    Action(A),
+    /// Give a text field keyboard focus (the field id).
+    Focus(String),
+}
+
 /// A tappable region and what tapping it does.
 #[derive(Clone, Debug)]
 pub struct Hit<A> {
     pub rect: Rect,
-    pub action: A,
+    pub target: Target<A>,
+}
+
+impl<A> Hit<A> {
+    pub fn action(&self) -> Option<&A> {
+        match &self.target {
+            Target::Action(a) => Some(a),
+            Target::Focus(_) => None,
+        }
+    }
+}
+
+/// A text field that is on screen this frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldInfo {
+    pub id: String,
+    pub rect: Rect,
+    pub value: String,
+}
+
+/// A scroll area that is on screen this frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScrollInfo {
+    pub id: String,
+    pub rect: Rect,
+    pub content_h: f32,
+    /// Where the content is scrolled to (0 = top), already clamped.
+    pub offset: f32,
+}
+
+impl ScrollInfo {
+    pub fn max_offset(&self) -> f32 {
+        (self.content_h - self.rect.h).max(0.0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -62,6 +105,12 @@ pub struct Ui<A> {
     pub busy_until: u64,
     /// The action under the finger right now (drives the pressed look).
     pub pressed: Option<A>,
+    /// The focused text field, if any.
+    pub focus: Option<String>,
+    /// Scroll position of each scroll area by id (the runtime owns it; areas clamp it).
+    pub scroll_offsets: HashMap<String, f32>,
+    pub fields: Vec<FieldInfo>,
+    pub scrolls: Vec<ScrollInfo>,
 }
 
 impl<A: Clone + PartialEq> Ui<A> {
@@ -73,7 +122,20 @@ impl<A: Clone + PartialEq> Ui<A> {
             (width - insets.left - insets.right).max(0.0),
             (height - insets.top - insets.bottom).max(0.0),
         );
-        Ui { cmds: Vec::with_capacity(64), hits: Vec::new(), theme, viewport, safe, now, busy_until: 0, pressed }
+        Ui {
+            cmds: Vec::with_capacity(64),
+            hits: Vec::new(),
+            theme,
+            viewport,
+            safe,
+            now,
+            busy_until: 0,
+            pressed,
+            focus: None,
+            scroll_offsets: HashMap::new(),
+            fields: Vec::new(),
+            scrolls: Vec::new(),
+        }
     }
 
     /// Declares that something animates until `time` (ms on the app clock).
@@ -107,7 +169,7 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// Makes a region tappable. Later hits are on top and win.
     pub fn hit(&mut self, r: Rect, action: A) {
-        self.hits.push(Hit { rect: r, action });
+        self.hits.push(Hit { rect: r, target: Target::Action(action) });
     }
 
     pub fn is_pressed(&self, action: &A) -> bool {
@@ -140,6 +202,11 @@ impl<A: Clone + PartialEq> Ui<A> {
                     *y += dy;
                     *tint = with_alpha(*tint, alpha);
                 }
+                DrawCmd::PushClip { x, y, .. } => {
+                    *x += dx;
+                    *y += dy;
+                }
+                DrawCmd::PopClip => {}
             }
         }
     }
@@ -184,6 +251,88 @@ impl<A: Clone + PartialEq> Ui<A> {
         let knob_x = if on { track.right() - 27.0 } else { track.x + 3.0 };
         self.fill(Rect::new(knob_x, track.y + 3.0, 24.0, 24.0), 12.0, 0xFFFFFFFF);
         self.hit(r, action);
+    }
+
+    /// A disabled button: drawn dimmed and NOT tappable (so agents do not see it as an action).
+    pub fn disabled_button(&mut self, r: Rect, label: &str) {
+        let (card, muted) = (self.theme.card, self.theme.muted);
+        self.fill(r, 14.0, with_alpha(card, 0.6));
+        self.text(label, r, 17.0, true, with_alpha(muted, 0.7), TextAlign::Center);
+    }
+
+    /// A single-line text field. The app owns `value` and edits it in `App::on_input`; the runtime
+    /// owns focus. Tapping the field focuses it (and the host shows the keyboard). The caret is
+    /// always at the end. `id` must be stable and unique on screen: it is the agent's handle too.
+    pub fn text_field(&mut self, id: &str, r: Rect, value: &str, placeholder: &str) {
+        let focused = self.focus.as_deref() == Some(id);
+        let t = &self.theme;
+        let (card, text, muted, accent) = (t.card, t.text, t.muted, t.accent);
+        if focused {
+            self.fill(r.inset(-2.0), 14.0, accent);
+            let bg = self.theme.bg;
+            self.fill(r, 12.0, bg);
+        } else {
+            self.fill(r, 12.0, card);
+        }
+        let size = 17.0;
+        let inner = Rect::new(r.x + 14.0, r.y, (r.w - 28.0).max(0.0), r.h);
+        if value.is_empty() {
+            self.text(placeholder, inner, size, false, muted, TextAlign::Left);
+        } else {
+            // Show the tail when the value is wider than the field.
+            let max_chars = ((inner.w / (size * GLYPH_WIDTH)).floor() as usize).max(1);
+            let n = value.chars().count();
+            let shown: String = if n > max_chars { value.chars().skip(n - max_chars).collect() } else { value.to_string() };
+            self.text(shown, inner, size, false, text, TextAlign::Left);
+        }
+        if focused {
+            let n = value.chars().count().min(((inner.w / (size * GLYPH_WIDTH)).floor() as usize).max(1));
+            let cx = (inner.x + n as f32 * size * GLYPH_WIDTH + 1.0).min(inner.right());
+            self.fill(Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
+        }
+        self.fields.push(FieldInfo { id: id.to_string(), rect: r, value: value.to_string() });
+        self.hits.push(Hit { rect: r, target: Target::Focus(id.to_string()) });
+    }
+
+    /// A vertically scrolling, clipped area. Lay content out inside the rect handed to `content`
+    /// (its top is shifted up by the scroll offset; its height is `content_h`). Hit regions inside
+    /// are clipped to the area. Drag and fling are handled by the runtime. `id` must be stable.
+    pub fn scroll_area(&mut self, id: &str, r: Rect, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
+        let max = (content_h - r.h).max(0.0);
+        let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(0.0, max);
+        self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
+        let hit_mark = self.hits.len();
+        content(self, Rect::new(r.x, r.y - offset, r.w, content_h));
+        self.cmds.push(DrawCmd::PopClip);
+        // Taps only count where the content is actually visible.
+        let inner: Vec<Hit<A>> = self.hits.drain(hit_mark..).collect();
+        for mut h in inner {
+            if let Some(clipped) = h.rect.intersect(&r) {
+                h.rect = clipped;
+                self.hits.push(h);
+            }
+        }
+        if max > 0.0 {
+            let track = Rect::new(r.right() - 5.0, r.y + 2.0, 3.0, (r.h - 4.0).max(0.0));
+            let thumb_h = (track.h * r.h / content_h).max(24.0).min(track.h);
+            let thumb_y = track.y + (track.h - thumb_h) * offset / max;
+            let muted = self.theme.muted;
+            self.fill(Rect::new(track.x, thumb_y, track.w, thumb_h), 1.5, with_alpha(muted, 0.6));
+        }
+        self.scrolls.push(ScrollInfo { id: id.to_string(), rect: r, content_h, offset });
+    }
+
+    /// A scrolling list of `count` equal-height rows. Only the rows that are visible are built, so
+    /// a long list costs the same as a short one. `row(ui, index, rect)` draws one row.
+    pub fn list(&mut self, id: &str, r: Rect, row_h: f32, count: usize, mut row: impl FnMut(&mut Self, usize, Rect)) {
+        self.scroll_area(id, r, row_h * count as f32, |ui, content| {
+            let top = r.y - content.y; // = the offset
+            let first = (top / row_h).floor().max(0.0) as usize;
+            let last = (((top + r.h) / row_h).ceil() as usize).min(count);
+            for i in first..last {
+                row(ui, i, Rect::new(content.x, content.y + i as f32 * row_h, content.w, row_h));
+            }
+        });
     }
 
     /// A bottom tab bar (clears the home indicator). Returns the content area above it, inset by 16.

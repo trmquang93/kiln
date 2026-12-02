@@ -32,8 +32,8 @@ pub fn run<A: App>() {
                 insets = Insets { top: n[0], left: n[1], bottom: n[2], right: n[3] };
             }
             "--data-dir" => data_dir = value(),
-            "-c" => script = Some(value().split([';', '\n']).map(str::to_string).collect()),
-            "-f" => script = Some(std::fs::read_to_string(value()).unwrap_or_else(|e| die(&e.to_string())).lines().map(str::to_string).collect()),
+            "-c" => script = Some(crate::agent::split_commands(&value())),
+            "-f" => script = Some(crate::agent::split_commands(&std::fs::read_to_string(value()).unwrap_or_else(|e| die(&e.to_string())))),
             "-h" | "--help" => return println!("{}", crate::agent::HELP),
             other => die(&format!("unknown option {other} (try --help)")),
         }

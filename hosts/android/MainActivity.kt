@@ -1,0 +1,287 @@
+package __BUNDLE_ID__
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
+import uniffi.__CRATE__.HostKey
+import uniffi.__CRATE__.UiApp
+import uniffi.__CRATE__.DrawCmd
+import uniffi.__CRATE__.Insets
+import uniffi.__CRATE__.PointerPhase
+import uniffi.__CRATE__.TextAlign
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // Debug aid for screenshots: `am start ... --ei autoplay N` presses "+" N times.
+        val autoplay = intent.getIntExtra("autoplay", 0)
+        setContent { RustView(filesDir.absolutePath, autoplay) }
+    }
+}
+
+/**
+ * The only view in the app. It reports its size, forwards touches to the Rust `UiApp`,
+ * and paints the draw commands Rust returns. No layout, rules or state live here.
+ * Rust works in dp, so every coordinate is divided / multiplied by the screen density.
+ */
+@Composable
+fun RustView(dataDir: String, autoplay: Int) {
+    val app = remember { UiApp(dataDir).also { if (autoplay > 0) it.autoplay(autoplay.toUInt()) } }
+    // Rust's bundled PNG icons, decoded once.
+    val images = remember {
+        app.images().associate { it.name to BitmapFactory.decodeByteArray(it.png, 0, it.png.size).asImageBitmap() }
+    }
+    // Bumped when Rust says the scene changed, so the canvas repaints.
+    var frame by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val insets = WindowInsets.safeDrawing
+    val layoutDir = LocalLayoutDirection.current
+
+    val d = density.density
+
+    // True while a Rust text field has focus: the keyboard is up.
+    var keyboard by remember { mutableStateOf(false) }
+
+    // While Rust animates, ask for a frame, repaint, and ask again; it stops by itself.
+    LaunchedEffect(frame) {
+        val wanted = app.wantsKeyboard()
+        if (wanted != keyboard) keyboard = wanted
+        if (app.isAnimating()) {
+            withFrameNanos { }
+            frame++
+        }
+    }
+
+    // Agent inbox: Rust runs commands an agent dropped in `agent-in.txt` (see README).
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(250)
+            if (app.agentPump()) frame++
+        }
+    }
+
+    // Match the system bar icons to the theme Rust picked.
+    val dark = remember(frame) { app.isDark() }
+    val view = LocalView.current
+    SideEffect {
+        val controls = WindowCompat.getInsetsController((view.context as Activity).window, view)
+        controls.isAppearanceLightStatusBars = !dark
+        controls.isAppearanceLightNavigationBars = !dark
+    }
+    Box(Modifier.fillMaxSize()) {
+    // Hidden view that owns the keyboard: Rust decides when it is needed.
+    AndroidView(
+        modifier = Modifier.size(1.dp),
+        factory = { ctx ->
+            KeyCatcher(ctx).also {
+                it.onText = { text -> if (app.textInput(text)) frame++ }
+                it.onKey = { key -> if (app.key(key)) frame++ }
+            }
+        },
+        update = { it.setActive(keyboard) },
+    )
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.first()
+                        val phase = when {
+                            change.pressed && !change.previousPressed -> PointerPhase.DOWN
+                            change.pressed -> PointerPhase.MOVE
+                            else -> PointerPhase.UP
+                        }
+                        val p = change.position
+                        if (app.pointer(phase, p.x / d, p.y / d)) frame++
+                        change.consume()
+                    }
+                }
+            }
+    ) {
+        frame // read so Compose repaints when it changes
+        app.resize(
+            size.width / d, size.height / d,
+            Insets(
+                top = insets.getTop(density) / d,
+                left = insets.getLeft(density, layoutDir) / d,
+                bottom = insets.getBottom(density) / d,
+                right = insets.getRight(density, layoutDir) / d,
+            ),
+        )
+        for (cmd in app.scene()) draw(cmd, d, images)
+    }
+    }
+}
+
+/**
+ * A 1-dp invisible view that takes keyboard focus while Rust wants the keyboard. It only forwards:
+ * committed or composing text becomes `textInput` (a composing word is replaced as it changes),
+ * delete and enter become keys. Rust owns the text.
+ */
+class KeyCatcher(context: Context) : View(context) {
+    var onText: (String) -> Unit = {}
+    var onKey: (HostKey) -> Unit = {}
+    private var composing = 0
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    fun setActive(active: Boolean) {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (active) {
+            if (!hasFocus()) requestFocus()
+            imm.showSoftInput(this, 0)
+        } else {
+            composing = 0
+            imm.hideSoftInputFromWindow(windowToken, 0)
+            clearFocus()
+        }
+    }
+
+    override fun onCheckIsTextEditor() = true
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+        outAttrs.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        outAttrs.imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+        composing = 0
+        return object : BaseInputConnection(this, false) {
+            // A composing word is shown live: replace what the last call inserted.
+            private fun replaceComposing(text: CharSequence) {
+                repeat(composing) { onKey(HostKey.BACKSPACE) }
+                composing = 0
+                if (text.isNotEmpty()) onText(text.toString())
+            }
+            override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+                replaceComposing(text)
+                composing = text.length
+                return true
+            }
+            override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+                replaceComposing(text)
+                return true
+            }
+            override fun finishComposingText(): Boolean {
+                composing = 0
+                return true
+            }
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                repeat(beforeLength) { onKey(HostKey.BACKSPACE) }
+                composing = 0
+                return true
+            }
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) handleKey(event)
+                return true
+            }
+            override fun performEditorAction(actionCode: Int): Boolean {
+                onKey(HostKey.ENTER)
+                return true
+            }
+        }
+    }
+
+    private fun handleKey(event: KeyEvent): Boolean = when (event.keyCode) {
+        KeyEvent.KEYCODE_DEL -> { onKey(HostKey.BACKSPACE); true }
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { onKey(HostKey.ENTER); true }
+        else -> {
+            val c = event.unicodeChar
+            if (c != 0 && !event.isCtrlPressed) { onText(String(Character.toChars(c))); true } else false
+        }
+    }
+
+    // Hardware keyboards and `adb shell input` arrive as plain key events.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = handleKey(event) || super.onKeyDown(keyCode, event)
+}
+
+private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>) {
+    when (cmd) {
+        is DrawCmd.PushClip -> drawIntoCanvas { canvas ->
+            canvas.save()
+            canvas.clipRect(cmd.x * d, cmd.y * d, (cmd.x + cmd.w) * d, (cmd.y + cmd.h) * d)
+        }
+        is DrawCmd.PopClip -> drawIntoCanvas { it.restore() }
+        is DrawCmd.RoundRect -> drawRoundRect(
+            color = Color(cmd.color.toLong() and 0xFFFFFFFFL),
+            topLeft = Offset(cmd.x * d, cmd.y * d),
+            size = Size(cmd.w * d, cmd.h * d),
+            cornerRadius = CornerRadius(cmd.radius * d),
+        )
+        is DrawCmd.Image -> images[cmd.name]?.let { image ->
+            // Template image: only its alpha is used, painted with the tint.
+            withTransform({
+                translate(cmd.x * d, cmd.y * d)
+                scale(cmd.w * d / image.width, cmd.h * d / image.height, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image,
+                    colorFilter = ColorFilter.tint(Color(cmd.tint.toLong() and 0xFFFFFFFFL)),
+                    filterQuality = FilterQuality.High,
+                )
+            }
+        }
+        is DrawCmd.Text -> drawIntoCanvas { canvas ->
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = cmd.color.toInt()
+                textSize = cmd.size * d
+                textAlign = when (cmd.align) {
+                    TextAlign.CENTER -> android.graphics.Paint.Align.CENTER
+                    TextAlign.LEFT -> android.graphics.Paint.Align.LEFT
+                    TextAlign.RIGHT -> android.graphics.Paint.Align.RIGHT
+                }
+                typeface = if (cmd.bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            }
+            // Center the glyphs vertically in the box.
+            val baseline = (cmd.y + cmd.h / 2) * d - (paint.ascent() + paint.descent()) / 2
+            val anchorX = when (cmd.align) {
+                TextAlign.CENTER -> cmd.x + cmd.w / 2
+                TextAlign.LEFT -> cmd.x
+                TextAlign.RIGHT -> cmd.x + cmd.w
+            }
+            canvas.nativeCanvas.drawText(cmd.text, anchorX * d, baseline, paint)
+        }
+    }
+}

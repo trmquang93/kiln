@@ -24,6 +24,12 @@ impl Rect {
     pub fn contains(&self, px: f32, py: f32) -> bool {
         px >= self.x && px <= self.right() && py >= self.y && py <= self.bottom()
     }
+    /// The overlap of two rects, or None when they do not overlap.
+    pub fn intersect(&self, o: &Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(o.x), self.y.max(o.y));
+        let (r, b) = (self.right().min(o.right()), self.bottom().min(o.bottom()));
+        (r > x && b > y).then(|| Rect::new(x, y, r - x, b - y))
+    }
     /// Shrink by `d` on every side (never below zero size).
     pub fn inset(&self, d: f32) -> Rect {
         let (w, h) = ((self.w - 2.0 * d).max(0.0), (self.h - 2.0 * d).max(0.0));

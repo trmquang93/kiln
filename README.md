@@ -26,7 +26,8 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 |---|---|
 | `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle) |
-| `examples/todo/` | list, filters, animated check-off |
+| `examples/todo/` | text field, list, filters, animated check-off |
+| `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
 ## Try it (no simulator)
@@ -42,8 +43,8 @@ cargo run -q -p todo --bin todo-reflex -- -c "ls; do Toggle:1; do Filter:Active;
 
 ## On a device
 
-`host!` generates `UiApp` (`resize`, `pointer`, `scene`, `images`, `is_animating`, `describe`, `perform`,
-`run_command`, `agent_pump`). The host view in the `rust-core-mobile` skill (`--ui canvas`) works with any `kiln` app:
+`host!` generates `UiApp` (`resize`, `pointer`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
+`is_animating`, `describe`, `perform`, `run_command`, `agent_pump`). The host view in the `rust-core-mobile` skill (`--ui canvas`) works with any `kiln` app:
 copy the example crate in place of the template's, point its `Cargo.toml` at `kiln`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
@@ -68,10 +69,19 @@ state matched the screenshot on both, and a real touch on Android changed the fi
 - **Rust owns time.** `Cx::animate(ms)` / `Ui::animate_until`; hosts loop frames only while `is_animating()`. Agents' `describe`/`perform` fast-forward the clock, so tests never sleep.
 - **Actions are the API.** Every action has a stable string id; `describe()` lists only actions that are really on screen.
 
+## Text input
+
+`ui.text_field(id, rect, &value, placeholder)`: the app owns the string and edits it in `App::on_input(field, Input, cx)`
+(`Input::Text | Backspace | Submit`, `input.apply(&mut s)`); the runtime owns focus. Tapping a field focuses it, tapping empty
+space dismisses. The host watches `wants_keyboard()`, shows the system keyboard through one hidden view
+(iOS `UIKeyInput`, Android `InputConnection`) and forwards committed text and keys. The keyboard counts as a bottom
+inset, so Rust lays out above it. Agents: `focus <field>`, `type <text>`, `key Backspace|Enter`; `describe()` lists `fields`
+and `keyboard`. Limits for now: caret is always at the end (no selection, cursor moves, marked-text underline) and its
+x position uses the approximate glyph width, so it can sit a few points off.
+
 ## Roadmap (not built yet)
 
-1. **Text input and keyboard** (host forwards key events and IME; widget `ui.text_field`). Needed before most real apps.
-2. **Scrolling and lists** (`ui.scroll_area`, fling physics, virtualized rows).
+1. **Scrolling and lists** (`ui.scroll_area`, fling physics, virtualized rows).
 3. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
 4. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
 5. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
