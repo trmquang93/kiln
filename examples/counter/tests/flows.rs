@@ -1,5 +1,5 @@
 use counter::Counter;
-use kiln::{Insets, Phase, Runtime};
+use kiln::{DrawCmd, Insets, Phase, Rect, Runtime};
 use serde_json::Value;
 
 fn app() -> Runtime<Counter> {
@@ -156,6 +156,98 @@ fn screenshot_shows_every_listed_action_on_small_and_landscape_views() {
                 // Control backgrounds differ from the page background: something is drawn there.
                 assert_ne!(img.pixel(x - 12, y), BG, "{tab} {} on {w}x{h}", a["id"]);
             }
+        }
+    }
+}
+
+// ---- layout: hit rect = drawn rect, at normal, small and landscape sizes ----------------------
+
+const SIZES: [(&str, f32, f32, Insets); 3] = [
+    ("normal", 393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 }),
+    ("small", 320.0, 568.0, Insets { top: 20.0, left: 0.0, bottom: 0.0, right: 0.0 }),
+    ("landscape", 852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+];
+
+fn rect(v: &Value) -> Rect {
+    let n: Vec<f32> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+    Rect::new(n[0], n[1], n[2], n[3])
+}
+
+/// `describe` rounds rects to 0.1 pt; the draw commands are exact.
+fn same(a: &Rect, b: &Rect) -> bool {
+    [(a.x, b.x), (a.y, b.y), (a.w, b.w), (a.h, b.h)].iter().all(|(p, q)| (p - q).abs() <= 0.06)
+}
+
+fn is_drawn(pixels: &[Rect], r: &Rect) -> bool {
+    pixels.iter().any(|p| same(p, r))
+}
+
+/// Every rect something is drawn into: fills, texts and images.
+fn drawn(rt: &mut Runtime<Counter>) -> Vec<Rect> {
+    rt.frame()
+        .cmds
+        .iter()
+        .filter_map(|c| match c {
+            DrawCmd::RoundRect { x, y, w, h, .. } | DrawCmd::Text { x, y, w, h, .. } | DrawCmd::Image { x, y, w, h, .. } => Some(Rect::new(*x, *y, *w, *h)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_described_rect_is_drawn_and_tapping_its_centre_runs_that_action() {
+    for (name, w, h, insets) in SIZES {
+        for tab in ["Counter", "Settings"] {
+            let mut rt = Runtime::<Counter>::new("");
+            rt.resize(w, h, insets);
+            ok(&mut rt, &format!("Tab:{tab}"));
+            let pixels = drawn(&mut rt);
+            let actions = ls(&mut rt)["actions"].as_array().unwrap().clone();
+            assert!(actions.len() >= 3, "{name} {tab}: {actions:?}");
+            for a in &actions {
+                let r = rect(&a["rect"]);
+                assert!(is_drawn(&pixels, &r), "{name} {tab} {}: described {r:?} is not drawn", a["id"]);
+            }
+        }
+        // A real tap at the centre of a described rect is the action (not just `perform`).
+        let mut rt = Runtime::<Counter>::new("");
+        rt.resize(w, h, insets);
+        for id in ["Increment", "Increment", "Decrement"] {
+            let d = ls(&mut rt);
+            let r = rect(&d["actions"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["rect"]);
+            let (x, y) = r.center();
+            rt.pointer(Phase::Down, x, y);
+            rt.pointer(Phase::Up, x, y);
+        }
+        assert_eq!(ls(&mut rt)["state"]["count"], 1, "{name}");
+    }
+}
+
+#[test]
+fn the_counter_screen_is_laid_out_without_overlap_and_inside_the_safe_area() {
+    for (name, w, h, insets) in SIZES {
+        let mut rt = Runtime::<Counter>::new("");
+        rt.resize(w, h, insets);
+        let d = ls(&mut rt);
+        let find = |id: &str| rect(&d["actions"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["rect"]);
+        let (dec, inc, reset) = (find("Decrement"), find("Increment"), find("Reset"));
+        let safe = Rect::new(insets.left, insets.top, w - insets.left - insets.right, h - insets.top - insets.bottom);
+        // Side by side, equal, centred; Reset below them.
+        assert_eq!((dec.y, dec.w, dec.h), (inc.y, inc.w, inc.h), "{name}");
+        assert_eq!(inc.x - dec.right(), 20.0, "{name}");
+        assert!(((dec.x + inc.right()) / 2.0 - (safe.x + safe.w / 2.0)).abs() < 0.01, "{name}: buttons centred in the safe width");
+        assert!(reset.y >= dec.bottom() && (reset.center().0 - (safe.x + safe.w / 2.0)).abs() < 0.01, "{name}");
+        // The big number sits between the subtitle and the buttons: it is drawn, and does not overlap them.
+        let big = rt.frame().cmds.iter().find_map(|c| match c {
+            DrawCmd::Text { text, x, y, w, h, size, .. } if *size == 96.0 && text == "0" => Some(Rect::new(*x, *y, *w, *h)),
+            _ => None,
+        });
+        let big = big.unwrap_or_else(|| panic!("{name}: count not drawn"));
+        assert!(big.bottom() <= dec.y, "{name}: count {big:?} overlaps buttons {dec:?}");
+        let subtitle = drawn(&mut rt).into_iter().find(|r| r.h == 24.0).unwrap_or_else(|| panic!("{name}: no subtitle"));
+        assert!(big.y >= subtitle.bottom(), "{name}: count {big:?} overlaps the subtitle {subtitle:?}");
+        for r in [dec, inc, reset] {
+            assert!(r.x >= safe.x && r.right() <= safe.right() && r.bottom() <= safe.bottom(), "{name}: {r:?} outside {safe:?}");
         }
     }
 }

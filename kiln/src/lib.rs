@@ -16,6 +16,7 @@ pub mod draw;
 pub mod geom;
 #[cfg(feature = "render")]
 pub mod render;
+pub mod layout;
 pub mod runtime;
 pub mod theme;
 pub mod ui;

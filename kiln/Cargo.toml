@@ -11,6 +11,7 @@ render = ["dep:tiny-skia", "dep:fontdue"]
 
 [dependencies]
 serde_json = { workspace = true }
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
 tiny-skia = { version = "0.12", optional = true }
 fontdue = { version = "0.9", optional = true }
 

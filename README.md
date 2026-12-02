@@ -55,7 +55,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 
 | Path | What |
 |---|---|
-| `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
+| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
@@ -179,19 +179,44 @@ that were real were in the hosts (per-frame recomposition, a `Paint` per text co
 per frame) and are fixed. Known costs: iPhone memory is 1.4-3.4x native (27-61 MB vs 16-18 MB); on the A20 kiln uses less
 (53 vs 101 MB while scrolling).
 
+## Declarative layout
+
+`kiln::layout` is flex-style layout (on [`taffy`](https://crates.io/crates/taffy), flexbox only) that ends in plain
+`Rect`s, so agents write structure instead of rect math. Describe the screen with `column()` / `row()` / `spacer()` /
+`item(key)` / `text(s, size)`, `.solve(area)` it, and pass `layout["key"]` to the same `Ui` widgets as before. Layout never
+draws or registers hits, so a widget still draws and hits one rect and `describe()` still equals the pixels.
+
+```rust
+let l = column().pad(16.0).gap(12.0)                       // constraints down ...
+    .child(item("title").h(40.0))
+    .child(row().h(48.0).gap(8.0).child(item("field").grow(1.0)).child(item("add").w(80.0)))
+    .child(item("list").grow(1.0))                         // ... takes what is left
+    .child(item("footer").h(52.0))
+    .solve(ui.safe);                                       // ... sizes up: rects in points
+ui.text_field("new", l["field"], &draft, "What needs doing?");
+ui.button(l["add"], "Add", ButtonKind::Primary, Action::Add);
+ui.list("rows", l["list"], 64.0, n, |ui, i, r| ..);
+```
+
+Fixed `w`/`h`, `grow(n)` (like CSS `flex: n`), `min_*`/`max_*`, `gap`, `pad`/`pad_xy`/`insets`, `align` / `align_self`
+(`Stretch` default), `justify` (`Start|Center|End|SpaceBetween|..`); `text(..)` nodes size and wrap from the same approximate
+text measure as `ui.paragraph`. Children never shrink by default: on a small screen the `grow` item (a list) gets 0
+and fixed controls keep their tappable size. Solve into `ui.safe` or `ui.safe_edges(..)`, or into `ui.viewport` with
+`.insets(ui.insets)` on the root. Rects are not rounded. Keys are unique per tree (`layout["x"]` panics, listing the known keys,
+on a typo). `counter` and `todo` use it. Cost: about 130-145 KB on a stripped, LTO, size-optimised arm64 library, and
+roughly 13 µs per `todo` frame on a laptop.
+
 ## Roadmap (not built yet)
 
 Ordered by how much each helps "agent builds, human verifies the result".
 
 1. **Real text layout** (shaping, fonts, RTL) in Rust (e.g. `cosmic-text` / `parley`), so the headless PNG matches the
    device and the approximate glyph width goes away.
-2. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`, constraints down, sizes up; e.g. `taffy`) compiling down to
-   the same rects, so "drawn = tappable = described" still holds and agents write less rect math.
-3. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-4. **Accessibility tree** from the same frame the agent API reads (e.g. `accesskit`; VoiceOver / TalkBack), plus
+2. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
+3. **Accessibility tree** from the same frame the agent API reads (e.g. `accesskit`; VoiceOver / TalkBack), plus
    selectable text. Doubles as a second check for agents.
-5. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
-6. Scrolling extras: horizontal areas, overscroll bounce (Flutter-style simulations), wheel/trackpad, variable-height
+4. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
+5. Scrolling extras: horizontal areas, overscroll bounce (Flutter-style simulations), wheel/trackpad, variable-height
    virtualized rows; a gesture arena to replace the fixed tap/scroll slop.
-7. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-8. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
+6. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+7. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
