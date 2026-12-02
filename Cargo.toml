@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kiln", "examples/counter", "examples/todo", "tools/uniffi-bindgen"]
+members = ["kiln", "examples/counter", "examples/todo", "examples/game2048", "tools/uniffi-bindgen"]
 
 [workspace.dependencies]
 serde_json = "1"

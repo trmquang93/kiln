@@ -1,0 +1,17 @@
+[package]
+name = "game2048"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "game2048"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "game2048-reflex"
+path = "src/bin/reflex.rs"
+
+[dependencies]
+kiln = { path = "../../kiln" }
+serde_json = { workspace = true }
+uniffi = { workspace = true }

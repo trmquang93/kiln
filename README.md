@@ -27,6 +27,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 | `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
+| `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
@@ -35,6 +36,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 ```bash
 cargo test                                                        # engine + both apps' flow tests
 cargo run -q -p todo --bin todo-reflex -- -c "ls; do Toggle:1; do Filter:Active; ls; tap 100 160"
+cargo run -q -p game2048 --bin game2048-reflex -- -c "swipe Left; swipe Up; ls"
 ```
 
 `ls` prints JSON: current `screen`, visible `texts`, available `actions` (id, label, rect) and the app's `state`.
@@ -58,7 +60,8 @@ adb shell "run-as <package> sh -c 'echo \"do Toggle:1; ls\" > files/agent-in.txt
 adb shell "run-as <package> cat files/agent-out.txt"
 ```
 
-Verified: the `todo` example builds and runs on an iOS simulator and an Android emulator, rendering identically; the JSON
+Verified on an iOS simulator and an Android emulator, each against `describe()`: the `todo` example (typing with the real
+keyboards, scrolling, drag and fling) and `game2048` (real swipes, mid-animation frames). Earlier: the `todo` example builds and runs on an iOS simulator and an Android emulator, rendering identically; the JSON
 state matched the screenshot on both, and a real touch on Android changed the filter.
 
 ## Design
@@ -96,4 +99,4 @@ height) and `texts`/`actions` only include what is inside the clip; `scroll <are
 4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
 5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
 6. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-7. **Port 2048** from `rust-core-demo` as the third example (animation-heavy), and a native-widget escape hatch for things Rust should not draw.
+7. A native-widget escape hatch for things Rust should not draw.
