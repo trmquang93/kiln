@@ -256,8 +256,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
    device and the approximate glyph width goes away.
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. ~~**Agent docs**~~ done: skill `skills/kiln-app/SKILL.md` (API, `describe`/`perform` loop, reflex CLI, flow-test pattern).
-4. Scrolling extras: variable-height virtualized rows; a gesture arena to replace the fixed tap/scroll slop
+3. Scrolling extras: variable-height virtualized rows; a gesture arena to replace the fixed tap/scroll slop
    (horizontal areas, overscroll bounce and wheel/trackpad are done, see Scrolling).
-5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-6. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
+4. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+5. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
