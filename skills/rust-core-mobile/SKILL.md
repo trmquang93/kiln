@@ -48,6 +48,8 @@ skills/rust-core-mobile/scripts/scaffold.sh \
   --name MyApp --bundle-id com.acme.myapp --crate my_core --dest ~/Projects/MyApp
 ```
 
+The `kiln` CLI (`tools/kiln-cli` in the kiln repo) wraps this script for canvas projects: `kiln new <name>` runs it with `--ui canvas` and derives the names, and `kiln build|dev|agent` then drive the generated `build-*.sh` / Xcode / Gradle; it reads `CRATE=` / `APP=` from `build-*.sh`, the bundle id from `ios/project.yml` or `android/app/build.gradle.kts`, so keep those lines. The script stays the single source of the scaffold logic and keeps working when copied out (`KILN=<checkout>`).
+
 Add `--ui canvas` when Rust should own the whole UI (layout, input, animation, screens) and each host is a single canvas view; this also gives agents a way to drive and test the app (headless `reflex` CLI, `describe`/`perform`, flow tests). The app is then a [kiln](../../README.md) app: this skill stores none of the framework. Read the repo's `README.md` (design, agent API, widgets) and `examples/` before writing UI. Default `native` keeps SwiftUI/Compose screens over a Rust logic core.
 
 Pick `canvas` for games, custom-drawn or highly interactive UIs, and anything an agent must test end to end; pick `native` for form/list apps that should feel platform-native (accessibility, text input, system controls).

@@ -20,6 +20,7 @@ Where things live and which test guards them. Code and tests are the source of t
 | `hosts/ios/ContentView.swift`, `hosts/android/MainActivity.kt` | canvas host views (paint, pointer, keyboard) |
 | `skills/rust-core-mobile/` | scaffold script + native templates; canvas mode copies from `examples/counter` and `hosts/` |
 | `bench/src/main.rs` | headless frame-cost benchmark; `bench/ios-perf`, `native-*`, `scripts/` are device harnesses |
+| `tools/kiln-cli` | the `kiln` binary: `new` (shells out to `skills/.../scaffold.sh`), `build`, `dev`, `agent`; `project.rs` reads a scaffolded project, `proc.rs` runs tools, `agent.rs` is the inbox client |
 | `tools/uniffi-bindgen` | bindgen runner for generated Swift/Kotlin |
 
 ## Which test guards what
@@ -28,4 +29,5 @@ Where things live and which test guards them. Code and tests are the source of t
 | widgets, text wrapping | `#[cfg(test)]` in `kiln/src/ui.rs` |
 | pointer, scroll, runtime | `#[cfg(test)]` in `kiln/src/runtime.rs` |
 | agent command parsing | `#[cfg(test)]` in `kiln/src/agent.rs` |
+| `kiln` CLI arg parsing, name derivation, project detection | `#[cfg(test)]` in `tools/kiln-cli/src/*.rs` (the build/dev/agent steps need Xcode/Gradle: see testing-guide §7) |
 | each app's flows, small/landscape layout, inbox file | `examples/<app>/tests/flows.rs` |

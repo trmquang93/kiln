@@ -46,6 +46,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
+| `tools/kiln-cli/` | the `kiln` command: `new`, `build`, `dev`, `agent` (see [CLI](#cli)) |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
 ## Try it (no simulator)
@@ -115,6 +116,26 @@ values. `ui.safe_edges(Edges::TOP | Edges::RIGHT)` respects only the chosen edge
 `HORIZONTAL`, `ALL`, `NONE`). For edge-to-edge lists give `scroll_area_padded` / `list_padded` the full-bleed
 rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars but rests clear of them.
 
+## CLI
+
+`cargo install --path tools/kiln-cli` installs `kiln` (or `cargo run -q -p kiln-cli --bin kiln -- <args>`). It is built for
+agents: no prompts, `--json` prints exactly one JSON object on stdout (tool output goes to stderr), exit code 0 ok /
+1 failed / 2 bad usage; a failed JSON result has `step` and `log_tail`.
+
+```bash
+kiln new demo [--bundle-id com.acme.demo] [--dest DIR]   # iOS + Android project around the counter app (runs the skill's scaffold.sh)
+cd demo
+kiln build ios [--release]        # Rust core + bindings, xcodegen, xcodebuild -> build/xcode/.../Demo.app (simulator, arm64)
+kiln build android [--release]    # Rust core + bindings, Gradle -> android/app/build/outputs/apk/.../app-debug.apk
+kiln dev ios --device <udid|name> --then "do Increment; ls"   # rebuild, reinstall, relaunch, then run agent commands
+kiln agent ios "ls" --device <udid>                          # send commands to the running app, print the replies
+```
+
+Limits: `kiln dev` is rebuild + reinstall + relaunch, **not hot reload** (the Rust core is linked into the app, so new
+code needs a new binary; app state resets, use `--then` to replay a few commands). It never guesses between several
+booted simulators / attached devices and says so. `--device` for iOS builds for iPhone and needs a signing team
+(not exercised). `new` and the scaffold are macOS-only for now.
+
 ## Roadmap (not built yet)
 
 1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
@@ -122,5 +143,4 @@ rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars 
 3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
 4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
 5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-6. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-7. A native-widget escape hatch for things Rust should not draw.
+6. A native-widget escape hatch for things Rust should not draw.
