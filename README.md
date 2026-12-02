@@ -1,8 +1,25 @@
-# kiln (working name)
+# kiln
 
-Write the whole app in Rust: state, layout, input, animation and drawing. Each platform host is **one canvas view**
-(about 120 lines of Swift / Kotlin, no app logic). Think React Native's "write once", but the UI is drawn by Rust,
-so iOS and Android are pixel-identical, and an agent can drive and test the UI with no simulator.
+**An app framework built for AI agents to drive, test and verify.** Write the whole app in Rust: state, layout, input,
+animation and drawing. Each platform host is **one canvas view** (about 120 lines of Swift / Kotlin, no app logic).
+Think React Native's "write once", but the UI is drawn by Rust, so iOS and Android are pixel-identical, and an agent
+can use the real UI through plain text and JSON, with no simulator, no screenshots to interpret and no flaky waits.
+
+## Agent-friendly by design
+
+Most UI frameworks make an agent guess: it reads pixels, taps coordinates, sleeps and hopes. kiln makes the UI a
+semantic, deterministic API, because the same Rust code that draws the screen also describes it.
+
+| An agent needs to | kiln gives it |
+|---|---|
+| **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
+| **Act** | `do <action id>` (stable string ids), `tap` / `drag` / `swipe` through real hit-testing, `focus` / `type` / `key` for text, `scroll`. Asking for something not on screen is refused and the reply lists what *is* available. |
+| **Wait** | It never has to. Rust owns the clock, animations are pure functions of time, and `describe` / `perform` fast-forward them. Tests and agents run in microseconds and are fully deterministic. |
+| **Run anywhere** | Headless CLI (`cargo run -p <app>-reflex -- -c "..."`) on a laptop or CI; on a device the same commands go through `agent-in.txt` / `agent-out.txt`. |
+| **Verify** | Flow tests are ordinary `cargo test` against the real app logic and layout (safe areas, small and landscape screens, scrolling, game over). The same `describe()` is compared with screenshots on iOS and Android. |
+
+Because widgets draw and register their tap region in one call, *what is drawn* and *what is tappable* cannot drift
+apart, and every action an agent can send is the same one a finger can.
 
 ```rust
 struct Counter { n: i64 }
@@ -39,9 +56,9 @@ cargo run -q -p todo --bin todo-reflex -- -c "ls; do Toggle:1; do Filter:Active;
 cargo run -q -p game2048 --bin game2048-reflex -- -c "swipe Left; swipe Up; ls"
 ```
 
-`ls` prints JSON: current `screen`, visible `texts`, available `actions` (id, label, rect) and the app's `state`.
-`do <id>` performs an action (refused, with the list of what *is* available, if it isn't on screen);
-`tap` / `drag` send real pointer events through hit-testing.
+This is the loop an agent uses: `ls` prints the JSON description (current `screen`, visible `texts`, available
+`actions` with id, label, rect, and the app's `state`); `do <id>` performs an action (refused, with the list of what *is*
+available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer events through hit-testing.
 
 ## On a device
 
@@ -70,7 +87,7 @@ state matched the screenshot on both, and a real touch on Android changed the fi
   Wrapping is done in Rust with an approximate glyph width, so text metrics differ slightly per platform.
 - **Immediate mode.** `view()` rebuilds the frame; a widget draws and registers its hit region in one call, so what is drawn and what is tappable cannot disagree.
 - **Rust owns time.** `Cx::animate(ms)` / `Ui::animate_until`; hosts loop frames only while `is_animating()`. Agents' `describe`/`perform` fast-forward the clock, so tests never sleep.
-- **Actions are the API.** Every action has a stable string id; `describe()` lists only actions that are really on screen.
+- **Actions are the API.** Every action has a stable string id; `describe()` lists only actions that are really on screen. This is the agent interface, and humans use the same actions with their fingers.
 
 ## Text input
 
