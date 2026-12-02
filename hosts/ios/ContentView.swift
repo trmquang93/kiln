@@ -11,6 +11,9 @@ struct ContentView: View {
     @State private var touching = false
     /// True while Rust is animating: drives the per-frame timeline.
     @State private var animating = false
+    /// True when Rust picked the dark theme. Kept as state (not read from `frame` in `body`), so a new
+    /// frame repaints the canvas without re-evaluating the whole view.
+    @State private var dark = false
     /// True while a Rust text field has focus: the keyboard is up.
     @State private var keyboard = false
     /// Height the on-screen keyboard covers (SwiftUI does not count it as a safe-area inset here).
@@ -63,6 +66,8 @@ struct ContentView: View {
                 .onAppear {
                     resize(geo.size, outer.safeAreaInsets)
                     sync()
+                    // Rust only learns how long the first frame animates once it has been painted.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { sync() }
                     // Debug aid for screenshots: launch with `-autoplay N`.
                     let args = ProcessInfo.processInfo.arguments
                     if let k = args.firstIndex(of: "-autoplay"), k + 1 < args.count, let n = UInt32(args[k + 1]) {
@@ -123,12 +128,6 @@ struct ContentView: View {
         }
     }
 
-    /// Matches the status bar to the theme Rust picked.
-    private var dark: Bool {
-        _ = frame
-        return app.isDark()
-    }
-
     /// Where Rust keeps settings and saves.
     private static func dataDir() -> String {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -143,9 +142,10 @@ struct ContentView: View {
 
     /// Re-reads what Rust wants from the host: more frames, the keyboard.
     private func sync() {
-        animating = app.isAnimating()
-        let wanted = app.wantsKeyboard()
-        if wanted != keyboard { keyboard = wanted }
+        let status = app.status()
+        animating = status.animating
+        if status.keyboard != keyboard { keyboard = status.keyboard }
+        if status.dark != dark { dark = status.dark }
     }
 
     private func resize(_ size: CGSize, _ safe: EdgeInsets) {

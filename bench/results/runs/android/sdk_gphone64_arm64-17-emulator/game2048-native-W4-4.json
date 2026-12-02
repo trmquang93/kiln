@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 432,
+  "dropped": 24,
+  "janky_pct": 5.56,
+  "p50_ms": 19.0,
+  "p90_ms": 21.0,
+  "p95_ms": 22.0,
+  "p99_ms": 23.0
+ },
+ "cpu_pct": 15.5,
+ "rss_mb": 35.8,
+ "size_mb": 7.99,
+ "app": "game2048",
+ "impl": "native",
+ "platform": "android",
+ "device": "sdk_gphone64_arm64-17-emulator",
+ "workload": "W4",
+ "run": 4
+}

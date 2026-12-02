@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 697,
+  "dropped": 93,
+  "janky_pct": 13.34,
+  "p50_ms": 10.0,
+  "p90_ms": 18.0,
+  "p95_ms": 19.0,
+  "p99_ms": 21.0
+ },
+ "cpu_pct": 24.3,
+ "rss_mb": 61.7,
+ "size_mb": 7.99,
+ "app": "game2048",
+ "impl": "native",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W4",
+ "run": 1
+}

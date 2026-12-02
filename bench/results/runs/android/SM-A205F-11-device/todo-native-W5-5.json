@@ -1,0 +1,17 @@
+{
+ "cold_start_ms": 487,
+ "cold_start_all_ms": [
+  467,
+  474,
+  487,
+  492,
+  495
+ ],
+ "size_mb": 7.99,
+ "app": "todo",
+ "impl": "native",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W5",
+ "run": 5
+}

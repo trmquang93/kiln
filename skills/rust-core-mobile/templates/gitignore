@@ -1,0 +1,13 @@
+.DS_Store
+# Rust
+__CRATE__/target/
+# Everything the build scripts generate
+build/
+ios/*.xcodeproj/
+ios/__APP_NAME__/Generated/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/jniLibs/
+android/app/src/main/java/uniffi/
+android/local.properties

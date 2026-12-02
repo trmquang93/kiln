@@ -1,0 +1,12 @@
+{
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "iPhone_15-device",
+ "workload": "W5",
+ "run": 2,
+ "size_mb": 1.21,
+ "metrics": {
+  "Duration (AppLaunch), s": 0.175321
+ }
+}

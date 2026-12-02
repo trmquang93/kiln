@@ -1,0 +1,21 @@
+{
+ "app": "game2048",
+ "impl": "native",
+ "platform": "ios",
+ "device": "iPhone_15-device",
+ "workload": "W4",
+ "run": 3,
+ "size_mb": 0.46,
+ "metrics": {
+  "Absolute Memory Physical (native), kB": 18400.176,
+  "Hitch Time Ratio (native), ms per s": 0.0,
+  "Clock Monotonic Time, s": 24.500935,
+  "Number of Hitches (native), hitches": 0.0,
+  "Hitches Total Duration (native), s": 0.0,
+  "Memory Physical (native), kB": 18400.176,
+  "CPU Cycles (native), kC": 6583158.764,
+  "Memory Peak Physical (native), kB": 19956.656,
+  "CPU Instructions Retired (native), kI": 11516902.894,
+  "CPU Time (native), s": 4.906046
+ }
+}

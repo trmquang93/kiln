@@ -1,5 +1,6 @@
 //! Smallest kiln app: a counter and a settings tab. ~60 lines of app code, no platform code at all.
-use kiln::{App, ButtonKind, Cx, Env, Rect, TextAlign, Ui};
+use kiln::layout::{column, item, row, Align, Justify};
+use kiln::{App, ButtonKind, Cx, Env, TextAlign, Ui};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,21 +36,30 @@ impl App for Counter {
             ("Counter", Action::Tab(Tab::Counter), self.tab == Tab::Counter),
             ("Settings", Action::Tab(Tab::Settings), self.tab == Tab::Settings),
         ]);
-        let title = Rect::new(content.x, content.y, content.w, 40.0);
         match self.tab {
             Tab::Counter => {
-                ui.label("Counter", title, 28.0, true);
-                ui.muted("Drawn and driven by Rust", Rect::new(content.x, content.y + 40.0, content.w, 24.0), 15.0);
-                let (cx, mid) = (content.x + content.w / 2.0, content.y + content.h / 2.0);
+                // The count and its buttons, centered in the space below the header.
+                let buttons = row().h(52.0).gap(20.0).justify(Justify::Center).child(item("dec").w(120.0)).child(item("inc").w(120.0));
+                let body = column()
+                    .grow(1.0)
+                    .gap(12.0)
+                    .justify(Justify::Center)
+                    .child(item("count").h(120.0))
+                    .child(buttons)
+                    .child(item("reset").size(200.0, 48.0).align_self(Align::Center));
+                let l = column().child(item("title").h(40.0)).child(item("subtitle").h(24.0)).child(body).solve(content);
+                ui.label("Counter", l["title"], 28.0, true);
+                ui.muted("Drawn and driven by Rust", l["subtitle"], 15.0);
                 let text = ui.theme.text;
-                ui.text(self.count.to_string(), Rect::new(content.x, mid - 120.0, content.w, 120.0), 96.0, true, text, TextAlign::Center);
-                ui.button(Rect::new(cx - 130.0, mid + 10.0, 120.0, 52.0), "−", ButtonKind::Secondary, Action::Decrement);
-                ui.button(Rect::new(cx + 10.0, mid + 10.0, 120.0, 52.0), "+", ButtonKind::Primary, Action::Increment);
-                ui.button(Rect::new(cx - 100.0, mid + 78.0, 200.0, 48.0), "Reset", ButtonKind::Secondary, Action::Reset);
+                ui.text(self.count.to_string(), l["count"], 96.0, true, text, TextAlign::Center);
+                ui.button(l["dec"], "−", ButtonKind::Secondary, Action::Decrement);
+                ui.button(l["inc"], "+", ButtonKind::Primary, Action::Increment);
+                ui.button(l["reset"], "Reset", ButtonKind::Secondary, Action::Reset);
             }
             Tab::Settings => {
-                ui.label("Settings", title, 28.0, true);
-                ui.toggle_row(Rect::new(content.x, content.y + 64.0, content.w, 56.0), "Dark mode", self.dark, Action::ToggleDark);
+                let l = column().gap(24.0).child(item("title").h(40.0)).child(item("dark").h(56.0)).solve(content);
+                ui.label("Settings", l["title"], 28.0, true);
+                ui.toggle_row(l["dark"], "Dark mode", self.dark, Action::ToggleDark);
             }
         }
     }

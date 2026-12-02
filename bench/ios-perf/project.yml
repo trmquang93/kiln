@@ -1,0 +1,22 @@
+name: PerfHarness
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  PerfUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.kiln.bench.perf
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  PerfHarness:
+    build:
+      targets:
+        PerfUITests: all
+    test:
+      targets:
+        - PerfUITests

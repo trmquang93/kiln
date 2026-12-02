@@ -1,0 +1,14 @@
+[package]
+name = "kiln-bench"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "kiln-bench"
+path = "src/main.rs"
+
+[dependencies]
+kiln = { path = "../kiln" }
+todo = { path = "../examples/todo" }
+game2048 = { path = "../examples/game2048" }
+serde_json = { workspace = true }

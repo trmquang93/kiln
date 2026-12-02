@@ -2,11 +2,13 @@
 //! check-off/removal.
 use kiln::anim::{ease_out, progress};
 use kiln::theme::with_alpha;
-use kiln::{App, ButtonKind, Cx, Env, Input, Rect, Stack, TextAlign, Ui};
+use kiln::layout::{column, item, row, Align};
+use kiln::{App, ButtonKind, Cx, Env, Input, Insets, Rect, TextAlign, Ui};
 use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
 const FADE_MS: f32 = 220.0;
+const CHIPS: [(&str, &str, Filter); 3] = [("chip_all", "All", Filter::All), ("chip_active", "Active", Filter::Active), ("chip_done", "Done", Filter::Done)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -44,6 +46,12 @@ pub struct Todo {
 const NEW_TASK: &str = "new_task";
 
 impl Todo {
+    /// A list with `n` open tasks titled "Task 0001", "Task 0002", ... (benchmarks and tests).
+    pub fn seeded(n: usize) -> Self {
+        let tasks = (1..=n).map(|i| Task { id: i as u32, title: format!("Task {i:04}"), done: false, toggled_at: 0 }).collect();
+        Todo { tasks, next_id: n as u32 + 1, filter: Filter::All, draft: String::new() }
+    }
+
     fn add_draft(&mut self) -> bool {
         let title = self.draft.trim().to_string();
         if title.is_empty() {
@@ -68,7 +76,12 @@ impl Todo {
 impl App for Todo {
     type Action = Action;
 
-    fn new(_env: &Env) -> Self {
+    fn new(env: &Env) -> Self {
+        // Benchmarks: a `bench_rows.txt` in the data dir starts the app with that many tasks.
+        let rows = std::fs::read_to_string(std::path::Path::new(&env.data_dir).join("bench_rows.txt")).ok().and_then(|s| s.trim().parse::<usize>().ok());
+        if let Some(n) = rows.filter(|&n| n > 0 && !env.data_dir.is_empty()) {
+            return Todo::seeded(n);
+        }
         let tasks = ["Buy milk", "Write the framework", "Ship it"]
             .iter()
             .enumerate()
@@ -78,48 +91,58 @@ impl App for Todo {
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
-        let content = ui.safe.inset(16.0);
-        let mut col = Stack::new(content);
         let left = self.tasks.iter().filter(|t| !t.done).count();
-        ui.label("Todo", col.row(40.0), 28.0, true);
-        ui.muted(&format!("{left} left"), col.row(22.0), 15.0);
-        col.gap(12.0);
+        let l = column()
+            .pad(16.0)
+            .gap(12.0)
+            .child(column().child(item("title").h(40.0)).child(item("left").h(22.0)))
+            .child(row().h(48.0).gap(8.0).child(item("field").grow(1.0)).child(item("add").w(80.0)))
+            .child(row().h(40.0).gap(8.0).children(CHIPS.iter().map(|(name, _, _)| item(*name).grow(1.0))))
+            .child(item("list").grow(1.0))
+            .child(item("footer").h(52.0)) // always reserved, so the list does not jump when it appears
+            .solve(ui.safe);
+        ui.label("Todo", l["title"], 28.0, true);
+        ui.muted(&format!("{left} left"), l["left"], 15.0);
 
         // New task: a text field and an Add button (offered only once there is a title).
-        let input = col.row(48.0);
-        let (field, add) = (Rect::new(input.x, input.y, input.w - 88.0, input.h), Rect::new(input.right() - 80.0, input.y, 80.0, input.h));
-        ui.text_field(NEW_TASK, field, &self.draft, "What needs doing?");
+        ui.text_field(NEW_TASK, l["field"], &self.draft, "What needs doing?");
         if self.draft.trim().is_empty() {
-            ui.disabled_button(add, "Add");
+            ui.disabled_button(l["add"], "Add");
         } else {
-            ui.button(add, "Add", ButtonKind::Primary, Action::Add);
+            ui.button(l["add"], "Add", ButtonKind::Primary, Action::Add);
         }
-        col.gap(12.0);
 
         // Filter chips.
-        let chips = col.row(40.0).columns(3, 8.0);
-        for (r, (label, f)) in chips.into_iter().zip([("All", Filter::All), ("Active", Filter::Active), ("Done", Filter::Done)]) {
+        for (name, label, f) in CHIPS {
             let kind = if self.filter == f { ButtonKind::Primary } else { ButtonKind::Secondary };
-            ui.button(r, label, kind, Action::Filter(f));
+            ui.button(l[name], label, kind, Action::Filter(f));
         }
-        col.gap(12.0);
 
         // Rows: a scrolling, virtualized list between the chips and the footer.
         let rows: Vec<&Task> = self.visible().collect();
-        let list = Rect::new(content.x, col.y(), content.w, (content.bottom() - 60.0 - col.y()).max(0.0));
+        let list = l["list"];
         if rows.is_empty() {
             ui.muted("Nothing here.", Rect::new(list.x, list.y, list.w, 24.0), 16.0);
         }
         ui.list("tasks", list, ROW_H + 8.0, rows.len(), |ui, i, slot| {
             let t = rows[i];
-            let row = Rect::new(slot.x, slot.y, slot.w, ROW_H);
-            ui.card(row);
+            let card = Rect::new(slot.x, slot.y, slot.w, ROW_H);
+            ui.card(card);
             let (theme_text, theme_muted, accent) = (ui.theme.text, ui.theme.muted, ui.theme.accent);
+            let r = row()
+                .align(Align::Center)
+                .insets(Insets { left: 14.0, ..Insets::default() })
+                .gap(14.0)
+                .child(item("check").size(26.0, 26.0))
+                .child(item("title").grow(1.0).align_self(Align::Stretch))
+                .child(item("delete").w(56.0).align_self(Align::Stretch))
+                .solve(card);
 
             // Check box; the fill grows in when toggled.
-            let boxr = Rect::new(row.x + 14.0, row.y + (ROW_H - 26.0) / 2.0, 26.0, 26.0);
+            let boxr = r["check"];
             ui.fill(boxr, 8.0, with_alpha(theme_muted, 0.35));
-            let p = ease_out(progress(ui.now, t.toggled_at, FADE_MS));
+            // `toggled_at == 0` means "never toggled": nothing to animate (tasks present at launch).
+            let p = if t.toggled_at == 0 { 1.0 } else { ease_out(progress(ui.now, t.toggled_at, FADE_MS)) };
             if p < 1.0 {
                 ui.animate_until(t.toggled_at + FADE_MS as u64);
             }
@@ -128,18 +151,17 @@ impl App for Todo {
                 let s = 26.0 * fill;
                 ui.fill(Rect::new(boxr.x + (26.0 - s) / 2.0, boxr.y + (26.0 - s) / 2.0, s, s), 8.0, accent);
             }
-            ui.hit_checkbox(Rect::new(row.x, row.y, row.w - 64.0, row.h), &t.title, t.done, Action::Toggle(t.id));
+            ui.hit_checkbox(Rect::new(card.x, card.y, card.w - 64.0, card.h), &t.title, t.done, Action::Toggle(t.id));
 
             let color = if t.done { with_alpha(theme_text, 0.45) } else { theme_text };
-            ui.text(t.title.clone(), Rect::new(boxr.right() + 14.0, row.y, row.w - 120.0, row.h), 17.0, false, color, TextAlign::Left);
-            let del = Rect::new(row.right() - 56.0, row.y, 56.0, row.h);
-            ui.text("✕", del, 16.0, false, theme_muted, TextAlign::Center);
-            ui.hit_labeled(del, &format!("Delete {}", t.title), Action::Delete(t.id));
+            ui.text(t.title.clone(), r["title"], 17.0, false, color, TextAlign::Left);
+            ui.text("✕", r["delete"], 16.0, false, theme_muted, TextAlign::Center);
+            ui.hit_labeled(r["delete"], &format!("Delete {}", t.title), Action::Delete(t.id));
         });
 
-        // Footer action pinned to the bottom of the safe area.
+        // Footer action, pinned to the bottom of the safe area.
         if self.tasks.iter().any(|t| t.done) {
-            ui.button(Rect::new(content.x, content.bottom() - 52.0, content.w, 52.0), "Clear done", ButtonKind::Secondary, Action::ClearDone);
+            ui.button(l["footer"], "Clear done", ButtonKind::Secondary, Action::ClearDone);
         }
     }
 
