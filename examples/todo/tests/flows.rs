@@ -185,3 +185,20 @@ fn deleting_rows_shrinks_the_scroll_range() {
     assert_eq!(d["scrolls"][0]["max_offset"], 0.0);
     assert!(sees(&mut a, "Buy milk"));
 }
+
+#[test]
+fn host_status_reports_keyboard_and_animation_in_one_call() {
+    // What a host asks after every event or frame: `UiApp::status` must agree with the runtime.
+    let app = todo::kiln_host::UiApp::new(String::new());
+    app.resize(393.0, 852.0, todo::kiln_host::Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 });
+    let idle = app.status();
+    assert!(!idle.keyboard && !idle.dark);
+    let d: Value = serde_json::from_str(&app.describe()).unwrap();
+    let r = d["fields"][0]["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect::<Vec<_>>();
+    for phase in [todo::kiln_host::PointerPhase::Down, todo::kiln_host::PointerPhase::Up] {
+        app.pointer(phase, r[0] + 20.0, r[1] + 10.0);
+    }
+    assert!(app.status().keyboard, "tapping the field asks for the keyboard");
+    assert_eq!(app.status().keyboard, app.wants_keyboard());
+    assert_eq!(app.status().animating, app.is_animating());
+}

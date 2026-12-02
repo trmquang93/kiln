@@ -75,6 +75,8 @@ fun RustView(dataDir: String, autoplay: Int) {
     }
     // One paint for all text: allocating one per text command per frame is what made frames slow.
     val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    // The size and insets Rust was last told (not state: only the draw pass reads it).
+    val lastLayout = remember { object { var value = FloatArray(0) } }
     // Bumped when Rust says the scene changed, so the canvas repaints.
     var frame by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -94,11 +96,10 @@ fun RustView(dataDir: String, autoplay: Int) {
     // instead of recomposing the whole view and restarting an effect every frame.
     LaunchedEffect(Unit) {
         snapshotFlow { frame }.collect {
-            val wanted = app.wantsKeyboard()
-            if (wanted != keyboard) keyboard = wanted
-            val isDark = app.isDark()
-            if (isDark != dark) dark = isDark
-            if (app.isAnimating()) {
+            val status = app.status() // one JNA call: each one costs ~0.5 ms on a low-end phone
+            if (status.keyboard != keyboard) keyboard = status.keyboard
+            if (status.dark != dark) dark = status.dark
+            if (status.animating) {
                 withFrameNanos { }
                 frame++
             }
@@ -161,15 +162,18 @@ fun RustView(dataDir: String, autoplay: Int) {
             }
     ) {
         frame // read so Compose repaints when it changes
-        app.resize(
-            size.width / d, size.height / d,
-            Insets(
-                top = insets.getTop(density) / d,
-                left = insets.getLeft(density, layoutDir) / d,
-                bottom = insets.getBottom(density) / d,
-                right = insets.getRight(density, layoutDir) / d,
-            ),
-        )
+        // Rust only needs to hear about a change, not every frame (each call costs ~1 ms on a low-end phone).
+        val w = size.width / d
+        val h = size.height / d
+        val top = insets.getTop(density) / d
+        val left = insets.getLeft(density, layoutDir) / d
+        val bottom = insets.getBottom(density) / d
+        val right = insets.getRight(density, layoutDir) / d
+        val layout = floatArrayOf(w, h, top, left, bottom, right)
+        if (!layout.contentEquals(lastLayout.value)) {
+            lastLayout.value = layout
+            app.resize(w, h, Insets(top = top, left = left, bottom = bottom, right = right))
+        }
         for (cmd in app.scene()) draw(cmd, d, images, textPaint)
     }
     }

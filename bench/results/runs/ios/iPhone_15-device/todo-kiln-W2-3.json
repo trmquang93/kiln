@@ -7,15 +7,15 @@
  "run": 3,
  "size_mb": 1.21,
  "metrics": {
-  "Clock Monotonic Time, s": 20.093619,
+  "Clock Monotonic Time, s": 20.001225,
   "Hitch Time Ratio (todo), ms per s": 0.0,
-  "Memory Physical (todo), kB": 32195.504,
-  "CPU Instructions Retired (todo), kI": 30632594.554,
+  "Memory Physical (todo), kB": 62342.064,
+  "CPU Instructions Retired (todo), kI": 28720048.906,
   "Number of Hitches (todo), hitches": 0.0,
-  "Absolute Memory Physical (todo), kB": 32195.504,
+  "Absolute Memory Physical (todo), kB": 62342.064,
   "Hitches Total Duration (todo), s": 0.0,
-  "CPU Time (todo), s": 8.332943,
-  "Memory Peak Physical (todo), kB": 62604.208,
-  "CPU Cycles (todo), kC": 12619388.249
+  "CPU Time (todo), s": 8.03568,
+  "Memory Peak Physical (todo), kB": 62440.368,
+  "CPU Cycles (todo), kC": 12263812.31
  }
 }

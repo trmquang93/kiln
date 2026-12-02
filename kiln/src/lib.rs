@@ -44,6 +44,18 @@ macro_rules! host {
             pub right: f32,
         }
 
+        /// What the host needs to know after an event or a frame, in one call (a foreign call costs about
+        /// 0.5 ms on a low-end Android phone, so hosts ask once instead of three times per frame).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Record)]
+        pub struct HostStatus {
+            /// Something moves: keep requesting frames.
+            pub animating: bool,
+            /// A text field has focus: show the soft keyboard.
+            pub keyboard: bool,
+            /// Dark theme: match the system bars.
+            pub dark: bool,
+        }
+
         #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
         pub enum TextAlign {
             Center,
@@ -172,6 +184,14 @@ macro_rules! host {
             /// True while something moves: keep requesting frames until it turns false.
             pub fn is_animating(&self) -> bool {
                 self.rt.lock().unwrap().is_animating()
+            }
+
+            /// `is_animating`, `wants_keyboard` and `is_dark` in one call.
+            pub fn status(&self) -> HostStatus {
+                let mut rt = self.rt.lock().unwrap();
+                let animating = rt.is_animating();
+                let keyboard = rt.wants_keyboard();
+                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app) }
             }
 
             /// Debug aid for screenshots (`-autoplay N`).

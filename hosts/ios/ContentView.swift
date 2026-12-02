@@ -103,11 +103,10 @@ struct ContentView: View {
 
     /// Re-reads what Rust wants from the host: more frames, the keyboard.
     private func sync() {
-        animating = app.isAnimating()
-        let wanted = app.wantsKeyboard()
-        if wanted != keyboard { keyboard = wanted }
-        let isDark = app.isDark()
-        if isDark != dark { dark = isDark }
+        let status = app.status()
+        animating = status.animating
+        if status.keyboard != keyboard { keyboard = status.keyboard }
+        if status.dark != dark { dark = status.dark }
     }
 
     private func resize(_ size: CGSize, _ safe: EdgeInsets) {

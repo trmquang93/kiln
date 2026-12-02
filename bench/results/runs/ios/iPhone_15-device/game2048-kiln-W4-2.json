@@ -5,17 +5,17 @@
  "device": "iPhone_15-device",
  "workload": "W4",
  "run": 2,
- "size_mb": 1.21,
+ "size_mb": 1.22,
  "metrics": {
-  "CPU Time (game2048), s": 5.93938,
-  "Clock Monotonic Time, s": 23.187113,
+  "CPU Time (game2048), s": 5.645842,
+  "Clock Monotonic Time, s": 23.271891,
   "Hitches Total Duration (game2048), s": 0.0,
   "Hitch Time Ratio (game2048), ms per s": 0.0,
-  "Absolute Memory Physical (game2048), kB": 63734.704,
-  "Memory Physical (game2048), kB": 63734.704,
-  "CPU Cycles (game2048), kC": 7291906.927,
-  "CPU Instructions Retired (game2048), kI": 12857248.723,
+  "Absolute Memory Physical (game2048), kB": 33145.776,
+  "Memory Physical (game2048), kB": 33145.776,
+  "CPU Cycles (game2048), kC": 7172528.609,
+  "CPU Instructions Retired (game2048), kI": 12534635.352,
   "Number of Hitches (game2048), hitches": 0.0,
-  "Memory Peak Physical (game2048), kB": 63734.704
+  "Memory Peak Physical (game2048), kB": 63636.4
  }
 }
