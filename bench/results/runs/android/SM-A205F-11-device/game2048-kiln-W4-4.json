@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 741,
+  "dropped": 85,
+  "janky_pct": 11.47,
+  "p50_ms": 9.0,
+  "p90_ms": 18.0,
+  "p95_ms": 19.0,
+  "p99_ms": 22.0
+ },
+ "cpu_pct": 26.8,
+ "rss_mb": 54.5,
+ "size_mb": 8.97,
+ "app": "game2048",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W4",
+ "run": 4
+}

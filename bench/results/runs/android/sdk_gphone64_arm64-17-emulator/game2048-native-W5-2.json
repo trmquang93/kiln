@@ -1,0 +1,17 @@
+{
+ "cold_start_ms": 109,
+ "cold_start_all_ms": [
+  94,
+  105,
+  109,
+  110,
+  117
+ ],
+ "size_mb": 7.99,
+ "app": "game2048",
+ "impl": "native",
+ "platform": "android",
+ "device": "sdk_gphone64_arm64-17-emulator",
+ "workload": "W5",
+ "run": 2
+}

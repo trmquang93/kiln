@@ -11,10 +11,15 @@ struct ContentView: View {
     @State private var touching = false
     /// True while Rust is animating: drives the per-frame timeline.
     @State private var animating = false
+    /// True when Rust picked the dark theme. Kept as state (not read from `frame` in `body`), so a new
+    /// frame repaints the canvas without re-evaluating the whole view.
+    @State private var dark = false
     /// True while a Rust text field has focus: the keyboard is up.
     @State private var keyboard = false
     /// Height the on-screen keyboard covers (SwiftUI does not count it as a safe-area inset here).
     @State private var keyboardHeight: CGFloat = 0
+    /// Rust builds the accessibility tree only while VoiceOver is on.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     init() {
         let app = UiApp(dataDir: ContentView.dataDir())
@@ -51,12 +56,18 @@ struct ContentView: View {
                             send(.up, v.location)
                         }
                 )
+                // VoiceOver: Rust's accessibility nodes as invisible native elements over the canvas.
+                .overlay(alignment: .topLeading) {
+                    if voiceOver { accessibilityLayer }
+                }
                 // Hidden view that owns the keyboard: Rust decides when it is needed.
                 .background(KeyCatcher(active: keyboard, onText: { if app.textInput(text: $0) { frame += 1 }; sync() }, onKey: { if app.key(key: $0) { frame += 1 }; sync() })
                     .frame(width: 1, height: 1).opacity(0.01))
                 .onAppear {
                     resize(geo.size, outer.safeAreaInsets)
                     sync()
+                    // Rust only learns how long the first frame animates once it has been painted.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { sync() }
                     // Debug aid for screenshots: launch with `-autoplay N`.
                     let args = ProcessInfo.processInfo.arguments
                     if let k = args.firstIndex(of: "-autoplay"), k + 1 < args.count, let n = UInt32(args[k + 1]) {
@@ -84,10 +95,37 @@ struct ContentView: View {
         .preferredColorScheme(dark ? .dark : .light)
     }
 
-    /// Matches the status bar to the theme Rust picked.
-    private var dark: Bool {
+    private var accessibilityLayer: some View {
         _ = frame
-        return app.isDark()
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(app.accessibility().enumerated()), id: \.offset) { _, n in element(n) }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// One Rust accessibility node as an invisible element at its rect. Only nodes with an action
+    /// get one (an action makes VoiceOver call the element a button).
+    @ViewBuilder private func element(_ n: A11yNode) -> some View {
+        let base = Color.clear
+            .frame(width: CGFloat(n.w), height: CGFloat(n.h))
+            .offset(x: CGFloat(n.x), y: CGFloat(n.y))
+            .accessibilityElement()
+            .accessibilityLabel(n.label)
+            .accessibilityValue(n.value ?? n.checked.map { $0 ? "on" : "off" } ?? "")
+            .accessibilityAddTraits(n.role == .text ? .isStaticText : [])
+            .accessibilityAddTraits(n.selected == true ? .isSelected : [])
+        if let id = n.action, n.enabled {
+            base.accessibilityAction { _ = app.perform(id: id); frame += 1; sync() }
+        } else if n.role == .scrollArea, let id = n.id {
+            base.accessibilityScrollAction { edge in
+                _ = app.runCommand(line: "scroll \(id) by \(edge == .top ? -n.h * 0.8 : n.h * 0.8)")
+                frame += 1
+            }
+        } else if n.role == .button {
+            base.accessibilityAddTraits(.isButton).disabled(true)  // dimmed, not tappable
+        } else {
+            base
+        }
     }
 
     /// Where Rust keeps settings and saves.
@@ -104,9 +142,10 @@ struct ContentView: View {
 
     /// Re-reads what Rust wants from the host: more frames, the keyboard.
     private func sync() {
-        animating = app.isAnimating()
-        let wanted = app.wantsKeyboard()
-        if wanted != keyboard { keyboard = wanted }
+        let status = app.status()
+        animating = status.animating
+        if status.keyboard != keyboard { keyboard = status.keyboard }
+        if status.dark != dark { dark = status.dark }
     }
 
     private func resize(_ size: CGSize, _ safe: EdgeInsets) {

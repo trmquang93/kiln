@@ -5,6 +5,7 @@ use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
 use crate::theme::Theme;
+use crate::a11y::Node;
 use crate::ui::{Axis, FieldInfo, Hit, ScrollInfo, Target, Ui};
 use std::collections::HashMap;
 
@@ -28,6 +29,7 @@ const SPRING_REST_V: f32 = 0.01;
 pub struct Frame<A> {
     pub cmds: Vec<DrawCmd>,
     pub hits: Vec<Hit<A>>,
+    pub nodes: Vec<Node<A>>,
     pub fields: Vec<FieldInfo>,
     pub scrolls: Vec<ScrollInfo>,
 }
@@ -383,7 +385,7 @@ impl<A: App> Runtime<A> {
         if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
             self.focus = None;
         }
-        Frame { cmds: ui.cmds, hits: ui.hits, fields: ui.fields, scrolls: ui.scrolls }
+        Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls }
     }
 
     fn pressed(&self) -> Option<A::Action> {

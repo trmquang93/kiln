@@ -1,0 +1,18 @@
+{
+ "app": "game2048",
+ "impl": "native",
+ "platform": "ios",
+ "device": "sim-pool-ephemeral-47c73a61-simulator",
+ "workload": "W4",
+ "run": 1,
+ "size_mb": 0.41,
+ "metrics": {
+  "Absolute Memory Physical (native), kB": 28215.696,
+  "Clock Monotonic Time, s": 20.287953,
+  "Memory Physical (native), kB": 28215.696,
+  "CPU Cycles (native), kC": 14437214.151,
+  "Memory Peak Physical (native), kB": 29706.64,
+  "CPU Instructions Retired (native), kI": 42052387.86,
+  "CPU Time (native), s": 5.079995
+ }
+}

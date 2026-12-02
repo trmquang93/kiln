@@ -1,0 +1,21 @@
+{
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "iPhone_15-device",
+ "workload": "W1",
+ "run": 5,
+ "size_mb": 1.21,
+ "metrics": {
+  "Clock Monotonic Time, s": 9.84502,
+  "Hitch Time Ratio (todo), ms per s": 0.0,
+  "Memory Physical (todo), kB": 28099.528,
+  "CPU Instructions Retired (todo), kI": 3293575.012,
+  "Number of Hitches (todo), hitches": 0.0,
+  "Absolute Memory Physical (todo), kB": 28099.528,
+  "Hitches Total Duration (todo), s": 0.0,
+  "CPU Time (todo), s": 0.517988,
+  "Memory Peak Physical (todo), kB": 47416.264,
+  "CPU Cycles (todo), kC": 1173459.904
+ }
+}

@@ -1,9 +1,22 @@
 # kiln
 
-**An app framework built for AI agents to drive, test and verify.** Write the whole app in Rust: state, layout, input,
-animation and drawing. Each platform host is **one canvas view** (about 120 lines of Swift / Kotlin, no app logic).
-Think React Native's "write once", but the UI is drawn by Rust, so iOS and Android are pixel-identical, and an agent
-can use the real UI through plain text and JSON, with no simulator, no screenshots to interpret and no flaky waits.
+**An app framework where AI agents do the development and humans only verify the shipped result.** Write the whole app
+in Rust: state, layout, input, animation and drawing. Each platform host is **one canvas view** (about 120 lines of
+Swift / Kotlin, no app logic). Think React Native's "write once", but the UI is drawn by Rust, so iOS and Android are
+pixel-identical, and an agent can use the real UI through plain text and JSON, with no simulator, no screenshots to
+interpret and no flaky waits.
+
+## Goal
+
+Make kiln the best place for an agent to build, test and prove an app, so a human's only job is to look at the result.
+
+- **Fast, exact feedback.** Tests are `cargo test` and run in microseconds, with no simulator.
+- **The compiler checks the agent's work.** Types and the `Action` enum turn mistakes into compile errors.
+- **The agent can verify itself.** `describe()` is built from the frame being drawn, so it cannot drift from the pixels.
+- **The agent can prove it to a human.** `screenshot out.png` renders the frame to a PNG headlessly, to attach to each change (text is approximate until real text layout lands).
+- **Small, consistent API.** Easy for an agent to hold in context and to document in a skill.
+
+Not a goal: matching Flutter's ecosystem (maps, payments, video, plugins). Use a native-widget escape hatch for those.
 
 ## Agent-friendly by design
 
@@ -12,10 +25,11 @@ semantic, deterministic API, because the same Rust code that draws the screen al
 
 | An agent needs to | kiln gives it |
 |---|---|
-| **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
+| **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `nodes` (accessibility tree), `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
 | **Act** | `do <action id>` (stable string ids), `tap` / `drag` / `swipe` through real hit-testing, `focus` / `type` / `key` for text, `scroll`. Asking for something not on screen is refused and the reply lists what *is* available. |
 | **Wait** | It never has to. Rust owns the clock, animations are pure functions of time, and `describe` / `perform` fast-forward them. Tests and agents run in microseconds and are fully deterministic. |
 | **Run anywhere** | Headless CLI (`cargo run -p <app>-reflex -- -c "..."`) on a laptop or CI; on a device the same commands go through `agent-in.txt` / `agent-out.txt`. |
+| **Show** | `screenshot out.png [scale]` rasterizes the exact frame being drawn (shapes, clips, template images, text) to a PNG, pure Rust, no simulator. |
 | **Verify** | Flow tests are ordinary `cargo test` against the real app logic and layout (safe areas, small and landscape screens, scrolling, game over). The same `describe()` is compared with screenshots on iOS and Android. |
 
 Because widgets draw and register their tap region in one call, *what is drawn* and *what is tappable* cannot drift
@@ -41,11 +55,12 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 
 | Path | What |
 |---|---|
-| `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
+| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
+| `tools/kiln-cli/` | the `kiln` command: `new`, `build`, `dev`, `agent` (see [CLI](#cli)) |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
 ## Try it (no simulator)
@@ -54,11 +69,39 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 cargo test                                                        # engine + both apps' flow tests
 cargo run -q -p todo --bin todo-reflex -- -c "ls; do Toggle:1; do Filter:Active; ls; tap 100 160"
 cargo run -q -p game2048 --bin game2048-reflex -- -c "swipe Left; swipe Up; ls"
+cargo run -q -p todo --bin todo-reflex -- -c "do Toggle:1; screenshot /tmp/todo.png"   # a PNG of the screen
 ```
 
 This is the loop an agent uses: `ls` prints the JSON description (current `screen`, visible `texts`, available
 `actions` with id, label, rect, and the app's `state`); `do <id>` performs an action (refused, with the list of what *is*
 available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer events through hit-testing.
+
+## Headless screenshots
+
+`screenshot <out.png> [scale]` (default 2 pixels per point, size from `--size`) rasterizes the settled frame with
+`tiny-skia` (anti-aliased round rects, nested clips, tinted template images) and `fontdue` with a font the
+project provides: kiln embeds none. Put a `.ttf`/`.otf` in `<app crate>/assets/fonts/` (a file named `*Bold*` is the
+bold face; one file serves for both; the examples ship Inter, SIL OFL) or pass `--fonts DIR` / set `KILN_FONTS`. The
+renderer lives in `kiln/src/render.rs` behind the `render` cargo
+feature: the reflex binaries have it on by default, device builds pass `--no-default-features` (the scaffolded
+build scripts do) so the app does not carry it. `Runtime::screenshot(scale)` returns the pixels to tests.
+Shapes, clips and images match the hosts. **Text does not match a device exactly**: the font and its metrics are not the
+system font's, symbols Inter lacks are mapped to a close glyph or an empty square, and the host text-width
+approximation still drives wrapping. Use the PNG to check layout, colors and what is on screen, not text pixels
+(real text layout is roadmap item 1).
+
+## Adopt it in your project
+
+`skills/rust-core-mobile/` is an agent skill that scaffolds an iOS + Android project around a kiln app (starter app, flow
+tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust). It reads everything from this repo, so there is
+nothing to keep in sync. Copy or symlink the folder into your agent's skills directory (for Claude Code,
+`~/.claude/skills/` or your project's `.claude/skills/`), then ask for a kiln app. Without the skill:
+
+```bash
+KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
+```
+
+An agent that has to build a kiln app starts from the skill [`skills/kiln-app/SKILL.md`](skills/kiln-app/SKILL.md) (App trait, widgets, action ids, the loop, flow-test template, common mistakes).
 
 ## On a device
 
@@ -120,12 +163,100 @@ values. `ui.safe_edges(Edges::TOP | Edges::RIGHT)` respects only the chosen edge
 `HORIZONTAL`, `ALL`, `NONE`). For edge-to-edge lists give `scroll_area_padded` / `list_padded` the full-bleed
 rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars but rests clear of them.
 
+## Accessibility
+
+Every widget registers an accessibility node in the same call that draws and hit-tests it (`Ui.nodes`), and visible
+text becomes `text` nodes, so what is drawn = tappable = described = accessible. Roles: `button`, `checkbox`,
+`switch`, `text`, `textfield`, `scrollarea`; each node has `label`, `rect`, `enabled`, `focused`, and where it
+applies `checked`, `selected`, `value`, `action` (the id to `perform`), `id`, `offset` / `max_offset`. Nodes come in reading
+order; clipped or scrolled-out content is left out. Raw `ui.hit` takes its label from the text drawn inside it;
+`ui.hit_labeled` / `ui.hit_checkbox` say more ("Delete Buy milk"). Agents: `describe()["nodes"]` or `reflex -c a11y`.
+Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views lay invisible native elements over the
+canvas from it, only while VoiceOver / TalkBack is on. A plain struct, not `accesskit`: it is a large dependency with
+no iOS adapter, and hosts only need a flat list. Not built: selectable text, merging wrapped lines into one paragraph
+element, live-region announcements.
+
+## Performance vs native
+
+kiln and a native SwiftUI / Jetpack Compose build of the same screens (todo, 2048), release builds, 5 runs per cell
+after a warm-up, median. Real devices: iPhone 15 (iOS 26.6) and Galaxy A20 (Android 11, a throttling low-end phone,
+measured as interleaved kiln/native rounds). Full tables, raw runs and the method: `bench/results/report.md`, `bench/scripts/`.
+
+| Check | Limit | Result | |
+|---|---|---|---|
+| Rust frame build, p99 | 2 ms | 0.6-2.7 us | pass |
+| iPhone 15 hitches (todo idle / fling / typing, 2048) | native + 2 pp | 0 and 0 | pass |
+| A20 2048 slides, janky frames | native + 2 pp | 11% vs 24% | pass |
+| A20 todo typing, janky frames / p95 | native + 2 pp / 1.25x | 23% vs 28% / 22 vs 36 ms | pass |
+| A20 todo fling, janky frames | native + 2 pp | 50% vs 42% (noise-dominated, see below) | not met |
+| A20 todo fling, p95 | 1.25x | 21 vs 21 ms (1.00x) | pass |
+| CPU while flinging | 1.5x | A20 1.06x; iPhone 1.50x (native fling runs 2x longer, not like-for-like) | pass / borderline |
+| Cold start | native + 100 ms | A20 362 vs 481 ms; iPhone 185 vs 188 ms | pass |
+| Touch-to-pixel latency | native + 1 frame | not measured | open |
+
+On the A20 the same build flips between a fast and a slow state, so single rounds disagree widely (kiln 9%-74%, native 5%-54%
+janky on the fling); the medians say kiln is close to native there, not better. Rust is never the bottleneck. The gaps
+that were real were in the hosts (per-frame recomposition, a `Paint` per text command, a polling inbox, five foreign calls
+per frame) and are fixed. Known costs: iPhone memory is 1.4-3.4x native (27-61 MB vs 16-18 MB); on the A20 kiln uses less
+(53 vs 101 MB while scrolling).
+
+## Declarative layout
+
+`kiln::layout` is flex-style layout (on [`taffy`](https://crates.io/crates/taffy), flexbox only) that ends in plain
+`Rect`s, so agents write structure instead of rect math. Describe the screen with `column()` / `row()` / `spacer()` /
+`item(key)` / `text(s, size)`, `.solve(area)` it, and pass `layout["key"]` to the same `Ui` widgets as before. Layout never
+draws or registers hits, so a widget still draws and hits one rect and `describe()` still equals the pixels.
+
+```rust
+let l = column().pad(16.0).gap(12.0)                       // constraints down ...
+    .child(item("title").h(40.0))
+    .child(row().h(48.0).gap(8.0).child(item("field").grow(1.0)).child(item("add").w(80.0)))
+    .child(item("list").grow(1.0))                         // ... takes what is left
+    .child(item("footer").h(52.0))
+    .solve(ui.safe);                                       // ... sizes up: rects in points
+ui.text_field("new", l["field"], &draft, "What needs doing?");
+ui.button(l["add"], "Add", ButtonKind::Primary, Action::Add);
+ui.list("rows", l["list"], 64.0, n, |ui, i, r| ..);
+```
+
+Fixed `w`/`h`, `grow(n)` (like CSS `flex: n`), `min_*`/`max_*`, `gap`, `pad`/`pad_xy`/`insets`, `align` / `align_self`
+(`Stretch` default), `justify` (`Start|Center|End|SpaceBetween|..`); `text(..)` nodes size and wrap from the same approximate
+text measure as `ui.paragraph`. Children never shrink by default: on a small screen the `grow` item (a list) gets 0
+and fixed controls keep their tappable size. Solve into `ui.safe` or `ui.safe_edges(..)`, or into `ui.viewport` with
+`.insets(ui.insets)` on the root. Rects are not rounded. Keys are unique per tree (`layout["x"]` panics, listing the known keys,
+on a typo). `counter` and `todo` use it. Cost: about 130-145 KB on a stripped, LTO, size-optimised arm64 library, and
+roughly 13 µs per `todo` frame on a laptop.
+
+## CLI
+
+`cargo install --path tools/kiln-cli` installs `kiln` (or `cargo run -q -p kiln-cli --bin kiln -- <args>`). It is built for
+agents: no prompts, `--json` prints exactly one JSON object on stdout (tool output goes to stderr), exit code 0 ok /
+1 failed / 2 bad usage; a failed JSON result has `step` and `log_tail`.
+
+```bash
+kiln new demo [--bundle-id com.acme.demo] [--dest DIR]   # iOS + Android project around the counter app (runs the skill's scaffold.sh)
+cd demo
+kiln build ios [--release]        # Rust core + bindings, xcodegen, xcodebuild -> build/xcode/.../Demo.app (simulator, arm64)
+kiln build android [--release]    # Rust core + bindings, Gradle -> android/app/build/outputs/apk/.../app-debug.apk
+kiln dev ios --device <udid|name> --then "do Increment; ls"   # rebuild, reinstall, relaunch, then run agent commands
+kiln agent ios "ls" --device <udid>                          # send commands to the running app, print the replies
+```
+
+Limits: `kiln dev` is rebuild + reinstall + relaunch, **not hot reload** (the Rust core is linked into the app, so new
+code needs a new binary; app state resets, use `--then` to replay a few commands). It never guesses between several
+booted simulators / attached devices and says so. `--device` for iOS builds for iPhone and needs a signing team
+(not exercised). `new` and the scaffold are macOS-only for now.
+
 ## Roadmap (not built yet)
 
-1. Scrolling extras: variable-height virtualized rows (horizontal areas, overscroll bounce and wheel/trackpad are done).
-2. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
-3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
-4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
+Ordered by how much each helps "agent builds, human verifies the result".
+
+1. **Real text layout** (shaping, fonts, RTL) in Rust (e.g. `cosmic-text` / `parley`), so the headless PNG matches the
+   device and the approximate glyph width goes away.
+2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
+   see Accessibility).
+3. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
+4. Scrolling extras: variable-height virtualized rows; a gesture arena to replace the fixed tap/scroll slop
+   (horizontal areas, overscroll bounce and wheel/trackpad are done, see Scrolling).
 5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-6. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-7. A native-widget escape hatch for things Rust should not draw.
+6. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

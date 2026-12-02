@@ -1,0 +1,442 @@
+[
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 48,
+      "max": 56
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 18000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 40,
+    "run": 1,
+    "rust_us": {
+      "max": 10.208,
+      "p50": 1.25,
+      "p95": 1.375,
+      "p99": 1.458
+    },
+    "workload": "W1-idle"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 48,
+      "max": 56
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 18000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 40,
+    "run": 2,
+    "rust_us": {
+      "max": 8.583,
+      "p50": 1.125,
+      "p95": 1.167,
+      "p99": 1.25
+    },
+    "workload": "W1-idle"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 48,
+      "max": 56
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 18000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 40,
+    "run": 3,
+    "rust_us": {
+      "max": 8.417,
+      "p50": 1.167,
+      "p95": 1.25,
+      "p99": 1.334
+    },
+    "workload": "W1-idle"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 48,
+      "max": 56
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 18000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 40,
+    "run": 4,
+    "rust_us": {
+      "max": 6.708,
+      "p50": 1.125,
+      "p95": 1.209,
+      "p99": 1.291
+    },
+    "workload": "W1-idle"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 48,
+      "max": 56
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 18000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 40,
+    "run": 5,
+    "rust_us": {
+      "max": 9.0,
+      "p50": 1.125,
+      "p95": 1.209,
+      "p99": 1.333
+    },
+    "workload": "W1-idle"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 50,
+      "max": 61
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 20400
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 1,
+    "rust_us": {
+      "max": 11.417,
+      "p50": 2.375,
+      "p95": 2.5,
+      "p99": 2.542
+    },
+    "workload": "W2-fling"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 50,
+      "max": 61
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 20400
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 2,
+    "rust_us": {
+      "max": 10.5,
+      "p50": 2.3329999999999997,
+      "p95": 2.417,
+      "p99": 2.5
+    },
+    "workload": "W2-fling"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 50,
+      "max": 61
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 20400
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 3,
+    "rust_us": {
+      "max": 11.125,
+      "p50": 2.3329999999999997,
+      "p95": 2.458,
+      "p99": 2.541
+    },
+    "workload": "W2-fling"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 50,
+      "max": 61
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 20400
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 4,
+    "rust_us": {
+      "max": 10.583,
+      "p50": 2.292,
+      "p95": 2.375,
+      "p99": 2.459
+    },
+    "workload": "W2-fling"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 50,
+      "max": 61
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 20400
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 5,
+    "rust_us": {
+      "max": 11.083,
+      "p50": 2.3329999999999997,
+      "p95": 2.417,
+      "p99": 2.5
+    },
+    "workload": "W2-fling"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 54,
+      "max": 57
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 2640
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 1,
+    "rust_us": {
+      "max": 3.5829999999999997,
+      "p50": 2.1670000000000003,
+      "p95": 2.708,
+      "p99": 2.834
+    },
+    "workload": "W3-interact"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 54,
+      "max": 57
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 2640
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 2,
+    "rust_us": {
+      "max": 31.792,
+      "p50": 2.1670000000000003,
+      "p95": 2.459,
+      "p99": 5.375
+    },
+    "workload": "W3-interact"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 54,
+      "max": 57
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 2640
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 3,
+    "rust_us": {
+      "max": 3.0,
+      "p50": 2.166,
+      "p95": 2.416,
+      "p99": 2.584
+    },
+    "workload": "W3-interact"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 54,
+      "max": 57
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 2640
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 4,
+    "rust_us": {
+      "max": 23.791,
+      "p50": 2.125,
+      "p95": 2.417,
+      "p99": 2.708
+    },
+    "workload": "W3-interact"
+  },
+  {
+    "app": "todo",
+    "cmds": {
+      "avg": 54,
+      "max": 57
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 2640
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 1000,
+    "run": 5,
+    "rust_us": {
+      "max": 43.042,
+      "p50": 2.1670000000000003,
+      "p95": 2.417,
+      "p99": 2.583
+    },
+    "workload": "W3-interact"
+  },
+  {
+    "app": "game2048",
+    "cmds": {
+      "avg": 44,
+      "max": 50
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 15000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 0,
+    "run": 1,
+    "rust_us": {
+      "max": 4.0,
+      "p50": 0.583,
+      "p95": 0.667,
+      "p99": 0.75
+    },
+    "workload": "W4-slide"
+  },
+  {
+    "app": "game2048",
+    "cmds": {
+      "avg": 44,
+      "max": 50
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 15000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 0,
+    "run": 2,
+    "rust_us": {
+      "max": 2.0,
+      "p50": 0.583,
+      "p95": 0.667,
+      "p99": 0.667
+    },
+    "workload": "W4-slide"
+  },
+  {
+    "app": "game2048",
+    "cmds": {
+      "avg": 44,
+      "max": 50
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 15000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 0,
+    "run": 3,
+    "rust_us": {
+      "max": 5.792,
+      "p50": 0.583,
+      "p95": 0.667,
+      "p99": 0.7080000000000001
+    },
+    "workload": "W4-slide"
+  },
+  {
+    "app": "game2048",
+    "cmds": {
+      "avg": 44,
+      "max": 50
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 15000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 0,
+    "run": 4,
+    "rust_us": {
+      "max": 2.7920000000000003,
+      "p50": 0.5419999999999999,
+      "p95": 0.6659999999999999,
+      "p99": 0.667
+    },
+    "workload": "W4-slide"
+  },
+  {
+    "app": "game2048",
+    "cmds": {
+      "avg": 44,
+      "max": 50
+    },
+    "device": "macos-aarch64",
+    "frames": {
+      "count": 15000
+    },
+    "impl": "kiln",
+    "platform": "headless",
+    "rows": 0,
+    "run": 5,
+    "rust_us": {
+      "max": 0.833,
+      "p50": 0.583,
+      "p95": 0.6659999999999999,
+      "p99": 0.667
+    },
+    "workload": "W4-slide"
+  }
+]

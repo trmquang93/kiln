@@ -1,0 +1,18 @@
+{
+ "app": "game2048",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "sim-pool-ephemeral-47c73a61-simulator",
+ "workload": "W4",
+ "run": 2,
+ "size_mb": 1.16,
+ "metrics": {
+  "CPU Time (game2048), s": 5.871887,
+  "Clock Monotonic Time, s": 20.30066,
+  "Absolute Memory Physical (game2048), kB": 28969.384,
+  "Memory Physical (game2048), kB": 28969.384,
+  "CPU Cycles (game2048), kC": 16058983.929,
+  "CPU Instructions Retired (game2048), kI": 43759109.585,
+  "Memory Peak Physical (game2048), kB": 28969.384
+ }
+}

@@ -1,0 +1,17 @@
+{
+ "cold_start_ms": 362,
+ "cold_start_all_ms": [
+  349,
+  360,
+  362,
+  364,
+  364
+ ],
+ "size_mb": 8.97,
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W5",
+ "run": 4
+}

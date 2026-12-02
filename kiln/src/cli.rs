@@ -4,7 +4,7 @@
 //! cargo run -q --bin reflex -- -c "ls; do Tab:Settings; tap 200 400; ls"
 //! ```
 //!
-//! Options: --size WxH (default 393x852), --insets T,L,B,R (default 59,0,34,0), --data-dir DIR,
+//! Options: --size WxH (default 393x852), --insets T,L,B,R (default 59,0,34,0), --data-dir DIR, --fonts DIR (for `screenshot`),
 //! -c "a; b", -f FILE; otherwise commands are read from stdin. Commands: see `agent::HELP`.
 use crate::app::App;
 use crate::geom::Insets;
@@ -32,6 +32,8 @@ pub fn run<A: App>() {
                 insets = Insets { top: n[0], left: n[1], bottom: n[2], right: n[3] };
             }
             "--data-dir" => data_dir = value(),
+            // Font folder for `screenshot` (default: <app crate>/assets/fonts); see render::Fonts::for_project.
+            "--fonts" => std::env::set_var("KILN_FONTS", value()),
             "-c" => script = Some(crate::agent::split_commands(&value())),
             "-f" => script = Some(crate::agent::split_commands(&std::fs::read_to_string(value()).unwrap_or_else(|e| die(&e.to_string())))),
             "-h" | "--help" => return println!("{}", crate::agent::HELP),

@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.FileObserver
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -17,7 +20,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Box
@@ -38,10 +44,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.delay
+import uniffi.__CRATE__.A11yRole
 import uniffi.__CRATE__.HostKey
 import uniffi.__CRATE__.UiApp
 import uniffi.__CRATE__.DrawCmd
@@ -71,6 +79,10 @@ fun RustView(dataDir: String, autoplay: Int) {
     val images = remember {
         app.images().associate { it.name to BitmapFactory.decodeByteArray(it.png, 0, it.png.size).asImageBitmap() }
     }
+    // One paint for all text: allocating one per text command per frame is what made frames slow.
+    val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    // The size and insets Rust was last told (not state: only the draw pass reads it).
+    val lastLayout = remember { object { var value = FloatArray(0) } }
     // Bumped when Rust says the scene changed, so the canvas repaints.
     var frame by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -82,26 +94,41 @@ fun RustView(dataDir: String, autoplay: Int) {
     // True while a Rust text field has focus: the keyboard is up.
     var keyboard by remember { mutableStateOf(false) }
 
+    // True when Rust picked the dark theme (read in composition, so it only recomposes on change).
+    var dark by remember { mutableStateOf(false) }
+
     // While Rust animates, ask for a frame, repaint, and ask again; it stops by itself.
-    LaunchedEffect(frame) {
-        val wanted = app.wantsKeyboard()
-        if (wanted != keyboard) keyboard = wanted
-        if (app.isAnimating()) {
-            withFrameNanos { }
-            frame++
+    // `frame` is read inside snapshotFlow, not in composition: a new frame only repaints the canvas
+    // instead of recomposing the whole view and restarting an effect every frame.
+    LaunchedEffect(Unit) {
+        snapshotFlow { frame }.collect {
+            val status = app.status() // one JNA call: each one costs ~0.5 ms on a low-end phone
+            if (status.keyboard != keyboard) keyboard = status.keyboard
+            if (status.dark != dark) dark = status.dark
+            if (status.animating) {
+                withFrameNanos { }
+                frame++
+            }
         }
     }
 
-    // Agent inbox: Rust runs commands an agent dropped in `agent-in.txt` (see README).
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(250)
-            if (app.agentPump()) frame++
+    // Agent inbox: Rust runs commands an agent dropped in `agent-in.txt` (see README). The data dir
+    // is watched instead of polled: each poll call through JNA cost ~3 ms on a low-end phone.
+    DisposableEffect(Unit) {
+        val main = Handler(Looper.getMainLooper())
+        val pump = Runnable { if (app.agentPump()) frame++ }
+        @Suppress("DEPRECATION")
+        val watcher = object : FileObserver(dataDir, CLOSE_WRITE or MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == "agent-in.txt") main.post(pump)
+            }
         }
+        watcher.startWatching()
+        main.post(pump) // a command may already be waiting
+        onDispose { watcher.stopWatching() }
     }
 
     // Match the system bar icons to the theme Rust picked.
-    val dark = remember(frame) { app.isDark() }
     val view = LocalView.current
     SideEffect {
         val controls = WindowCompat.getInsetsController((view.context as Activity).window, view)
@@ -141,16 +168,37 @@ fun RustView(dataDir: String, autoplay: Int) {
             }
     ) {
         frame // read so Compose repaints when it changes
-        app.resize(
-            size.width / d, size.height / d,
-            Insets(
-                top = insets.getTop(density) / d,
-                left = insets.getLeft(density, layoutDir) / d,
-                bottom = insets.getBottom(density) / d,
-                right = insets.getRight(density, layoutDir) / d,
-            ),
-        )
-        for (cmd in app.scene()) draw(cmd, d, images)
+        // Rust only needs to hear about a change, not every frame (each call costs ~1 ms on a low-end phone).
+        val w = size.width / d
+        val h = size.height / d
+        val top = insets.getTop(density) / d
+        val left = insets.getLeft(density, layoutDir) / d
+        val bottom = insets.getBottom(density) / d
+        val right = insets.getRight(density, layoutDir) / d
+        val layout = floatArrayOf(w, h, top, left, bottom, right)
+        if (!layout.contentEquals(lastLayout.value)) {
+            lastLayout.value = layout
+            app.resize(w, h, Insets(top = top, left = left, bottom = bottom, right = right))
+        }
+        for (cmd in app.scene()) draw(cmd, d, images, textPaint)
+    }
+    // TalkBack: Rust's accessibility nodes as invisible semantic boxes over the canvas (Rust works in dp).
+    val touchExploration = (LocalContext.current.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
+    if (touchExploration) {
+        for (n in remember(frame) { app.accessibility() }) {
+            Box(Modifier.offset(n.x.dp, n.y.dp).size(n.w.dp, n.h.dp).semantics(mergeDescendants = true) {
+                contentDescription = n.label
+                n.value?.let { stateDescription = it }
+                n.checked?.let { toggleableState = if (it) ToggleableState.On else ToggleableState.Off }
+                n.selected?.let { selected = it }
+                if (n.role == A11yRole.SWITCH) role = Role.Switch
+                else if (n.role == A11yRole.CHECKBOX) role = Role.Checkbox
+                else if (n.role == A11yRole.BUTTON || n.role == A11yRole.TEXT_FIELD) role = Role.Button
+                if (!n.enabled) disabled()
+                n.action?.let { id -> if (n.enabled) onClick { app.perform(id); frame++; true } }
+                n.id?.let { id -> if (n.role == A11yRole.SCROLL_AREA) scrollBy { _, y -> app.runCommand("scroll $id by ${y / d}"); frame++; true } }
+            })
+        }
     }
     }
 }
@@ -237,7 +285,7 @@ class KeyCatcher(context: Context) : View(context) {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = handleKey(event) || super.onKeyDown(keyCode, event)
 }
 
-private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>) {
+private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint) {
     when (cmd) {
         is DrawCmd.PushClip -> drawIntoCanvas { canvas ->
             canvas.save()
@@ -264,7 +312,7 @@ private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitm
             }
         }
         is DrawCmd.Text -> drawIntoCanvas { canvas ->
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            paint.apply {
                 color = cmd.color.toInt()
                 textSize = cmd.size * d
                 textAlign = when (cmd.align) {

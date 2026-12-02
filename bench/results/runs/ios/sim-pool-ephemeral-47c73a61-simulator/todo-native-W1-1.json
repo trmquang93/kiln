@@ -1,0 +1,18 @@
+{
+ "app": "todo",
+ "impl": "native",
+ "platform": "ios",
+ "device": "sim-pool-ephemeral-47c73a61-simulator",
+ "workload": "W1",
+ "run": 1,
+ "size_mb": 0.41,
+ "metrics": {
+  "Absolute Memory Physical (native), kB": 28150.16,
+  "Clock Monotonic Time, s": 9.849923,
+  "Memory Physical (native), kB": 28150.16,
+  "CPU Cycles (native), kC": 9473658.842,
+  "Memory Peak Physical (native), kB": 28805.52,
+  "CPU Instructions Retired (native), kI": 34607703.998,
+  "CPU Time (native), s": 2.343041
+ }
+}

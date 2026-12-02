@@ -1,2 +1,4 @@
 target/
 .DS_Store
+bench/native-ios/*.xcodeproj
+bench/ios-perf/*.xcodeproj

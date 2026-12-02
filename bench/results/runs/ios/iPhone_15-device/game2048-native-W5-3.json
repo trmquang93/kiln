@@ -1,0 +1,12 @@
+{
+ "app": "game2048",
+ "impl": "native",
+ "platform": "ios",
+ "device": "iPhone_15-device",
+ "workload": "W5",
+ "run": 3,
+ "size_mb": 0.46,
+ "metrics": {
+  "Duration (AppLaunch), s": 0.165327
+ }
+}

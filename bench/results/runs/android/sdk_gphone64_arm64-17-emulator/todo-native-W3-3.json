@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 139,
+  "dropped": 24,
+  "janky_pct": 17.27,
+  "p50_ms": 18.0,
+  "p90_ms": 21.0,
+  "p95_ms": 21.0,
+  "p99_ms": 24.0
+ },
+ "cpu_pct": 10.2,
+ "rss_mb": 39.1,
+ "size_mb": 7.99,
+ "app": "todo",
+ "impl": "native",
+ "platform": "android",
+ "device": "sdk_gphone64_arm64-17-emulator",
+ "workload": "W3",
+ "run": 3
+}

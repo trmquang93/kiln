@@ -8,16 +8,21 @@
 //! kiln::host!(Counter);              // in the app's cdylib crate: generates the UniFFI surface
 //! fn main() { kiln::cli::run::<Counter>() }   // src/bin/reflex.rs: headless CLI
 //! ```
+pub mod a11y;
 pub mod agent;
 pub mod anim;
 pub mod app;
 pub mod cli;
 pub mod draw;
 pub mod geom;
+#[cfg(feature = "render")]
+pub mod render;
+pub mod layout;
 pub mod runtime;
 pub mod theme;
 pub mod ui;
 
+pub use a11y::{A11yNode, Role};
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
@@ -42,6 +47,18 @@ macro_rules! host {
             pub left: f32,
             pub bottom: f32,
             pub right: f32,
+        }
+
+        /// What the host needs to know after an event or a frame, in one call (a foreign call costs about
+        /// 0.5 ms on a low-end Android phone, so hosts ask once instead of three times per frame).
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Record)]
+        pub struct HostStatus {
+            /// Something moves: keep requesting frames.
+            pub animating: bool,
+            /// A text field has focus: show the soft keyboard.
+            pub keyboard: bool,
+            /// Dark theme: match the system bars.
+            pub dark: bool,
         }
 
         #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
@@ -80,6 +97,39 @@ macro_rules! host {
             Move,
             Up,
             Cancel,
+        }
+
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+        pub enum A11yRole {
+            Button,
+            Switch,
+            Checkbox,
+            Text,
+            TextField,
+            ScrollArea,
+        }
+
+        /// One accessibility element (see `UiApp::accessibility`). Rect is in view points.
+        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+        pub struct A11yNode {
+            pub role: A11yRole,
+            pub label: String,
+            pub x: f32,
+            pub y: f32,
+            pub w: f32,
+            pub h: f32,
+            pub enabled: bool,
+            pub focused: bool,
+            pub checked: Option<bool>,
+            pub selected: Option<bool>,
+            /// Text field content.
+            pub value: Option<String>,
+            /// Id to `perform` for buttons, switches and fields (`Focus:<field>`).
+            pub action: Option<String>,
+            /// Scroll areas: id, position and range, for `run_command("scroll <id> by <dy>")`.
+            pub id: Option<String>,
+            pub offset: Option<f32>,
+            pub max_offset: Option<f32>,
         }
 
         /// The app. The host creates one, feeds it size and pointer events, and paints `scene()`.
@@ -165,6 +215,41 @@ macro_rules! host {
                 self.rt.lock().unwrap().frame().cmds.into_iter().map(kiln_cmd).collect()
             }
 
+            /// The accessibility tree of the current frame, in reading order. Overlay it with native
+            /// elements; activate one with `perform(action)`, scroll with `run_command`.
+            pub fn accessibility(&self) -> Vec<A11yNode> {
+                self.rt
+                    .lock()
+                    .unwrap()
+                    .accessibility()
+                    .into_iter()
+                    .map(|n| A11yNode {
+                        role: match n.role {
+                            $crate::Role::Button => A11yRole::Button,
+                            $crate::Role::Switch => A11yRole::Switch,
+                            $crate::Role::Checkbox => A11yRole::Checkbox,
+                            $crate::Role::Text => A11yRole::Text,
+                            $crate::Role::TextField => A11yRole::TextField,
+                            $crate::Role::ScrollArea => A11yRole::ScrollArea,
+                        },
+                        label: n.label,
+                        x: n.rect.x,
+                        y: n.rect.y,
+                        w: n.rect.w,
+                        h: n.rect.h,
+                        enabled: n.enabled,
+                        focused: n.focused,
+                        checked: n.checked,
+                        selected: n.selected,
+                        value: n.value,
+                        action: n.action,
+                        id: n.id,
+                        offset: n.offset,
+                        max_offset: n.max_offset,
+                    })
+                    .collect()
+            }
+
             /// Bundled PNG images: decode once, keep by name.
             pub fn images(&self) -> Vec<ImageAsset> {
                 <$app as $crate::App>::images().into_iter().map(|i| ImageAsset { name: i.name, png: i.png }).collect()
@@ -178,6 +263,14 @@ macro_rules! host {
             /// True while something moves: keep requesting frames until it turns false.
             pub fn is_animating(&self) -> bool {
                 self.rt.lock().unwrap().is_animating()
+            }
+
+            /// `is_animating`, `wants_keyboard` and `is_dark` in one call.
+            pub fn status(&self) -> HostStatus {
+                let mut rt = self.rt.lock().unwrap();
+                let animating = rt.is_animating();
+                let keyboard = rt.wants_keyboard();
+                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app) }
             }
 
             /// Debug aid for screenshots (`-autoplay N`).
@@ -195,12 +288,12 @@ macro_rules! host {
                 self.rt.lock().unwrap().perform(id)
             }
 
-            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `wheel x y dx dy`.
+            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`, `wheel x y dx dy`.
             pub fn run_command(&self, line: String) -> String {
                 self.rt.lock().unwrap().run_command(&line)
             }
 
-            /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it every ~250 ms.
+            /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it when the file appears (Android watches the dir) or every ~250 ms (iOS).
             pub fn agent_pump(&self) -> bool {
                 self.rt.lock().unwrap().pump()
             }
