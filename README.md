@@ -115,6 +115,30 @@ values. `ui.safe_edges(Edges::TOP | Edges::RIGHT)` respects only the chosen edge
 `HORIZONTAL`, `ALL`, `NONE`). For edge-to-edge lists give `scroll_area_padded` / `list_padded` the full-bleed
 rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars but rests clear of them.
 
+## Performance vs native
+
+kiln and a native SwiftUI / Jetpack Compose build of the same screens (todo, 2048), release builds, 5 runs per cell
+after a warm-up, median. Real devices: iPhone 15 (iOS 26.6) and Galaxy A20 (Android 11, a throttling low-end phone,
+measured as interleaved kiln/native rounds). Full tables, raw runs and the method: `bench/results/report.md`, `bench/scripts/`.
+
+| Check | Limit | Result | |
+|---|---|---|---|
+| Rust frame build, p99 | 2 ms | 0.6-2.7 us | pass |
+| iPhone 15 hitches (todo idle / fling / typing, 2048) | native + 2 pp | 0 and 0 | pass |
+| A20 2048 slides, janky frames | native + 2 pp | 11% vs 24% | pass |
+| A20 todo typing, janky frames / p95 | native + 2 pp / 1.25x | 23% vs 28% / 22 vs 36 ms | pass |
+| A20 todo fling, janky frames | native + 2 pp | 50% vs 42% (noise-dominated, see below) | not met |
+| A20 todo fling, p95 | 1.25x | 21 vs 21 ms (1.00x) | pass |
+| CPU while flinging | 1.5x | A20 1.06x; iPhone 1.50x (native fling runs 2x longer, not like-for-like) | pass / borderline |
+| Cold start | native + 100 ms | A20 362 vs 481 ms; iPhone 185 vs 188 ms | pass |
+| Touch-to-pixel latency | native + 1 frame | not measured | open |
+
+On the A20 the same build flips between a fast and a slow state, so single rounds disagree widely (kiln 9%-74%, native 5%-54%
+janky on the fling); the medians say kiln is close to native there, not better. Rust is never the bottleneck. The gaps
+that were real were in the hosts (per-frame recomposition, a `Paint` per text command, a polling inbox, five foreign calls
+per frame) and are fixed. Known costs: iPhone memory is 1.4-3.4x native (27-61 MB vs 16-18 MB); on the A20 kiln uses less
+(53 vs 101 MB while scrolling).
+
 ## Roadmap (not built yet)
 
 1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
