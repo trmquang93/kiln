@@ -1,9 +1,22 @@
 # kiln
 
-**An app framework built for AI agents to drive, test and verify.** Write the whole app in Rust: state, layout, input,
-animation and drawing. Each platform host is **one canvas view** (about 120 lines of Swift / Kotlin, no app logic).
-Think React Native's "write once", but the UI is drawn by Rust, so iOS and Android are pixel-identical, and an agent
-can use the real UI through plain text and JSON, with no simulator, no screenshots to interpret and no flaky waits.
+**An app framework where AI agents do the development and humans only verify the shipped result.** Write the whole app
+in Rust: state, layout, input, animation and drawing. Each platform host is **one canvas view** (about 120 lines of
+Swift / Kotlin, no app logic). Think React Native's "write once", but the UI is drawn by Rust, so iOS and Android are
+pixel-identical, and an agent can use the real UI through plain text and JSON, with no simulator, no screenshots to
+interpret and no flaky waits.
+
+## Goal
+
+Make kiln the best place for an agent to build, test and prove an app, so a human's only job is to look at the result.
+
+- **Fast, exact feedback.** Tests are `cargo test` and run in microseconds, with no simulator.
+- **The compiler checks the agent's work.** Types and the `Action` enum turn mistakes into compile errors.
+- **The agent can verify itself.** `describe()` is built from the frame being drawn, so it cannot drift from the pixels.
+- **The agent can prove it to a human.** Headless rendering produces the same PNGs the device shows, to attach to each change.
+- **Small, consistent API.** Easy for an agent to hold in context and to document in a skill.
+
+Not a goal: matching Flutter's ecosystem (maps, payments, video, plugins). Use a native-widget escape hatch for those.
 
 ## Agent-friendly by design
 
@@ -59,6 +72,17 @@ cargo run -q -p game2048 --bin game2048-reflex -- -c "swipe Left; swipe Up; ls"
 This is the loop an agent uses: `ls` prints the JSON description (current `screen`, visible `texts`, available
 `actions` with id, label, rect, and the app's `state`); `do <id>` performs an action (refused, with the list of what *is*
 available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer events through hit-testing.
+
+## Adopt it in your project
+
+`skills/rust-core-mobile/` is an agent skill that scaffolds an iOS + Android project around a kiln app (starter app, flow
+tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust). It reads everything from this repo, so there is
+nothing to keep in sync. Copy or symlink the folder into your agent's skills directory (for Claude Code,
+`~/.claude/skills/` or your project's `.claude/skills/`), then ask for a kiln app. Without the skill:
+
+```bash
+KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
+```
 
 ## On a device
 
@@ -117,10 +141,19 @@ rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars 
 
 ## Roadmap (not built yet)
 
-1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
-2. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
-3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
-4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
-5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-6. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-7. A native-widget escape hatch for things Rust should not draw.
+Ordered by how much each helps "agent builds, human verifies the result".
+
+1. **Headless renderer**: rasterize the `RoundRect | Text | Image` commands to PNG in Rust (e.g. `tiny-skia`), with a
+   `screenshot out.png` command in `reflex`. Lets an agent attach proof to every change without a simulator.
+2. **Real text layout** (shaping, fonts, RTL) in Rust (e.g. `cosmic-text` / `parley`), so the headless PNG matches the
+   device and the approximate glyph width goes away.
+3. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`, constraints down, sizes up; e.g. `taffy`) compiling down to
+   the same rects, so "drawn = tappable = described" still holds and agents write less rect math.
+4. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
+5. **Accessibility tree** from the same frame the agent API reads (e.g. `accesskit`; VoiceOver / TalkBack), plus
+   selectable text. Doubles as a second check for agents.
+6. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
+7. Scrolling extras: horizontal areas, overscroll bounce (Flutter-style simulations), wheel/trackpad, variable-height
+   virtualized rows; a gesture arena to replace the fixed tap/scroll slop.
+8. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+9. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
