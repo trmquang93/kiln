@@ -14,6 +14,7 @@ pub mod app;
 pub mod cli;
 pub mod draw;
 pub mod geom;
+pub mod layout;
 pub mod runtime;
 pub mod theme;
 pub mod ui;

@@ -41,7 +41,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 
 | Path | What |
 |---|---|
-| `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
+| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
@@ -115,12 +115,38 @@ values. `ui.safe_edges(Edges::TOP | Edges::RIGHT)` respects only the chosen edge
 `HORIZONTAL`, `ALL`, `NONE`). For edge-to-edge lists give `scroll_area_padded` / `list_padded` the full-bleed
 rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars but rests clear of them.
 
+## Declarative layout
+
+`kiln::layout` is flex-style layout (on [`taffy`](https://crates.io/crates/taffy), flexbox only) that ends in plain
+`Rect`s, so agents write structure instead of rect math. Describe the screen with `column()` / `row()` / `spacer()` /
+`item(key)` / `text(s, size)`, `.solve(area)` it, and pass `layout["key"]` to the same `Ui` widgets as before. Layout never
+draws or registers hits, so a widget still draws and hits one rect and `describe()` still equals the pixels.
+
+```rust
+let l = column().pad(16.0).gap(12.0)                       // constraints down ...
+    .child(item("title").h(40.0))
+    .child(row().h(48.0).gap(8.0).child(item("field").grow(1.0)).child(item("add").w(80.0)))
+    .child(item("list").grow(1.0))                         // ... takes what is left
+    .child(item("footer").h(52.0))
+    .solve(ui.safe);                                       // ... sizes up: rects in points
+ui.text_field("new", l["field"], &draft, "What needs doing?");
+ui.button(l["add"], "Add", ButtonKind::Primary, Action::Add);
+ui.list("rows", l["list"], 64.0, n, |ui, i, r| ..);
+```
+
+Fixed `w`/`h`, `grow(n)` (like CSS `flex: n`), `min_*`/`max_*`, `gap`, `pad`/`pad_xy`/`insets`, `align` / `align_self`
+(`Stretch` default), `justify` (`Start|Center|End|SpaceBetween|..`); `text(..)` nodes size and wrap from the same approximate
+text measure as `ui.paragraph`. Children never shrink by default: on a small screen the `grow` item (a list) gets 0
+and fixed controls keep their tappable size. Solve into `ui.safe` or `ui.safe_edges(..)`, or into `ui.viewport` with
+`.insets(ui.insets)` on the root. Rects are not rounded. Keys are unique per tree (`layout["x"]` panics, listing the known keys,
+on a typo). `counter` and `todo` use it. Cost: about 130-145 KB on a stripped, LTO, size-optimised arm64 library, and
+roughly 13 µs per `todo` frame on a laptop.
+
 ## Roadmap (not built yet)
 
 1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
 2. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
 3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
-4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
-5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-6. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-7. A native-widget escape hatch for things Rust should not draw.
+4. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+5. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
+6. A native-widget escape hatch for things Rust should not draw.

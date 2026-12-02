@@ -6,3 +6,4 @@ description = "Write the whole app UI once in Rust; each platform host is one th
 
 [dependencies]
 serde_json = { workspace = true }
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
