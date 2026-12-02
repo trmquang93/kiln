@@ -44,6 +44,12 @@ pub struct Todo {
 const NEW_TASK: &str = "new_task";
 
 impl Todo {
+    /// A list with `n` open tasks titled "Task 0001", "Task 0002", ... (benchmarks and tests).
+    pub fn seeded(n: usize) -> Self {
+        let tasks = (1..=n).map(|i| Task { id: i as u32, title: format!("Task {i:04}"), done: false, toggled_at: 0 }).collect();
+        Todo { tasks, next_id: n as u32 + 1, filter: Filter::All, draft: String::new() }
+    }
+
     fn add_draft(&mut self) -> bool {
         let title = self.draft.trim().to_string();
         if title.is_empty() {
