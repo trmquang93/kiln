@@ -1,6 +1,11 @@
+---
+name: kiln-app
+description: Build, drive and test an app with kiln (the Rust UI framework in this repo: the whole UI is Rust, each iOS/Android host is one canvas view). Use when writing or changing a kiln app or example (App trait, Ui widgets, actions, animations, scroll, text fields), when driving an app headless with the reflex CLI or describe/perform, or when writing flow tests. Teaches the agent loop (ls, do, verify) so no simulator is needed.
+---
+
 # Build a kiln app
 
-kiln: state, layout, input, animation and drawing are Rust; hosts only paint. An agent builds and verifies the app through text: `describe()` JSON in, action ids out, flow tests in `cargo test`. No simulator, no screenshots, no sleeps. Design and roadmap: `../../README.md`. Rules: `../../CLAUDE.md`.
+kiln: state, layout, input, animation and drawing are Rust; hosts only paint. An agent builds and verifies the app through text: `describe()` JSON in, action ids out, flow tests in `cargo test`. No simulator, no screenshots, no sleeps. Design and roadmap: `README.md`. Rules: `CLAUDE.md`.
 
 cargo may not be on PATH (macOS rustup): `export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"`.
 
@@ -230,8 +235,8 @@ Text and scroll flows: see `examples/todo/tests/flows.rs`; swipes and animation:
 
 ## 8. On a device
 
-`kiln::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/`; `SKILL.md` (`--ui canvas`) copies them. A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `../../README.md` ("On a device").
+`kiln::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/` (reference host views: copy them into an iOS/Android project). A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `README.md` ("On a device").
 
 ## 9. Coming (not on main yet)
 
-A headless pixel renderer, declarative layout and a `kiln` CLI (`kiln new`, `kiln dev`, `kiln build`) are in progress on other branches; use the rect helpers and `reflex` until they land. Check the `../../README.md` roadmap before relying on them.
+A headless pixel renderer, declarative layout and a `kiln` CLI (`kiln new`, `kiln dev`, `kiln build`) are in progress on other branches; use the rect helpers and `reflex` until they land. Check `README.md` roadmap before relying on them.
