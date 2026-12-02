@@ -1,15 +1,15 @@
 {
  "frames": {
-  "count": 368,
-  "dropped": 357,
-  "janky_pct": 97.01,
-  "p50_ms": 20.0,
-  "p90_ms": 24.0,
-  "p95_ms": 24.0,
-  "p99_ms": 27.0
+  "count": 739,
+  "dropped": 141,
+  "janky_pct": 19.08,
+  "p50_ms": 10.0,
+  "p90_ms": 20.0,
+  "p95_ms": 21.0,
+  "p99_ms": 22.0
  },
- "cpu_pct": 21.3,
- "rss_mb": 55.0,
+ "cpu_pct": 32.0,
+ "rss_mb": 55.5,
  "size_mb": 8.97,
  "app": "game2048",
  "impl": "kiln",

@@ -71,6 +71,8 @@ fun RustView(dataDir: String, autoplay: Int) {
     val images = remember {
         app.images().associate { it.name to BitmapFactory.decodeByteArray(it.png, 0, it.png.size).asImageBitmap() }
     }
+    // One paint for all text: allocating one per text command per frame is what made frames slow.
+    val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     // Bumped when Rust says the scene changed, so the canvas repaints.
     var frame by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -82,13 +84,22 @@ fun RustView(dataDir: String, autoplay: Int) {
     // True while a Rust text field has focus: the keyboard is up.
     var keyboard by remember { mutableStateOf(false) }
 
+    // True when Rust picked the dark theme (read in composition, so it only recomposes on change).
+    var dark by remember { mutableStateOf(false) }
+
     // While Rust animates, ask for a frame, repaint, and ask again; it stops by itself.
-    LaunchedEffect(frame) {
-        val wanted = app.wantsKeyboard()
-        if (wanted != keyboard) keyboard = wanted
-        if (app.isAnimating()) {
-            withFrameNanos { }
-            frame++
+    // `frame` is read inside snapshotFlow, not in composition: a new frame only repaints the canvas
+    // instead of recomposing the whole view and restarting an effect every frame.
+    LaunchedEffect(Unit) {
+        snapshotFlow { frame }.collect {
+            val wanted = app.wantsKeyboard()
+            if (wanted != keyboard) keyboard = wanted
+            val isDark = app.isDark()
+            if (isDark != dark) dark = isDark
+            if (app.isAnimating()) {
+                withFrameNanos { }
+                frame++
+            }
         }
     }
 
@@ -101,7 +112,6 @@ fun RustView(dataDir: String, autoplay: Int) {
     }
 
     // Match the system bar icons to the theme Rust picked.
-    val dark = remember(frame) { app.isDark() }
     val view = LocalView.current
     SideEffect {
         val controls = WindowCompat.getInsetsController((view.context as Activity).window, view)
@@ -150,7 +160,7 @@ fun RustView(dataDir: String, autoplay: Int) {
                 right = insets.getRight(density, layoutDir) / d,
             ),
         )
-        for (cmd in app.scene()) draw(cmd, d, images)
+        for (cmd in app.scene()) draw(cmd, d, images, textPaint)
     }
     }
 }
@@ -237,7 +247,7 @@ class KeyCatcher(context: Context) : View(context) {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = handleKey(event) || super.onKeyDown(keyCode, event)
 }
 
-private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>) {
+private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint) {
     when (cmd) {
         is DrawCmd.PushClip -> drawIntoCanvas { canvas ->
             canvas.save()
@@ -264,7 +274,7 @@ private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitm
             }
         }
         is DrawCmd.Text -> drawIntoCanvas { canvas ->
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            paint.apply {
                 color = cmd.color.toInt()
                 textSize = cmd.size * d
                 textAlign = when (cmd.align) {

@@ -1,15 +1,15 @@
 {
  "frames": {
-  "count": 91,
-  "dropped": 45,
-  "janky_pct": 49.45,
-  "p50_ms": 19.0,
-  "p90_ms": 21.0,
-  "p95_ms": 22.0,
+  "count": 126,
+  "dropped": 11,
+  "janky_pct": 8.73,
+  "p50_ms": 18.0,
+  "p90_ms": 19.0,
+  "p95_ms": 20.0,
   "p99_ms": 23.0
  },
- "cpu_pct": 6.5,
- "rss_mb": 39.1,
+ "cpu_pct": 7.0,
+ "rss_mb": 40.4,
  "size_mb": 8.97,
  "app": "todo",
  "impl": "kiln",

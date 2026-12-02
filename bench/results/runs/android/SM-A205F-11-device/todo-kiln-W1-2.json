@@ -8,8 +8,8 @@
   "p95_ms": 4950.0,
   "p99_ms": 4950.0
  },
- "cpu_pct": 1.8,
- "rss_mb": 45.4,
+ "cpu_pct": 2.5,
+ "rss_mb": 40.1,
  "size_mb": 8.97,
  "app": "todo",
  "impl": "kiln",

@@ -74,13 +74,12 @@ for (app, w), v in sorted(by.items()):
 
 out += ["", "## Reading these numbers", "",
  "- Headless: Rust builds a frame in 0.6-2.7 us p99, far under the 2 ms limit. Rust is not the bottleneck.",
- "- iPhone 15 (iOS 26.6, XCTHitchMetric): 0 hitches for both kiln and native on every workload, including the todo fling and the 2048 slides. No frame-pacing difference was measurable on this 60 Hz phone.",
- "- Galaxy A20 (2019 low-end, Android 11): kiln is clearly worse on frame pacing. It misses the 16.7 ms deadline on 86-97% of animated frames (native 25-48%), p95 frame time is 1.25-1.9x native, and it renders about half as many frames in the 2048 run (366 vs 696): roughly 50 fps instead of 60.",
- "- Likely cause (unverified): the Android host allocates a new `android.graphics.Paint` for every text command on every frame and re-reads the whole scene through UniFFI each frame (`hosts/android/*.kt`, Text branch). `gfxinfo` flags `Slow issue draw commands` on ~75% of kiln frames. Fixing this is the first thing to try.",
- "- kiln wins elsewhere on the A20: cold start 0.69-0.77x native (330 vs 430-480 ms), CPU on W2/W3/W4 0.59-0.89x, memory 0.5-1.0x. Idle CPU is worse (1.8% vs 0.5%, the 250 ms agent-inbox timer and per-frame work).",
- "- iOS W2 `clock` differs (simulator 38 s vs 19 s) because XCUITest waits for the native list's fling momentum to settle; kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.",
- "- iOS memory on device is bimodal for kiln (about 32 MB or 63 MB between runs); the median is unreliable, use min-max.",
- "- Android emulator and the iOS simulator are relative only. Android W1: gfxinfo reports no frames at idle (kiln draws only while animating); the percentiles there are meaningless.",
- "- Touch-to-pixel latency is not measured yet."]
+ "- Android host fix: the first Android runs (`*-before-fix` sections) had kiln missing the frame deadline on 50-100% of animated frames. Cause: the host recomposed the whole view and restarted an effect every frame, and allocated a `Paint` per text command. After fixing both in `hosts/android/MainActivity.kt` kiln is at or better than native on frame pacing on the Galaxy A20 and the emulator (see the device sections).",
+ "- iPhone 15 (iOS 26.6, XCTHitchMetric): 0 hitches for both kiln and native on every workload. No frame-pacing difference was measurable on this 60 Hz phone.",
+ "- Galaxy A20 (2019 low-end, Android 11), after the fix: janky frames 8-20% vs native 25-48%, p95 frame time 1.0x native or better, frames per run equal to native. CPU while animating is higher than native on the fling and 2048 (1.13x, 1.34x) because kiln now really renders every frame; lower on typing (0.63x).",
+ "- Cold start: kiln is 0.78-0.87x native on the A20, 0.77-0.92x on the emulator, 0.95-1.07x on the iPhone.",
+ "- Open items: (1) idle CPU on the A20 is 2.5% vs 0.5% for native (250 ms agent-inbox timer and effect wake-ups); (2) iPhone physical memory is 1.4-3.4x native (27-61 MB vs 16-18 MB), bimodal between runs for kiln, so use min-max, not the median; (3) the iOS host still re-evaluates its SwiftUI body every frame (`dark` reads `frame`), harmless on an iPhone 15 but worth the same fix; (4) touch-to-pixel latency is not measured.",
+ "- iOS W2 `clock` differs (38-42 s vs 19-20 s) because XCUITest waits for the native list's fling momentum to settle; kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.",
+ "- Android emulator and the iOS simulator are relative only. Android W1: gfxinfo reports no frames at idle (kiln draws only while animating); the percentiles there are meaningless."]
 open(os.path.join(ROOT, "report.md"), "w").write("\n".join(out) + "\n")
 print("\n".join(out))

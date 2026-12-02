@@ -7,26 +7,51 @@ relative only; `*-device` sections are real hardware. Raw runs: `bench/results/r
 
 | app | workload | metric | kiln | native | kiln/native |
 |---|---|---|---|---|---|
-| todo | W2 | janky | 86.0 (81.0-87.1) | 48.0 (34.0-51.6) | 1.79x |
-| todo | W2 | p50 | 19.0 (19.0-20.0) | 15.0 (11.0-17.0) | 1.27x |
-| todo | W2 | p95 | 30.0 (28.0-36.0) | 20.0 (20.0-20.0) | 1.50x |
-| todo | W2 | cpu | 45.4 (40.7-46.2) | 58.6 (52.8-59.9) | 0.77x |
-| todo | W2 | rss | 52.7 (50.6-54.8) | 101.5 (97.1-103.1) | 0.52x |
-| todo | W3 | janky | 56.1 (55.1-69.6) | 25.3 (20.7-32.9) | 2.22x |
-| todo | W3 | p50 | 24.0 (23.0-25.0) | 12.0 (11.0-12.0) | 2.00x |
-| todo | W3 | p95 | 57.0 (40.0-61.0) | 30.0 (29.0-34.0) | 1.90x |
-| todo | W3 | cpu | 14.4 (14.2-15.0) | 24.3 (24.0-24.7) | 0.59x |
-| todo | W3 | rss | 57.9 (57.4-58.2) | 59.8 (59.4-60.5) | 0.97x |
-| todo | W1 | cpu | 1.8 (1.8-2.0) | 0.5 (0.5-0.6) | 3.60x |
-| todo | W1 | rss | 45.1 (45.0-45.4) | 54.3 (54.2-61.6) | 0.83x |
-| game2048 | W4 | janky | 97.0 (94.8-98.9) | 31.8 (6.5-40.9) | 3.06x |
-| game2048 | W4 | p50 | 20.0 (19.0-21.0) | 11.0 (9.0-12.0) | 1.82x |
-| game2048 | W4 | p95 | 25.0 (24.0-36.0) | 20.0 (18.0-20.0) | 1.25x |
-| game2048 | W4 | frames | 366.0 (350.0-369.0) | 696.0 (694.0-697.0) | 0.53x |
-| game2048 | W4 | cpu | 21.3 (20.6-32.4) | 23.9 (23.7-24.0) | 0.89x |
-| game2048 | W4 | rss | 54.9 (54.4-65.5) | 63.1 (63.0-63.2) | 0.87x |
-| todo | W5 | cold | 334.0 (329.0-339.0) | 481.0 (477.0-495.0) | 0.69x |
-| game2048 | W5 | cold | 330.0 (326.0-341.0) | 426.0 (423.0-435.0) | 0.77x |
+| todo | W2 | janky | 11.8 (3.3-13.1) | 48.0 (34.0-51.6) | 0.25x |
+| todo | W2 | p50 | 8.0 (8.0-8.0) | 15.0 (11.0-17.0) | 0.53x |
+| todo | W2 | p95 | 20.0 (15.0-21.0) | 20.0 (20.0-20.0) | 1.00x |
+| todo | W2 | cpu | 66.1 (65.1-66.3) | 58.6 (52.8-59.9) | 1.13x |
+| todo | W2 | rss | 57.2 (55.8-59.7) | 101.5 (97.1-103.1) | 0.56x |
+| todo | W3 | janky | 19.7 (17.3-47.2) | 25.3 (20.7-32.9) | 0.78x |
+| todo | W3 | p50 | 12.0 (10.0-14.0) | 12.0 (11.0-12.0) | 1.00x |
+| todo | W3 | p95 | 27.0 (24.0-34.0) | 30.0 (29.0-34.0) | 0.90x |
+| todo | W3 | cpu | 15.4 (15.2-16.5) | 24.3 (24.0-24.7) | 0.63x |
+| todo | W3 | rss | 63.8 (59.2-64.7) | 59.8 (59.4-60.5) | 1.07x |
+| todo | W1 | cpu | 2.5 (2.4-2.6) | 0.5 (0.5-0.6) | 5.00x |
+| todo | W1 | rss | 40.1 (39.9-40.1) | 54.3 (54.2-61.6) | 0.74x |
+| game2048 | W4 | janky | 8.4 (5.8-19.1) | 31.8 (6.5-40.9) | 0.26x |
+| game2048 | W4 | p50 | 9.0 (9.0-10.0) | 11.0 (9.0-12.0) | 0.82x |
+| game2048 | W4 | p95 | 20.0 (18.0-21.0) | 20.0 (18.0-20.0) | 1.00x |
+| game2048 | W4 | frames | 739.0 (739.0-741.0) | 696.0 (694.0-697.0) | 1.06x |
+| game2048 | W4 | cpu | 32.0 (31.5-32.4) | 23.9 (23.7-24.0) | 1.34x |
+| game2048 | W4 | rss | 55.5 (55.3-55.8) | 63.1 (63.0-63.2) | 0.88x |
+| todo | W5 | cold | 374.0 (364.0-381.0) | 481.0 (477.0-495.0) | 0.78x |
+| game2048 | W5 | cold | 370.0 (362.0-390.0) | 426.0 (423.0-435.0) | 0.87x |
+
+## SM-A205F-11-device-before-fix
+
+| app | workload | metric | kiln | native | kiln/native |
+|---|---|---|---|---|---|
+| todo | W2 | janky | 86.0 (81.0-87.1) | - | - |
+| todo | W2 | p50 | 19.0 (19.0-20.0) | - | - |
+| todo | W2 | p95 | 30.0 (28.0-36.0) | - | - |
+| todo | W2 | cpu | 45.4 (40.7-46.2) | - | - |
+| todo | W2 | rss | 52.7 (50.6-54.8) | - | - |
+| todo | W3 | janky | 56.1 (55.1-69.6) | - | - |
+| todo | W3 | p50 | 24.0 (23.0-25.0) | - | - |
+| todo | W3 | p95 | 57.0 (40.0-61.0) | - | - |
+| todo | W3 | cpu | 14.4 (14.2-15.0) | - | - |
+| todo | W3 | rss | 57.9 (57.4-58.2) | - | - |
+| todo | W1 | cpu | 1.8 (1.8-2.0) | - | - |
+| todo | W1 | rss | 45.1 (45.0-45.4) | - | - |
+| game2048 | W4 | janky | 97.0 (94.8-98.9) | - | - |
+| game2048 | W4 | p50 | 20.0 (19.0-21.0) | - | - |
+| game2048 | W4 | p95 | 25.0 (24.0-36.0) | - | - |
+| game2048 | W4 | frames | 366.0 (350.0-369.0) | - | - |
+| game2048 | W4 | cpu | 21.3 (20.6-32.4) | - | - |
+| game2048 | W4 | rss | 54.9 (54.4-65.5) | - | - |
+| todo | W5 | cold | 334.0 (329.0-339.0) | - | - |
+| game2048 | W5 | cold | 330.0 (326.0-341.0) | - | - |
 
 ## iPhone_15-device
 
@@ -56,26 +81,51 @@ relative only; `*-device` sections are real hardware. Raw runs: `bench/results/r
 
 | app | workload | metric | kiln | native | kiln/native |
 |---|---|---|---|---|---|
-| todo | W2 | janky | 86.9 (86.8-95.3) | 0.6 (0.3-1.4) | 144.78x |
+| todo | W2 | janky | 0.1 (0.1-0.3) | 0.6 (0.3-1.4) | 0.25x |
 | todo | W2 | p50 | 18.0 (18.0-18.0) | 18.0 (18.0-18.0) | 1.00x |
-| todo | W2 | p95 | 22.0 (21.0-22.0) | 21.0 (21.0-22.0) | 1.05x |
-| todo | W2 | cpu | 13.0 (12.9-13.3) | 26.0 (25.2-26.3) | 0.50x |
-| todo | W2 | rss | 37.9 (37.7-38.0) | 42.9 (40.9-43.2) | 0.88x |
-| todo | W3 | janky | 50.5 (49.5-52.8) | 17.0 (15.2-17.4) | 2.97x |
-| todo | W3 | p50 | 18.0 (18.0-19.0) | 18.0 (18.0-18.0) | 1.00x |
-| todo | W3 | p95 | 22.0 (21.0-22.0) | 21.0 (21.0-22.0) | 1.05x |
-| todo | W3 | cpu | 6.7 (6.5-7.2) | 10.2 (9.7-10.6) | 0.66x |
-| todo | W3 | rss | 39.1 (39.0-39.2) | 39.1 (39.0-39.2) | 1.00x |
-| todo | W1 | cpu | 0.5 (0.5-0.5) | 0.0 (0.0-0.1) | - |
-| todo | W1 | rss | 31.3 (31.2-31.3) | 34.7 (34.6-34.7) | 0.90x |
-| game2048 | W4 | janky | 99.6 (98.8-100.0) | 5.6 (5.5-5.8) | 17.92x |
-| game2048 | W4 | p50 | 19.0 (19.0-19.0) | 19.0 (19.0-19.0) | 1.00x |
-| game2048 | W4 | p95 | 22.0 (22.0-23.0) | 22.0 (22.0-22.0) | 1.00x |
-| game2048 | W4 | frames | 260.0 (260.0-260.0) | 432.0 (417.0-434.0) | 0.60x |
-| game2048 | W4 | cpu | 11.6 (11.4-12.2) | 15.5 (15.0-15.6) | 0.75x |
-| game2048 | W4 | rss | 37.3 (37.1-37.5) | 35.9 (35.8-35.9) | 1.04x |
-| todo | W5 | cold | 99.0 (94.0-101.0) | 113.0 (107.0-117.0) | 0.88x |
-| game2048 | W5 | cold | 99.0 (96.0-102.0) | 102.0 (96.0-109.0) | 0.97x |
+| todo | W2 | p95 | 19.0 (19.0-20.0) | 21.0 (21.0-22.0) | 0.90x |
+| todo | W2 | cpu | 16.3 (16.0-16.6) | 26.0 (25.2-26.3) | 0.63x |
+| todo | W2 | rss | 40.7 (40.6-41.1) | 42.9 (40.9-43.2) | 0.95x |
+| todo | W3 | janky | 8.8 (8.1-9.7) | 17.0 (15.2-17.4) | 0.52x |
+| todo | W3 | p50 | 18.0 (18.0-18.0) | 18.0 (18.0-18.0) | 1.00x |
+| todo | W3 | p95 | 20.0 (19.0-20.0) | 21.0 (21.0-22.0) | 0.95x |
+| todo | W3 | cpu | 7.2 (7.0-7.6) | 10.2 (9.7-10.6) | 0.71x |
+| todo | W3 | rss | 40.2 (40.1-40.4) | 39.1 (39.0-39.2) | 1.03x |
+| todo | W1 | cpu | 0.5 (0.4-0.6) | 0.0 (0.0-0.1) | - |
+| todo | W1 | rss | 30.5 (30.4-30.6) | 34.7 (34.6-34.7) | 0.88x |
+| game2048 | W4 | janky | 2.3 (2.1-2.5) | 5.6 (5.5-5.8) | 0.42x |
+| game2048 | W4 | p50 | 18.0 (17.0-18.0) | 19.0 (19.0-19.0) | 0.95x |
+| game2048 | W4 | p95 | 19.0 (19.0-20.0) | 22.0 (22.0-22.0) | 0.86x |
+| game2048 | W4 | frames | 513.0 (511.0-514.0) | 432.0 (417.0-434.0) | 1.19x |
+| game2048 | W4 | cpu | 15.0 (14.9-15.4) | 15.5 (15.0-15.6) | 0.97x |
+| game2048 | W4 | rss | 40.6 (40.5-41.2) | 35.9 (35.8-35.9) | 1.13x |
+| todo | W5 | cold | 87.0 (84.0-95.0) | 113.0 (107.0-117.0) | 0.77x |
+| game2048 | W5 | cold | 94.0 (93.0-100.0) | 102.0 (96.0-109.0) | 0.92x |
+
+## sdk_gphone64_arm64-17-emulator-before-fix
+
+| app | workload | metric | kiln | native | kiln/native |
+|---|---|---|---|---|---|
+| todo | W2 | janky | 86.9 (86.8-95.3) | - | - |
+| todo | W2 | p50 | 18.0 (18.0-18.0) | - | - |
+| todo | W2 | p95 | 22.0 (21.0-22.0) | - | - |
+| todo | W2 | cpu | 13.0 (12.9-13.3) | - | - |
+| todo | W2 | rss | 37.9 (37.7-38.0) | - | - |
+| todo | W3 | janky | 50.5 (49.5-52.8) | - | - |
+| todo | W3 | p50 | 18.0 (18.0-19.0) | - | - |
+| todo | W3 | p95 | 22.0 (21.0-22.0) | - | - |
+| todo | W3 | cpu | 6.7 (6.5-7.2) | - | - |
+| todo | W3 | rss | 39.1 (39.0-39.2) | - | - |
+| todo | W1 | cpu | 0.5 (0.5-0.5) | - | - |
+| todo | W1 | rss | 31.3 (31.2-31.3) | - | - |
+| game2048 | W4 | janky | 99.6 (98.8-100.0) | - | - |
+| game2048 | W4 | p50 | 19.0 (19.0-19.0) | - | - |
+| game2048 | W4 | p95 | 22.0 (22.0-23.0) | - | - |
+| game2048 | W4 | frames | 260.0 (260.0-260.0) | - | - |
+| game2048 | W4 | cpu | 11.6 (11.4-12.2) | - | - |
+| game2048 | W4 | rss | 37.3 (37.1-37.5) | - | - |
+| todo | W5 | cold | 99.0 (94.0-101.0) | - | - |
+| game2048 | W5 | cold | 99.0 (96.0-102.0) | - | - |
 
 ## sim-pool-ephemeral-47c73a61-simulator
 
@@ -108,11 +158,10 @@ relative only; `*-device` sections are real hardware. Raw runs: `bench/results/r
 ## Reading these numbers
 
 - Headless: Rust builds a frame in 0.6-2.7 us p99, far under the 2 ms limit. Rust is not the bottleneck.
-- iPhone 15 (iOS 26.6, XCTHitchMetric): 0 hitches for both kiln and native on every workload, including the todo fling and the 2048 slides. No frame-pacing difference was measurable on this 60 Hz phone.
-- Galaxy A20 (2019 low-end, Android 11): kiln is clearly worse on frame pacing. It misses the 16.7 ms deadline on 86-97% of animated frames (native 25-48%), p95 frame time is 1.25-1.9x native, and it renders about half as many frames in the 2048 run (366 vs 696): roughly 50 fps instead of 60.
-- Likely cause (unverified): the Android host allocates a new `android.graphics.Paint` for every text command on every frame and re-reads the whole scene through UniFFI each frame (`hosts/android/*.kt`, Text branch). `gfxinfo` flags `Slow issue draw commands` on ~75% of kiln frames. Fixing this is the first thing to try.
-- kiln wins elsewhere on the A20: cold start 0.69-0.77x native (330 vs 430-480 ms), CPU on W2/W3/W4 0.59-0.89x, memory 0.5-1.0x. Idle CPU is worse (1.8% vs 0.5%, the 250 ms agent-inbox timer and per-frame work).
-- iOS W2 `clock` differs (simulator 38 s vs 19 s) because XCUITest waits for the native list's fling momentum to settle; kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.
-- iOS memory on device is bimodal for kiln (about 32 MB or 63 MB between runs); the median is unreliable, use min-max.
+- Android host fix: the first Android runs (`*-before-fix` sections) had kiln missing the frame deadline on 50-100% of animated frames. Cause: the host recomposed the whole view and restarted an effect every frame, and allocated a `Paint` per text command. After fixing both in `hosts/android/MainActivity.kt` kiln is at or better than native on frame pacing on the Galaxy A20 and the emulator (see the device sections).
+- iPhone 15 (iOS 26.6, XCTHitchMetric): 0 hitches for both kiln and native on every workload. No frame-pacing difference was measurable on this 60 Hz phone.
+- Galaxy A20 (2019 low-end, Android 11), after the fix: janky frames 8-20% vs native 25-48%, p95 frame time 1.0x native or better, frames per run equal to native. CPU while animating is higher than native on the fling and 2048 (1.13x, 1.34x) because kiln now really renders every frame; lower on typing (0.63x).
+- Cold start: kiln is 0.78-0.87x native on the A20, 0.77-0.92x on the emulator, 0.95-1.07x on the iPhone.
+- Open items: (1) idle CPU on the A20 is 2.5% vs 0.5% for native (250 ms agent-inbox timer and effect wake-ups); (2) iPhone physical memory is 1.4-3.4x native (27-61 MB vs 16-18 MB), bimodal between runs for kiln, so use min-max, not the median; (3) the iOS host still re-evaluates its SwiftUI body every frame (`dark` reads `frame`), harmless on an iPhone 15 but worth the same fix; (4) touch-to-pixel latency is not measured.
+- iOS W2 `clock` differs (38-42 s vs 19-20 s) because XCUITest waits for the native list's fling momentum to settle; kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.
 - Android emulator and the iOS simulator are relative only. Android W1: gfxinfo reports no frames at idle (kiln draws only while animating); the percentiles there are meaningless.
-- Touch-to-pixel latency is not measured yet.

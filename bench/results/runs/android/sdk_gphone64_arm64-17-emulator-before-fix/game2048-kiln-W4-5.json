@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 260,
+  "dropped": 260,
+  "janky_pct": 100.0,
+  "p50_ms": 19.0,
+  "p90_ms": 22.0,
+  "p95_ms": 22.0,
+  "p99_ms": 23.0
+ },
+ "cpu_pct": 11.4,
+ "rss_mb": 37.3,
+ "size_mb": 8.97,
+ "app": "game2048",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "sdk_gphone64_arm64-17-emulator-before-fix",
+ "workload": "W4",
+ "run": 5
+}
