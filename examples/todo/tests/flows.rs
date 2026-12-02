@@ -17,6 +17,11 @@ fn ok(rt: &mut Runtime<Todo>, id: &str) {
     assert_eq!(r["ok"], true, "{id}: {r}");
 }
 
+/// One entry of `describe()["scrolls"]` by id.
+fn area(d: &Value, id: &str) -> Value {
+    d["scrolls"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap_or_else(|| panic!("no scroll area {id}: {}", d["scrolls"])).clone()
+}
+
 fn sees(rt: &mut Runtime<Todo>, text: &str) -> bool {
     ls(rt)["texts"].as_array().unwrap().iter().any(|t| t == text)
 }
@@ -147,9 +152,9 @@ fn a_long_list_scrolls_and_only_shows_what_is_on_screen() {
     assert!(sees(&mut a, "Buy milk") && !sees(&mut a, "Item 12"));
     let d = ls(&mut a);
     assert_eq!(d["state"]["tasks"].as_array().unwrap().len(), 15);
-    assert_eq!(d["scrolls"][0]["id"], "tasks");
-    assert_eq!(d["scrolls"][0]["offset"], 0.0);
-    assert!(d["scrolls"][0]["max_offset"].as_f64().unwrap() > 300.0);
+    assert_eq!(area(&d, "tasks")["axis"], "vertical");
+    assert_eq!(area(&d, "tasks")["offset"], 0.0);
+    assert!(area(&d, "tasks")["max_offset"].as_f64().unwrap() > 300.0);
     // An off-screen task cannot be toggled until it is scrolled into view.
     assert_eq!(cmd(&mut a, "do Toggle:15")["ok"], false);
     cmd(&mut a, "scroll tasks bottom");
@@ -162,11 +167,11 @@ fn a_long_list_scrolls_and_only_shows_what_is_on_screen() {
 fn dragging_the_list_with_a_finger_scrolls_it() {
     let mut a = app();
     add_many(&mut a, 12);
-    let before = ls(&mut a)["scrolls"][0]["rect"].clone();
+    let before = area(&ls(&mut a), "tasks")["rect"].clone();
     let y = before[1].as_f64().unwrap() + 200.0;
     cmd(&mut a, &format!("drag 100 {y} 100 {}", y - 150.0));
     let after = ls(&mut a);
-    assert_eq!(after["scrolls"][0]["offset"], 150.0);
+    assert_eq!(area(&after, "tasks")["offset"], 150.0);
     assert!(!sees(&mut a, "Buy milk"));
     assert_eq!(after["state"]["tasks"].as_array().unwrap().iter().filter(|t| t["done"] == true).count(), 0, "a drag is not a tap");
 }
@@ -181,8 +186,8 @@ fn deleting_rows_shrinks_the_scroll_range() {
         ok(&mut a, &format!("Delete:{id}"));
     }
     let d = ls(&mut a);
-    assert_eq!(d["scrolls"][0]["offset"], 0.0);
-    assert_eq!(d["scrolls"][0]["max_offset"], 0.0);
+    assert_eq!(area(&d, "tasks")["offset"], 0.0);
+    assert_eq!(area(&d, "tasks")["max_offset"], 0.0);
     assert!(sees(&mut a, "Buy milk"));
 }
 
@@ -237,7 +242,7 @@ fn screenshot_clips_a_scrolled_list_to_its_area() {
     let mut a = app();
     add_many(&mut a, 12);
     cmd(&mut a, "scroll tasks 150"); // a row straddles the top edge of the area
-    let r = ls(&mut a)["scrolls"][0]["rect"].clone();
+    let r = area(&ls(&mut a), "tasks")["rect"].clone();
     let (x, y) = (px(r[0].as_f64().unwrap() + 100.0), r[1].as_f64().unwrap());
     let img = a.screenshot(2.0).unwrap();
     assert_ne!(img.pixel(x, px(y + 2.0)), BG, "the partly scrolled row shows inside the area");
@@ -318,8 +323,12 @@ fn every_described_rect_is_drawn_at_every_size() {
         for f in d["fields"].as_array().unwrap() {
             assert!(is_drawn(&pixels, &rect(&f["rect"])), "{name}: field {f}");
         }
+        // The chips are drawn whole where they fit; on a narrow screen the strip scrolls and clips them (checked above).
+        let chips_fit = area(&d, "filters")["max_offset"] == 0.0;
         for id in ["Filter:All", "Filter:Active", "Filter:Done", "ClearDone"] {
-            assert!(is_drawn(&pixels, &action_rect(&d, id)), "{name} {id}: not drawn exactly where it is tappable");
+            if chips_fit || id == "ClearDone" {
+                assert!(is_drawn(&pixels, &action_rect(&d, id)), "{name} {id}: not drawn exactly where it is tappable");
+            }
         }
     }
 }
@@ -332,7 +341,7 @@ fn the_screen_is_stacked_inside_the_safe_area_and_the_list_takes_the_rest() {
         let d = ls(&mut a);
         let safe = Rect::new(insets.left, insets.top, w - insets.left - insets.right, h - insets.top - insets.bottom).inset(16.0);
         let (field, all, active, done, clear) = (rect(&d["fields"][0]["rect"]), action_rect(&d, "Filter:All"), action_rect(&d, "Filter:Active"), action_rect(&d, "Filter:Done"), action_rect(&d, "ClearDone"));
-        let list = rect(&d["scrolls"][0]["rect"]);
+        let list = rect(&area(&d, "tasks")["rect"]);
         // Header, field, chips, list, footer: top to bottom, 12 apart, with no overlap.
         assert_eq!(field.y, safe.y + 40.0 + 22.0 + 12.0, "{name}");
         assert_eq!(all.y, field.bottom() + 12.0, "{name}");
@@ -341,9 +350,14 @@ fn the_screen_is_stacked_inside_the_safe_area_and_the_list_takes_the_rest() {
         assert_eq!((field.x, list.x, clear.x), (safe.x, safe.x, safe.x), "{name}");
         assert_eq!(clear.bottom(), safe.bottom(), "{name}: footer rests on the bottom of the safe area");
         assert_eq!((list.w, clear.w, done.right()), (safe.w, safe.w, safe.right()), "{name}");
-        // Chips: three equal columns with 8 between them.
-        assert!((active.x - all.right() - 8.0).abs() < 0.25 && (done.x - active.right() - 8.0).abs() < 0.25, "{name}");
-        assert!((all.w - active.w).abs() < 0.25 && (done.w - active.w).abs() < 0.25, "{name}");
+        // Chips: three equal columns with 8 between them, or (too narrow) a strip that scrolls and clips them.
+        if area(&d, "filters")["max_offset"] == 0.0 {
+            assert!((active.x - all.right() - 8.0).abs() < 0.25 && (done.x - active.right() - 8.0).abs() < 0.25, "{name}");
+            assert!((all.w - active.w).abs() < 0.25 && (done.w - active.w).abs() < 0.25, "{name}");
+        } else {
+            assert_eq!(name, "small");
+            assert!(done.w < all.w, "{name}: the last chip is cut by the strip");
+        }
         // The field and Add share a row; Add is not offered until there is a title.
         assert_eq!(field.w, safe.w - 88.0, "{name}");
         assert!(d["actions"].as_array().unwrap().iter().all(|x| x["id"] != "Add"));
@@ -383,7 +397,7 @@ fn a_row_is_a_card_with_a_check_box_a_title_and_a_delete_button_laid_out_in_a_li
     let (toggle, delete) = (action_rect(&d, "Toggle:1"), action_rect(&d, "Delete:1"));
     assert_eq!((toggle.h, delete.h), (56.0, 56.0));
     assert_eq!(delete.w, 56.0);
-    assert_eq!(delete.right(), rect(&d["scrolls"][0]["rect"]).right(), "delete is flush with the row's right edge");
+    assert_eq!(delete.right(), rect(&area(&d, "tasks")["rect"]).right(), "delete is flush with the row's right edge");
     let card = drawn(&mut a).into_iter().find(|r| r.x == toggle.x && r.y == toggle.y && r.h == 56.0 && r.w > 300.0).expect("row card");
     assert_eq!(card.right(), delete.right());
     // The check box is vertically centred in the card, 14 in from the left.
@@ -396,7 +410,7 @@ fn a_tiny_screen_squeezes_the_list_not_the_controls() {
     let mut a = at(320.0, 260.0, Insets::default()); // shorter than header + field + chips + footer
     a.dispatch(todo::Action::Toggle(1));
     let d = ls(&mut a);
-    assert_eq!(d["scrolls"][0]["rect"][3], 0.0, "{d}");
+    assert_eq!(area(&d, "tasks")["rect"][3], 0.0, "{d}");
     for id in ["Filter:All", "Filter:Done", "ClearDone"] {
         assert!(action_rect(&d, id).h >= 40.0, "{id} keeps its size");
     }
@@ -482,4 +496,183 @@ fn the_tree_is_readable_on_small_and_landscape_views() {
             assert!(ns.iter().any(|n| n["label"].as_str().unwrap().split(", ").any(|l| l == t.as_str().unwrap())), "'{t}' on {w}x{h}");
         }
     }
+}
+
+// ---- overscroll bounce, horizontal areas, wheel ------------------------------------------------
+
+type Size = (&'static str, f32, f32, Insets);
+
+/// A normal phone, a small one (iPhone SE) and a phone on its side with a notch and home indicator.
+fn sizes() -> [Size; 3] {
+    [
+        ("portrait", 393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 }),
+        ("small", 320.0, 568.0, Insets { top: 20.0, left: 0.0, bottom: 0.0, right: 0.0 }),
+        ("landscape", 852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+    ]
+}
+
+/// A todo list with 15 tasks at `size`, on a pinned clock (so every animation is a function of it).
+fn sized(size: &Size) -> Runtime<Todo> {
+    let mut a = Runtime::new("");
+    a.resize(size.1, size.2, size.3);
+    a.clock.set(10_000);
+    add_many(&mut a, 12);
+    a.clock.set(10_000);
+    a
+}
+
+fn rect_arr(d: &Value) -> [f32; 4] {
+    let v = d["rect"].as_array().unwrap();
+    [0, 1, 2, 3].map(|i| v[i].as_f64().unwrap() as f32)
+}
+
+fn action_arr(d: &Value, id: &str) -> Option<[f32; 4]> {
+    d["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).map(rect_arr)
+}
+
+fn offset(a: &mut Runtime<Todo>, id: &str) -> f32 {
+    a.frame().scrolls.iter().find(|s| s.id == id).unwrap().offset
+}
+
+#[test]
+fn pulling_the_list_past_the_top_resists_and_springs_back_at_every_size() {
+    for size in sizes() {
+        let mut a = sized(&size);
+        let list = rect_arr(&area(&ls(&mut a), "tasks"));
+        let (x, y) = (list[0] + 100.0, list[1] + 30.0);
+        let t = a.now();
+        a.pointer(Phase::Down, x, y);
+        a.clock.set(t + 100);
+        a.pointer(Phase::Move, x, y + 40.0);
+        a.pointer(Phase::Move, x, y + 60.0); // 60 pt of finger past the top
+        let pulled = offset(&mut a, "tasks");
+        assert!(pulled < -15.0 && pulled > -60.0, "{}: resists the finger: {pulled}", size.0);
+        // describe agrees with the pixels: the first row's tap target moved down with the content.
+        let d = ls(&mut a);
+        assert_eq!(area(&d, "tasks")["offset"].as_f64().unwrap() as f32, (pulled * 10.0).round() / 10.0, "{}", size.0);
+        let row = action_arr(&d, "Toggle:1").unwrap();
+        assert!((row[1] - (list[1] - pulled)).abs() < 0.2, "{}: row at {} for pull {pulled}", size.0, row[1]);
+        a.clock.set(t + 600); // held still for a while: no fling
+        a.pointer(Phase::Up, x, y + 60.0);
+        assert!(a.is_animating(), "{}", size.0);
+        a.clock.skip(80);
+        let back = offset(&mut a, "tasks");
+        assert!(back < 0.0 && back > pulled, "{}: on its way back {pulled} -> {back}", size.0);
+        a.clock.skip(1_000);
+        assert_eq!(offset(&mut a, "tasks"), 0.0, "{}", size.0);
+        assert!(!a.is_animating(), "{}", size.0);
+        assert!(sees(&mut a, "Buy milk"), "{}", size.0);
+    }
+}
+
+#[test]
+fn a_fling_to_the_bottom_overshoots_a_little_and_rests_exactly_on_the_end() {
+    for size in sizes() {
+        let mut a = sized(&size);
+        let max = area(&ls(&mut a), "tasks")["max_offset"].as_f64().unwrap() as f32;
+        cmd(&mut a, "scroll tasks bottom");
+        let list = rect_arr(&area(&ls(&mut a), "tasks"));
+        let (x, y) = (list[0] + 100.0, list[1] + list[3] - 10.0);
+        let t = a.now();
+        a.pointer(Phase::Down, x, y);
+        a.clock.set(t + 10);
+        a.pointer(Phase::Move, x, y - 30.0);
+        a.clock.set(t + 20);
+        a.pointer(Phase::Move, x, y - 60.0); // 3 pt/ms toward the end, which is already here
+        a.pointer(Phase::Up, x, y - 60.0);
+        let mut peak = 0.0f32;
+        for _ in 0..150 {
+            a.clock.skip(8);
+            peak = peak.max(offset(&mut a, "tasks"));
+        }
+        assert!(peak > max + 3.0 && peak < max + 100.0, "{}: bounced {} past the end", size.0, peak - max);
+        assert_eq!(offset(&mut a, "tasks"), max, "{}", size.0);
+        assert!(!a.is_animating(), "{}", size.0);
+        assert!(sees(&mut a, "Item 12"), "{}", size.0);
+    }
+}
+
+#[test]
+fn filter_chips_share_the_row_on_a_normal_phone_and_do_not_scroll_or_bounce() {
+    let mut a = sized(&sizes()[0]);
+    let d = ls(&mut a);
+    let chips = area(&d, "filters");
+    assert_eq!((chips["axis"].clone(), chips["max_offset"].clone()), ("horizontal".into(), 0.0.into()));
+    let r = rect_arr(&chips);
+    cmd(&mut a, &format!("drag {} {} {} {}", r[0] + 200.0, r[1] + 20.0, r[0] + 80.0, r[1] + 20.0));
+    assert_eq!(area(&ls(&mut a), "filters")["offset"], 0.0);
+    assert!(!a.is_animating());
+    assert_eq!(ls(&mut a)["state"]["filter"], "All", "a drag is not a tap");
+}
+
+#[test]
+fn filter_chips_scroll_sideways_when_the_screen_is_too_narrow() {
+    let mut a = sized(&sizes()[1]); // 288 pt of room for 3 chips of 104 pt
+    let d = ls(&mut a);
+    let chips = area(&d, "filters");
+    assert_eq!((chips["max_offset"].clone(), chips["content_size"].clone(), chips["viewport_size"].clone()), (40.0.into(), 328.0.into(), 288.0.into()));
+    assert!(chips.get("content_height").is_none(), "height keys are for vertical areas");
+    let r = rect_arr(&chips);
+    // "Done" is half cut off on the right: its tap target is only the visible part.
+    let done = action_arr(&d, "Filter:Done").unwrap();
+    assert!((done[0] + done[2] - (r[0] + r[2])).abs() < 0.2 && done[2] < 104.0, "{done:?}");
+    // Drag it into view with a finger.
+    let y = r[1] + 20.0;
+    cmd(&mut a, &format!("drag {} {y} {} {y}", r[0] + 200.0, r[0] + 170.0));
+    let d = ls(&mut a);
+    assert_eq!(area(&d, "filters")["offset"], 30.0);
+    ok(&mut a, "Filter:Done");
+    assert_eq!(ls(&mut a)["state"]["filter"], "Done");
+    // A real tap at the middle of the described rect lands on the same chip.
+    let active = action_arr(&ls(&mut a), "Filter:Active").unwrap();
+    cmd(&mut a, &format!("tap {} {}", active[0] + active[2] / 2.0, active[1] + active[3] / 2.0));
+    assert_eq!(ls(&mut a)["state"]["filter"], "Active");
+    // Pulling far past the end bounces and rests on it; nothing was tapped.
+    cmd(&mut a, &format!("drag {} {y} {} {y}", r[0] + 250.0, r[0] + 50.0));
+    assert_eq!(area(&ls(&mut a), "filters")["offset"], 40.0);
+    assert_eq!(ls(&mut a)["state"]["filter"], "Active");
+}
+
+#[test]
+fn wheel_scrolls_the_list_and_the_chips_and_stops_at_the_ends() {
+    for size in sizes() {
+        let mut a = sized(&size);
+        let d = ls(&mut a);
+        let list = rect_arr(&area(&d, "tasks"));
+        let max = area(&d, "tasks")["max_offset"].as_f64().unwrap();
+        let (x, y) = (list[0] + 50.0, list[1] + 20.0);
+        assert_eq!(cmd(&mut a, &format!("wheel {x} {y} 0 100"))["changed"], true, "{}", size.0);
+        assert_eq!(area(&ls(&mut a), "tasks")["offset"], 100.0, "{}", size.0);
+        assert_eq!(cmd(&mut a, &format!("wheel {x} {y} 0 100000"))["changed"], true);
+        assert_eq!(area(&ls(&mut a), "tasks")["offset"], max, "{}: clamped, no bounce", size.0);
+        assert!(!a.is_animating());
+        assert_eq!(cmd(&mut a, &format!("wheel {x} {y} 0 50"))["changed"], false, "{}", size.0);
+        assert_eq!(cmd(&mut a, "wheel 5 5 0 50")["changed"], false, "outside every area");
+        assert_eq!(cmd(&mut a, "wheel 1 2")["ok"], false);
+        // Sideways wheel over the chips moves them when they overflow; the list ignores it.
+        let chips = rect_arr(&area(&d, "filters"));
+        let cmax = area(&d, "filters")["max_offset"].as_f64().unwrap();
+        let moved = cmd(&mut a, &format!("wheel {} {} 25 0", chips[0] + 40.0, chips[1] + 10.0))["changed"] == true;
+        assert_eq!(moved, cmax > 0.0, "{}", size.0);
+        assert_eq!(area(&ls(&mut a), "filters")["offset"], if cmax > 0.0 { 25.0 } else { 0.0 }, "{}", size.0);
+        assert_eq!(cmd(&mut a, &format!("wheel {x} {y} 25 0"))["changed"], false, "{}: a vertical list ignores dx", size.0);
+    }
+}
+
+#[test]
+fn touching_a_bouncing_list_catches_it_and_is_not_a_tap() {
+    let mut a = sized(&sizes()[0]);
+    let list = rect_arr(&area(&ls(&mut a), "tasks"));
+    let (x, y) = (list[0] + 100.0, list[1] + 30.0);
+    a.pointer(Phase::Down, x, y);
+    a.pointer(Phase::Move, x, y + 60.0);
+    a.pointer(Phase::Up, x, y + 60.0);
+    a.clock.skip(50);
+    let held = offset(&mut a, "tasks");
+    assert!(held < 0.0);
+    a.pointer(Phase::Down, x, y + 100.0); // on a row's check box area
+    a.pointer(Phase::Up, x, y + 100.0);
+    a.clock.skip(2_000);
+    assert_eq!(offset(&mut a, "tasks"), held, "it stayed where the finger caught it");
+    assert_eq!(ls(&mut a)["state"]["tasks"].as_array().unwrap().iter().filter(|t| t["done"] == true).count(), 0);
 }

@@ -68,19 +68,45 @@ pub struct FieldInfo {
     pub value: String,
 }
 
+/// Which way a scroll area moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Axis {
+    Vertical,
+    Horizontal,
+}
+
+impl Axis {
+    pub fn name(self) -> &'static str {
+        match self {
+            Axis::Vertical => "vertical",
+            Axis::Horizontal => "horizontal",
+        }
+    }
+}
+
 /// A scroll area that is on screen this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScrollInfo {
     pub id: String,
+    pub axis: Axis,
     pub rect: Rect,
-    pub content_h: f32,
-    /// Where the content is scrolled to (0 = top), already clamped.
+    /// Content size along the axis (height for vertical areas, width for horizontal ones), padding included.
+    pub content_len: f32,
+    /// Where the content is scrolled to (0 = start). Inside `0..=max_offset` at rest; a little
+    /// outside while the user pulls past an end or the bounce settles (it matches the pixels).
     pub offset: f32,
 }
 
 impl ScrollInfo {
+    /// Size of the visible window along the axis.
+    pub fn viewport_len(&self) -> f32 {
+        match self.axis {
+            Axis::Vertical => self.rect.h,
+            Axis::Horizontal => self.rect.w,
+        }
+    }
     pub fn max_offset(&self) -> f32 {
-        (self.content_h - self.rect.h).max(0.0)
+        (self.content_len - self.viewport_len()).max(0.0)
     }
 }
 
@@ -338,7 +364,7 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// A vertically scrolling, clipped area. Lay content out inside the rect handed to `content`
     /// (its top is shifted up by the scroll offset; its height is `content_h`). Hit regions inside
-    /// are clipped to the area. Drag and fling are handled by the runtime. `id` must be stable.
+    /// are clipped to the area. Drag, fling and bounce are handled by the runtime. `id` must be stable.
     pub fn scroll_area(&mut self, id: &str, r: Rect, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
         self.scroll_area_padded(id, r, 0.0, 0.0, content_h, content);
     }
@@ -347,12 +373,37 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// Give `r` the full-bleed area (e.g. under the status bar and home indicator) and pass the
     /// insets as padding: content scrolls under the bars but rests clear of them.
     pub fn scroll_area_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
-        let content_h = content_h + pad_top + pad_bottom;
-        let max = (content_h - r.h).max(0.0);
-        let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(0.0, max);
+        self.scroll_area_axis(id, Axis::Vertical, r, pad_top, pad_bottom, content_h, content);
+    }
+
+    /// A horizontally scrolling, clipped area: `scroll_area` turned sideways. `content` gets a rect
+    /// `content_w` wide whose left edge is shifted left by the scroll offset.
+    pub fn hscroll_area(&mut self, id: &str, r: Rect, content_w: f32, content: impl FnOnce(&mut Self, Rect)) {
+        self.scroll_area_axis(id, Axis::Horizontal, r, 0.0, 0.0, content_w, content);
+    }
+
+    /// The one scroll widget behind `scroll_area` and `hscroll_area`: `content_len` is measured along
+    /// `axis`, with `pad_start` / `pad_end` of empty space before and after it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn scroll_area_axis(&mut self, id: &str, axis: Axis, r: Rect, pad_start: f32, pad_end: f32, content_len: f32, content: impl FnOnce(&mut Self, Rect)) {
+        let content_len = content_len + pad_start + pad_end;
+        let view = match axis {
+            Axis::Vertical => r.h,
+            Axis::Horizontal => r.w,
+        };
+        let max = (content_len - view).max(0.0);
+        // The runtime may hand over an offset past either end (rubber band): draw it as is.
+        let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(-view, max + view);
         self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
         let (hit_mark, node_mark) = (self.hits.len(), self.nodes.len());
-        content(self, Rect::new(r.x, r.y + pad_top - offset, r.w, content_h - pad_top - pad_bottom));
+        let body = content_len - pad_start - pad_end;
+        content(
+            self,
+            match axis {
+                Axis::Vertical => Rect::new(r.x, r.y + pad_start - offset, r.w, body),
+                Axis::Horizontal => Rect::new(r.x + pad_start - offset, r.y, body, r.h),
+            },
+        );
         self.cmds.push(DrawCmd::PopClip);
         // Taps only count where the content is actually visible.
         let inner: Vec<Hit<A>> = self.hits.drain(hit_mark..).collect();
@@ -370,13 +421,20 @@ impl<A: Clone + PartialEq> Ui<A> {
             }
         }
         if max > 0.0 {
-            let track = Rect::new(r.right() - 5.0, r.y + 2.0, 3.0, (r.h - 4.0).max(0.0));
-            let thumb_h = (track.h * r.h / content_h).max(24.0).min(track.h);
-            let thumb_y = track.y + (track.h - thumb_h) * offset / max;
+            let (track_len, track) = match axis {
+                Axis::Vertical => ((r.h - 4.0).max(0.0), Rect::new(r.right() - 5.0, r.y + 2.0, 3.0, (r.h - 4.0).max(0.0))),
+                Axis::Horizontal => ((r.w - 4.0).max(0.0), Rect::new(r.x + 2.0, r.bottom() - 5.0, (r.w - 4.0).max(0.0), 3.0)),
+            };
+            let thumb_len = (track_len * view / content_len).max(24.0).min(track_len);
+            let thumb_at = (track_len - thumb_len) * offset.clamp(0.0, max) / max;
             let muted = self.theme.muted;
-            self.fill(Rect::new(track.x, thumb_y, track.w, thumb_h), 1.5, with_alpha(muted, 0.6));
+            let thumb = match axis {
+                Axis::Vertical => Rect::new(track.x, track.y + thumb_at, track.w, thumb_len),
+                Axis::Horizontal => Rect::new(track.x + thumb_at, track.y, thumb_len, track.h),
+            };
+            self.fill(thumb, 1.5, with_alpha(muted, 0.6));
         }
-        self.scrolls.push(ScrollInfo { id: id.to_string(), rect: r, content_h, offset });
+        self.scrolls.push(ScrollInfo { id: id.to_string(), axis, rect: r, content_len, offset });
         let mut n = Node::new(Role::ScrollArea, r);
         n.label = Some(id.to_string());
         n.id = Some(id.to_string());
@@ -472,7 +530,7 @@ mod tests {
         let mut rows = Vec::new();
         ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| rows.push((i, r.y)));
         assert_eq!(rows[0], (0, 50.0), "first row starts below the status bar");
-        ui.scroll_offsets.insert("l".into(), 10_000.0);
+        ui.scroll_offsets.insert("l".into(), 1284.0); // the end: 20 rows of 100 + both paddings - 800
         let mut rows = Vec::new();
         ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| rows.push((i, r.y)));
         let (last, y) = *rows.last().unwrap();

@@ -8,7 +8,8 @@ use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
 const FADE_MS: f32 = 220.0;
-const CHIPS: [(&str, &str, Filter); 3] = [("chip_all", "All", Filter::All), ("chip_active", "Active", Filter::Active), ("chip_done", "Done", Filter::Done)];
+const CHIP_MIN_W: f32 = 104.0;
+const CHIPS: [(&str, Filter); 3] = [("All", Filter::All), ("Active", Filter::Active), ("Done", Filter::Done)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -97,7 +98,7 @@ impl App for Todo {
             .gap(12.0)
             .child(column().child(item("title").h(40.0)).child(item("left").h(22.0)))
             .child(row().h(48.0).gap(8.0).child(item("field").grow(1.0)).child(item("add").w(80.0)))
-            .child(row().h(40.0).gap(8.0).children(CHIPS.iter().map(|(name, _, _)| item(*name).grow(1.0))))
+            .child(item("chips").h(40.0))
             .child(item("list").grow(1.0))
             .child(item("footer").h(52.0)) // always reserved, so the list does not jump when it appears
             .solve(ui.safe);
@@ -113,10 +114,15 @@ impl App for Todo {
         }
 
         // Filter chips.
-        for (name, label, f) in CHIPS {
-            let kind = if self.filter == f { ButtonKind::Primary } else { ButtonKind::Secondary };
-            ui.button(l[name], label, kind, Action::Filter(f));
-        }
+        // They share the row on a normal phone and scroll sideways when the screen is too narrow.
+        let strip = l["chips"];
+        let chip_w = ((strip.w - 16.0) / 3.0).max(CHIP_MIN_W);
+        ui.hscroll_area("filters", strip, chip_w * 3.0 + 16.0, |ui, c| {
+            for (i, (label, f)) in CHIPS.into_iter().enumerate() {
+                let kind = if self.filter == f { ButtonKind::Primary } else { ButtonKind::Secondary };
+                ui.button(Rect::new(c.x + i as f32 * (chip_w + 8.0), c.y, chip_w, c.h), label, kind, Action::Filter(f));
+            }
+        });
 
         // Rows: a scrolling, virtualized list between the chips and the footer.
         let rows: Vec<&Task> = self.visible().collect();

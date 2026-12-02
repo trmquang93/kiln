@@ -27,7 +27,7 @@ pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
 pub use runtime::Runtime;
-pub use ui::{ButtonKind, Target, Ui};
+pub use ui::{Axis, ButtonKind, Target, Ui};
 
 /// Generates the Swift/Kotlin API for an `App` through UniFFI. Use once, in the app's cdylib crate
 /// (which needs `uniffi` as a dependency). Hosts get `UiApp` plus the draw/input types.
@@ -186,6 +186,12 @@ macro_rules! host {
                 self.rt.lock().unwrap().pointer(phase, x, y)
             }
 
+            /// Mouse wheel / trackpad scroll at a point, in points toward the content's end (positive
+            /// `dy` scrolls down, positive `dx` right). True if something scrolled.
+            pub fn wheel(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+                self.rt.lock().unwrap().wheel(x, y, dx, dy)
+            }
+
             /// Typed, pasted or IME-committed text for the focused text field. True if anything changed.
             pub fn text_input(&self, text: String) -> bool {
                 self.rt.lock().unwrap().text_input(&text)
@@ -282,7 +288,7 @@ macro_rules! host {
                 self.rt.lock().unwrap().perform(id)
             }
 
-            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`.
+            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`, `wheel x y dx dy`.
             pub fn run_command(&self, line: String) -> String {
                 self.rt.lock().unwrap().run_command(&line)
             }

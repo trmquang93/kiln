@@ -5,15 +5,15 @@ use crate::app::App;
 use crate::draw::{Dir, DrawCmd, Key, Phase};
 use crate::geom::Rect;
 use crate::runtime::Runtime;
-use crate::ui::Target;
+use crate::ui::{Axis, Target};
 use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -72,7 +72,7 @@ pub(crate) fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
 
 impl<A: App> Runtime<A> {
     /// JSON: `screen`, `dark`, visible `texts`, available `actions` (id, label, rect), `fields`
-    /// (text fields: id, value, focused), `scrolls` (areas: offset, content/viewport height),
+    /// (text fields: id, value, focused), `scrolls` (areas: axis, offset, max_offset, content/viewport size),
     /// `nodes` (the accessibility tree, see `a11y`), `keyboard` and `state`.
     pub fn describe(&mut self) -> String {
         self.settle();
@@ -115,14 +115,21 @@ impl<A: App> Runtime<A> {
             .scrolls
             .iter()
             .map(|s| {
-                json!({
+                let mut v = json!({
                     "id": s.id,
+                    "axis": s.axis.name(),
                     "offset": round1(s.offset),
                     "max_offset": round1(s.max_offset()),
-                    "content_height": round1(s.content_h),
-                    "viewport_height": round1(s.rect.h),
+                    "content_size": round1(s.content_len),
+                    "viewport_size": round1(s.viewport_len()),
                     "rect": rect_json(s.rect),
-                })
+                });
+                // Vertical areas keep the original height keys.
+                if s.axis == Axis::Vertical {
+                    v["content_height"] = json!(round1(s.content_len));
+                    v["viewport_height"] = json!(round1(s.rect.h));
+                }
+                v
             })
             .collect();
         let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
@@ -223,6 +230,7 @@ impl<A: App> Runtime<A> {
             "type" => self.type_command(rest.trim_end_matches(['\r', '\n'])),
             "key" => self.key_command(args.first().unwrap_or(&"")),
             "scroll" => self.scroll_command(&args),
+            "wheel" => self.wheel_command(&args),
             #[cfg(feature = "render")]
             "screenshot" => self.screenshot_command(&args),
             #[cfg(not(feature = "render"))]
@@ -295,6 +303,17 @@ impl<A: App> Runtime<A> {
         };
         self.scroll_to(&id, target);
         json!({ "ok": true, "area": id, "offset": round1(self.scroll_offset(&id)), "max_offset": round1(max) }).to_string()
+    }
+
+    /// `wheel <x> <y> <dx> <dy>`: a wheel / trackpad event at a point (positive = toward the end).
+    fn wheel_command(&mut self, args: &[&str]) -> String {
+        let n: Vec<f32> = args.iter().filter_map(|a| a.parse().ok()).collect();
+        let [x, y, dx, dy] = n.as_slice() else {
+            return json!({ "ok": false, "error": "usage: wheel <x> <y> <dx> <dy>" }).to_string();
+        };
+        self.settle();
+        let changed = self.wheel(*x, *y, *dx, *dy);
+        json!({ "ok": true, "changed": changed }).to_string()
     }
 
     /// Real pointer events, so hit-testing and gesture recognition are exercised too.
