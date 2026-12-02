@@ -101,6 +101,8 @@ nothing to keep in sync. Copy or symlink the folder into your agent's skills dir
 KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
 ```
 
+An agent that has to build a kiln app starts from the skill [`skills/kiln-app/SKILL.md`](skills/kiln-app/SKILL.md) (App trait, widgets, action ids, the loop, flow-test template, common mistakes).
+
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
