@@ -27,14 +27,15 @@ export CC_aarch64_linux_android="$TC/bin/aarch64-linux-android$API-clang"
 export AR_aarch64_linux_android="$TC/bin/llvm-ar"
 
 cd "$ROOT/$CRATE"
-cargo build $PROFILE_FLAG --target "$TARGET"
+# --no-default-features: the headless renderer (`render` feature, reflex only) stays out of the app.
+cargo build --no-default-features $PROFILE_FLAG --target "$TARGET"
 
 APP="$ROOT/android/app/src/main"
 # Bindings: always generate to a temp dir, replace the real ones only when they differ.
 GEN="$ROOT/build/gen-kt"; TMP="$ROOT/build/gen-kt.new"
-cargo build   # host library: bindgen reads the metadata from it
+cargo build --no-default-features   # host library: bindgen reads the metadata from it
 rm -rf "$TMP"; mkdir -p "$TMP"
-cargo run --bin uniffi-bindgen -- generate --no-format \
+cargo run --no-default-features --bin uniffi-bindgen -- generate --no-format \
   --library "target/debug/lib$CRATE.dylib" --language kotlin --out-dir "$TMP"
 if [ -d "$GEN" ] && diff -rq "$GEN" "$TMP" >/dev/null; then
   rm -rf "$TMP"; echo "bindings: unchanged"

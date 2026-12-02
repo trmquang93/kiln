@@ -25,14 +25,15 @@ esac
 # Host builds must not inherit Xcode's iOS SDKROOT.
 host() { env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET -u LIBRARY_PATH cargo "$@"; }
 
-for t in "${TARGETS[@]}"; do cargo build $PROFILE_FLAG --target "$t"; done
+# --no-default-features: the headless renderer (`render` feature, reflex only) stays out of the app.
+for t in "${TARGETS[@]}"; do cargo build --no-default-features $PROFILE_FLAG --target "$t"; done
 
 # Bindings: always generate to a temp dir, replace the real ones only when they differ,
 # so Xcode does not recompile Swift after a logic-only Rust change.
 GEN="$ROOT/build/gen"; TMP="$ROOT/build/gen.new"
-host build   # host library: bindgen reads the metadata from it
+host build --no-default-features   # host library: bindgen reads the metadata from it
 rm -rf "$TMP"; mkdir -p "$TMP"
-host run --bin uniffi-bindgen -- generate \
+host run --no-default-features --bin uniffi-bindgen -- generate \
   --library "target/debug/lib$CRATE.dylib" --language swift --out-dir "$TMP"
 if [ -d "$GEN" ] && diff -rq "$GEN" "$TMP" >/dev/null; then
   rm -rf "$TMP"; echo "bindings: unchanged"

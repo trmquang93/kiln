@@ -13,11 +13,13 @@ How to run and test kiln apps without getting stuck. Code and tests are the sour
 - `ls` returns JSON: `screen`, `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `keyboard`, `dark`, `state`. Assert on it, not on pictures.
 - Pick tap points from an action's `rect` in `ls`; `do <id>` is the same action without hit-testing, `tap x y` exercises hit-testing.
 - Text: `focus <field>`, `type <text>`, `key Enter|Backspace`. Scroll: `scroll <area> top|bottom|by dy|<offset>` (area ids are in `scrolls`).
+- Picture: `screenshot <out.png> [scale]` writes a PNG of the settled frame (scale = pixels per point, default 2; size follows `--size`) and replies `{ok, path, width_px, height_px}`. View it with the Read tool (it shows images) or attach it to a PR. e.g. `cargo run -q -p todo --bin todo-reflex -- -c "do Toggle:1; screenshot /tmp/todo.png"`.
 - Landscape / small check: `--size 852x393 --insets 0,59,21,59` or `--size 320x568 --insets 20,0,0,0`.
 
 ## 3. Automated tests
 - `cargo test` runs everything; `cargo test -p todo` one app; add a test name to run one.
 - Flow tests use only `describe` / `perform` / pointer events (`examples/*/tests/flows.rs`); copy their `app()`, `ls()`, `ok()` helpers.
+- Pixel checks: `Runtime::screenshot(scale)` returns an image with `width()`, `height()`, `pixel(x, y)` (px = pt x scale); see the `screenshot_*` tests. Renderer unit tests are in `kiln/src/render.rs` (`cargo test -p kiln` includes them).
 - Confirm nothing was skipped: read the `test result` lines (one ignored doctest in `kiln/src/lib.rs` is expected).
 
 ## 4. Running app on a device
@@ -33,4 +35,6 @@ Not exercised in this session; recipe from `README.md` ("On a device"). A runnin
 - `do <id>` for an action that is not on screen is refused with `ok:false` and an `available` list; read it instead of guessing ids.
 - Anything clipped or scrolled out of view is absent from `texts` and `actions`; scroll first.
 - No sleeps are needed: the Rust clock is fast-forwarded by `describe` / `perform`.
+- The PNG is not a device screenshot: shapes, clips and icons match the hosts, but text uses an embedded Inter font with its own metrics (glyph shapes, widths and baseline differ slightly; symbols Inter lacks, e.g. emoji, show as a stand-in square). Compare layout and colors, not text pixels. It has no status bar or system chrome (insets are just empty space).
+- `screenshot` needs kiln's `render` feature: on by default in the examples and the scaffolded crate; an app built with `--no-default-features` (device builds) answers `ok:false` to it.
 - If a simulator, emulator or device is not available, report "inconclusive", not "done".

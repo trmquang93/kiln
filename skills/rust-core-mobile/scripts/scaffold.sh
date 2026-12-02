@@ -84,6 +84,11 @@ path = "src/bin/uniffi-bindgen.rs"
 name = "reflex"
 path = "src/bin/reflex.rs"
 
+[features]
+# `screenshot` in the reflex CLI (headless PNG renderer). The build scripts pass --no-default-features so the app does not carry it.
+default = ["render"]
+render = ["kiln/render"]
+
 [dependencies]
 kiln = { path = "$KILN/kiln" }
 serde_json = "1"

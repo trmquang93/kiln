@@ -15,3 +15,8 @@ path = "src/bin/reflex.rs"
 kiln = { path = "../../kiln" }
 serde_json = { workspace = true }
 uniffi = { workspace = true }
+
+[features]
+# Headless `screenshot` command in the reflex binary. Device builds: `cargo build --no-default-features`.
+default = ["render"]
+render = ["kiln/render"]

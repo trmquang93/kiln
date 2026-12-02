@@ -8,7 +8,12 @@ use crate::runtime::Runtime;
 use crate::ui::Target;
 use serde_json::{json, Value};
 
+/// Commands every host understands.
+#[cfg(not(feature = "render"))]
 pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | quit";
+/// With the `render` feature (the reflex CLI) there is also `screenshot`.
+#[cfg(feature = "render")]
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -209,6 +214,10 @@ impl<A: App> Runtime<A> {
             "type" => self.type_command(rest.trim_end_matches(['\r', '\n'])),
             "key" => self.key_command(args.first().unwrap_or(&"")),
             "scroll" => self.scroll_command(&args),
+            #[cfg(feature = "render")]
+            "screenshot" => self.screenshot_command(&args),
+            #[cfg(not(feature = "render"))]
+            "screenshot" => json!({ "ok": false, "error": "screenshot is not built into this binary (enable kiln's `render` feature; the reflex CLI has it)" }).to_string(),
             "help" => HELP.to_string(),
             other => json!({ "ok": false, "error": format!("unknown command '{other}'"), "help": HELP }).to_string(),
         }
