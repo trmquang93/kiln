@@ -56,6 +56,39 @@ pub struct Insets {
     pub right: f32,
 }
 
+/// A set of screen edges, combined with `|`: `Edges::TOP | Edges::BOTTOM`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edges(u8);
+
+impl Edges {
+    pub const NONE: Edges = Edges(0);
+    pub const TOP: Edges = Edges(1);
+    pub const LEFT: Edges = Edges(2);
+    pub const BOTTOM: Edges = Edges(4);
+    pub const RIGHT: Edges = Edges(8);
+    pub const HORIZONTAL: Edges = Edges(2 | 8);
+    pub const VERTICAL: Edges = Edges(1 | 4);
+    pub const ALL: Edges = Edges(15);
+    pub fn contains(self, other: Edges) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+impl std::ops::BitOr for Edges {
+    type Output = Edges;
+    fn bitor(self, o: Edges) -> Edges {
+        Edges(self.0 | o.0)
+    }
+}
+
+impl Insets {
+    /// Keeps only the insets on the given edges; the others become zero.
+    pub fn only(self, edges: Edges) -> Insets {
+        let pick = |e: Edges, v: f32| if edges.contains(e) { v } else { 0.0 };
+        Insets { top: pick(Edges::TOP, self.top), left: pick(Edges::LEFT, self.left), bottom: pick(Edges::BOTTOM, self.bottom), right: pick(Edges::RIGHT, self.right) }
+    }
+}
+
 /// Hands out full-width rows top to bottom.
 pub struct Stack {
     area: Rect,

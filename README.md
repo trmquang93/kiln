@@ -91,6 +91,13 @@ exponential decay (a pure function of the Rust clock, so agents fast-forward it)
 (no overscroll bounce yet). Vertical only. Agents: `describe()` lists `scrolls` (offset, max_offset, content/viewport
 height) and `texts`/`actions` only include what is inside the clip; `scroll <area> <offset|top|bottom|by dy>` jumps.
 
+## Safe area
+
+`ui.viewport` is the whole view, `ui.safe` is the view minus every system inset, `ui.insets` holds the raw
+values. `ui.safe_edges(Edges::TOP | Edges::RIGHT)` respects only the chosen edges (`Edges::VERTICAL`,
+`HORIZONTAL`, `ALL`, `NONE`). For edge-to-edge lists give `scroll_area_padded` / `list_padded` the full-bleed
+rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars but rests clear of them.
+
 ## Roadmap (not built yet)
 
 1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.

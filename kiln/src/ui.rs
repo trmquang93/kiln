@@ -1,7 +1,7 @@
 //! Immediate-mode UI. A widget draws and registers its tappable region in one call, so what is
 //! drawn and what can be tapped cannot disagree.
 use crate::draw::{Argb, DrawCmd, TextAlign};
-use crate::geom::{Insets, Rect};
+use crate::geom::{Edges, Insets, Rect};
 use crate::theme::{with_alpha, Theme};
 use std::collections::HashMap;
 
@@ -99,6 +99,8 @@ pub struct Ui<A> {
     pub viewport: Rect,
     /// View minus the system insets.
     pub safe: Rect,
+    /// The raw system insets (notch, home indicator, keyboard, side cutouts).
+    pub insets: Insets,
     /// Milliseconds on the app clock; drive animations from this.
     pub now: u64,
     /// Latest time at which something is still moving (see `animate_until`).
@@ -128,6 +130,7 @@ impl<A: Clone + PartialEq> Ui<A> {
             theme,
             viewport,
             safe,
+            insets,
             now,
             busy_until: 0,
             pressed,
@@ -298,11 +301,19 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// (its top is shifted up by the scroll offset; its height is `content_h`). Hit regions inside
     /// are clipped to the area. Drag and fling are handled by the runtime. `id` must be stable.
     pub fn scroll_area(&mut self, id: &str, r: Rect, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
+        self.scroll_area_padded(id, r, 0.0, 0.0, content_h, content);
+    }
+
+    /// Like `scroll_area`, with empty space of `pad_top` before and `pad_bottom` after the content.
+    /// Give `r` the full-bleed area (e.g. under the status bar and home indicator) and pass the
+    /// insets as padding: content scrolls under the bars but rests clear of them.
+    pub fn scroll_area_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
+        let content_h = content_h + pad_top + pad_bottom;
         let max = (content_h - r.h).max(0.0);
         let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(0.0, max);
         self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
         let hit_mark = self.hits.len();
-        content(self, Rect::new(r.x, r.y - offset, r.w, content_h));
+        content(self, Rect::new(r.x, r.y + pad_top - offset, r.w, content_h - pad_top - pad_bottom));
         self.cmds.push(DrawCmd::PopClip);
         // Taps only count where the content is actually visible.
         let inner: Vec<Hit<A>> = self.hits.drain(hit_mark..).collect();
@@ -324,9 +335,15 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// A scrolling list of `count` equal-height rows. Only the rows that are visible are built, so
     /// a long list costs the same as a short one. `row(ui, index, rect)` draws one row.
-    pub fn list(&mut self, id: &str, r: Rect, row_h: f32, count: usize, mut row: impl FnMut(&mut Self, usize, Rect)) {
-        self.scroll_area(id, r, row_h * count as f32, |ui, content| {
-            let top = r.y - content.y; // = the offset
+    pub fn list(&mut self, id: &str, r: Rect, row_h: f32, count: usize, row: impl FnMut(&mut Self, usize, Rect)) {
+        self.list_padded(id, r, 0.0, 0.0, row_h, count, row);
+    }
+
+    /// `list` with padding before the first and after the last row (see `scroll_area_padded`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn list_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, row_h: f32, count: usize, mut row: impl FnMut(&mut Self, usize, Rect)) {
+        self.scroll_area_padded(id, r, pad_top, pad_bottom, row_h * count as f32, |ui, content| {
+            let top = r.y - content.y; // distance from the first row's top to the viewport's top
             let first = (top / row_h).floor().max(0.0) as usize;
             let last = (((top + r.h) / row_h).ceil() as usize).min(count);
             for i in first..last {
@@ -349,6 +366,13 @@ impl<A: Clone + PartialEq> Ui<A> {
             self.hit(r, action.clone());
         }
         Rect::new(self.safe.x, self.safe.y, self.safe.w, (bar.y - self.safe.y).max(0.0)).inset(16.0)
+    }
+
+    /// The view minus the system insets on only the given edges: `safe_edges(Edges::TOP)` keeps
+    /// clear of the notch but runs under the home indicator.
+    pub fn safe_edges(&self, edges: Edges) -> Rect {
+        let i = self.insets.only(edges);
+        Rect::new(i.left, i.top, (self.viewport.w - i.left - i.right).max(0.0), (self.viewport.h - i.top - i.bottom).max(0.0))
     }
 
     /// Paints the theme background over the whole view. Call first.
@@ -375,5 +399,31 @@ mod tests {
         assert!(content.bottom() <= 800.0 - 34.0 - TAB_H);
         assert!(content.y >= 50.0);
         assert!(ui.hits.iter().all(|h| h.rect.bottom() <= 800.0 - 34.0 + 0.01));
+    }
+
+    #[test]
+    fn safe_edges_respects_only_the_chosen_sides() {
+        let ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 10.0, bottom: 34.0, right: 20.0 }, Theme::new(false), 0, None);
+        assert_eq!(ui.safe_edges(Edges::ALL), ui.safe);
+        assert_eq!(ui.safe_edges(Edges::NONE), ui.viewport);
+        assert_eq!(ui.safe_edges(Edges::TOP), Rect::new(0.0, 50.0, 400.0, 750.0));
+        assert_eq!(ui.safe_edges(Edges::TOP | Edges::RIGHT), Rect::new(0.0, 50.0, 380.0, 750.0));
+        assert_eq!(ui.safe_edges(Edges::VERTICAL), Rect::new(0.0, 50.0, 400.0, 716.0));
+        assert_eq!(ui.insets.bottom, 34.0);
+    }
+
+    #[test]
+    fn padded_list_scrolls_under_the_bars_but_rests_clear_of_them() {
+        let mut ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 0.0, bottom: 34.0, right: 0.0 }, Theme::new(false), 0, None);
+        let mut rows = Vec::new();
+        ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| rows.push((i, r.y)));
+        assert_eq!(rows[0], (0, 50.0), "first row starts below the status bar");
+        ui.scroll_offsets.insert("l".into(), 10_000.0);
+        let mut rows = Vec::new();
+        ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| rows.push((i, r.y)));
+        let (last, y) = *rows.last().unwrap();
+        assert_eq!(last, 19);
+        assert_eq!(y + 100.0, 800.0 - 34.0, "last row rests above the home indicator");
+        assert!(rows[0].1 < 0.0 || rows[0].0 > 0, "earlier rows scroll under the top bar");
     }
 }

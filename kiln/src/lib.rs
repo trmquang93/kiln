@@ -20,7 +20,7 @@ pub mod ui;
 
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
-pub use geom::{Insets, Rect, Stack};
+pub use geom::{Edges, Insets, Rect, Stack};
 pub use runtime::Runtime;
 pub use ui::{ButtonKind, Target, Ui};
 
