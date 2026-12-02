@@ -2,12 +2,12 @@
 # Builds the kiln host project (iOS + Android) for one example crate, outside the repo.
 #   make-kiln-host.sh <todo|game2048> [dest-root]      (default dest-root: /tmp/kiln-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
-# repo's reference hosts (hosts/ios, hosts/android) and the rust-core-mobile canvas scaffold.
+# repo's reference hosts (hosts/ios, hosts/android) and the native project shell in bench/host-template/.
 set -euo pipefail
 CRATE="${1:?usage: make-kiln-host.sh <todo|game2048> [dest-root]}"
 ROOT="${2:-/tmp/kiln-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-SKILL="${RUST_CORE_MOBILE:-$HOME/.claude/skills/rust-core-mobile}"
+TEMPLATE="$REPO/bench/host-template"
 case "$CRATE" in
   todo) NAME=KilnTodo ;;
   game2048) NAME=KilnGame ;;
@@ -16,7 +16,19 @@ esac
 BUNDLE="dev.kiln.bench.$CRATE"
 DEST="$ROOT/$CRATE"
 rm -rf "$DEST"
-"$SKILL/scripts/scaffold.sh" --name "$NAME" --bundle-id "$BUNDLE" --crate "$CRATE" --dest "$DEST" --ui canvas >/dev/null
+# Native project shell (Xcode project.yml, Gradle project, build scripts) with the names filled in.
+mkdir -p "$DEST"
+cp -R "$TEMPLATE/." "$DEST/"
+mv "$DEST/gitignore" "$DEST/.gitignore"
+K="$DEST/android/app/src/main/kotlin"
+mkdir -p "$K/${BUNDLE//.//}"
+mv "$K/__BUNDLE_PATH__"/* "$K/${BUNDLE//.//}/"
+rmdir "$K/__BUNDLE_PATH__"
+grep -rIl '__[A-Z_]*__' "$DEST" | while read -r f; do
+  sed -i '' -e "s/__APP_NAME__/$NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$f"
+done
+find "$DEST" -depth -name '*__APP_NAME__*' | while read -r f; do mv "$f" "$(dirname "$f")/$(basename "$f" | sed "s/__APP_NAME__/$NAME/g")"; done
+chmod +x "$DEST"/build-*.sh
 
 # Replace the template crate with the example, pointing at this repo's kiln.
 rm -rf "$DEST/$CRATE"
