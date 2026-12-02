@@ -1,15 +1,15 @@
 {
  "frames": {
-  "count": 695,
-  "dropped": 45,
-  "janky_pct": 6.47,
-  "p50_ms": 9.0,
-  "p90_ms": 14.0,
-  "p95_ms": 18.0,
-  "p99_ms": 21.0
+  "count": 700,
+  "dropped": 194,
+  "janky_pct": 27.71,
+  "p50_ms": 10.0,
+  "p90_ms": 19.0,
+  "p95_ms": 20.0,
+  "p99_ms": 23.0
  },
- "cpu_pct": 23.9,
- "rss_mb": 63.1,
+ "cpu_pct": 23.6,
+ "rss_mb": 62.7,
  "size_mb": 7.99,
  "app": "game2048",
  "impl": "native",

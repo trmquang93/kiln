@@ -194,7 +194,7 @@ macro_rules! host {
                 self.rt.lock().unwrap().run_command(&line)
             }
 
-            /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it every ~250 ms.
+            /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it when the file appears (Android watches the dir) or every ~250 ms (iOS).
             pub fn agent_pump(&self) -> bool {
                 self.rt.lock().unwrap().pump()
             }

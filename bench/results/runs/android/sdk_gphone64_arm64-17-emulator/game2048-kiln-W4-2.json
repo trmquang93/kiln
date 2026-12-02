@@ -8,8 +8,8 @@
   "p95_ms": 19.0,
   "p99_ms": 20.0
  },
- "cpu_pct": 15.0,
- "rss_mb": 40.6,
+ "cpu_pct": 14.6,
+ "rss_mb": 40.7,
  "size_mb": 8.97,
  "app": "game2048",
  "impl": "kiln",

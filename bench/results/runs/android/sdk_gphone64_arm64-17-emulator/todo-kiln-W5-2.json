@@ -1,10 +1,10 @@
 {
- "cold_start_ms": 95,
+ "cold_start_ms": 89,
  "cold_start_all_ms": [
+  72,
+  74,
   89,
-  94,
-  95,
-  99,
+  92,
   100
  ],
  "size_mb": 8.97,

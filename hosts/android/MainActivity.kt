@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.FileObserver
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -41,7 +44,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import kotlinx.coroutines.delay
 import uniffi.__CRATE__.HostKey
 import uniffi.__CRATE__.UiApp
 import uniffi.__CRATE__.DrawCmd
@@ -103,12 +105,20 @@ fun RustView(dataDir: String, autoplay: Int) {
         }
     }
 
-    // Agent inbox: Rust runs commands an agent dropped in `agent-in.txt` (see README).
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(250)
-            if (app.agentPump()) frame++
+    // Agent inbox: Rust runs commands an agent dropped in `agent-in.txt` (see README). The data dir
+    // is watched instead of polled: each poll call through JNA cost ~3 ms on a low-end phone.
+    DisposableEffect(Unit) {
+        val main = Handler(Looper.getMainLooper())
+        val pump = Runnable { if (app.agentPump()) frame++ }
+        @Suppress("DEPRECATION")
+        val watcher = object : FileObserver(dataDir, CLOSE_WRITE or MOVED_TO) {
+            override fun onEvent(event: Int, path: String?) {
+                if (path == "agent-in.txt") main.post(pump)
+            }
         }
+        watcher.startWatching()
+        main.post(pump) // a command may already be waiting
+        onDispose { watcher.stopWatching() }
     }
 
     // Match the system bar icons to the theme Rust picked.

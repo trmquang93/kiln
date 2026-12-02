@@ -1,11 +1,11 @@
 {
  "cold_start_ms": 93,
  "cold_start_all_ms": [
-  78,
-  85,
+  88,
   93,
-  95,
-  98
+  93,
+  97,
+  104
  ],
  "size_mb": 8.97,
  "app": "game2048",

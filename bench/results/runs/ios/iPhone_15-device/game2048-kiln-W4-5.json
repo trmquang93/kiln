@@ -7,15 +7,15 @@
  "run": 5,
  "size_mb": 1.21,
  "metrics": {
-  "CPU Time (game2048), s": 5.907602,
-  "Clock Monotonic Time, s": 23.243205,
+  "CPU Time (game2048), s": 5.999371,
+  "Clock Monotonic Time, s": 23.255865,
   "Hitches Total Duration (game2048), s": 0.0,
   "Hitch Time Ratio (game2048), ms per s": 0.0,
-  "Absolute Memory Physical (game2048), kB": 33227.672,
-  "Memory Physical (game2048), kB": 33227.672,
-  "CPU Cycles (game2048), kC": 7207215.301,
-  "CPU Instructions Retired (game2048), kI": 12633209.144,
+  "Absolute Memory Physical (game2048), kB": 63538.072,
+  "Memory Physical (game2048), kB": 63538.072,
+  "CPU Cycles (game2048), kC": 7150881.163,
+  "CPU Instructions Retired (game2048), kI": 13084467.424,
   "Number of Hitches (game2048), hitches": 0.0,
-  "Memory Peak Physical (game2048), kB": 63685.528
+  "Memory Peak Physical (game2048), kB": 63538.072
  }
 }

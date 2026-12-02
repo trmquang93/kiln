@@ -1,11 +1,11 @@
 {
- "cold_start_ms": 86,
+ "cold_start_ms": 93,
  "cold_start_all_ms": [
-  72,
-  83,
-  86,
-  88,
-  93
+  91,
+  92,
+  93,
+  93,
+  108
  ],
  "size_mb": 8.97,
  "app": "todo",

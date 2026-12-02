@@ -1,15 +1,15 @@
 {
  "frames": {
-  "count": 1044,
-  "dropped": 512,
-  "janky_pct": 49.04,
-  "p50_ms": 16.0,
+  "count": 1036,
+  "dropped": 157,
+  "janky_pct": 15.15,
+  "p50_ms": 8.0,
   "p90_ms": 19.0,
-  "p95_ms": 20.0,
-  "p99_ms": 23.0
+  "p95_ms": 21.0,
+  "p99_ms": 29.0
  },
- "cpu_pct": 59.9,
- "rss_mb": 103.1,
+ "cpu_pct": 54.1,
+ "rss_mb": 101.5,
  "size_mb": 7.99,
  "app": "todo",
  "impl": "native",

@@ -127,6 +127,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("app", choices=["todo", "game2048"]); ap.add_argument("impl", choices=["kiln", "native"]); ap.add_argument("workload", choices=["W1", "W2", "W3", "W4", "W5"])
     ap.add_argument("--runs", type=int, default=5); ap.add_argument("--out", default="bench/results"); ap.add_argument("--top-dp", type=float, default=49)
+    ap.add_argument("--run-start", type=int, default=1, help="number of the first recorded run (for interleaved A/B rounds)")
     args = ap.parse_args()
     if args.workload == "W4" and args.app != "game2048" or args.workload in ("W1", "W2", "W3") and args.app != "todo":
         raise SystemExit("W1-W3 are todo workloads, W4 is 2048 (W5 is both)")
@@ -139,6 +140,7 @@ def main():
         rec = run_cell(args, s, n)
         if n == 0:
             continue
+        n += args.run_start - 1
         rec.update({"app": args.app, "impl": args.impl, "platform": "android", "device": f"{device}-{kind}", "workload": args.workload, "run": n})
         with open(os.path.join(d, f"{args.app}-{args.impl}-{args.workload}-{n}.json"), "w") as f:
             json.dump(rec, f, indent=1)

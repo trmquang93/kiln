@@ -1,6 +1,6 @@
 {
  "frames": {
-  "count": 666,
+  "count": 661,
   "dropped": 1,
   "janky_pct": 0.15,
   "p50_ms": 18.0,
@@ -8,8 +8,8 @@
   "p95_ms": 19.0,
   "p99_ms": 20.0
  },
- "cpu_pct": 16.5,
- "rss_mb": 40.8,
+ "cpu_pct": 16.4,
+ "rss_mb": 40.6,
  "size_mb": 8.97,
  "app": "todo",
  "impl": "kiln",

@@ -11,6 +11,9 @@ struct ContentView: View {
     @State private var touching = false
     /// True while Rust is animating: drives the per-frame timeline.
     @State private var animating = false
+    /// True when Rust picked the dark theme. Kept as state (not read from `frame` in `body`), so a new
+    /// frame repaints the canvas without re-evaluating the whole view.
+    @State private var dark = false
     /// True while a Rust text field has focus: the keyboard is up.
     @State private var keyboard = false
     /// Height the on-screen keyboard covers (SwiftUI does not count it as a safe-area inset here).
@@ -86,12 +89,6 @@ struct ContentView: View {
         .preferredColorScheme(dark ? .dark : .light)
     }
 
-    /// Matches the status bar to the theme Rust picked.
-    private var dark: Bool {
-        _ = frame
-        return app.isDark()
-    }
-
     /// Where Rust keeps settings and saves.
     private static func dataDir() -> String {
         let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -109,6 +106,8 @@ struct ContentView: View {
         animating = app.isAnimating()
         let wanted = app.wantsKeyboard()
         if wanted != keyboard { keyboard = wanted }
+        let isDark = app.isDark()
+        if isDark != dark { dark = isDark }
     }
 
     private func resize(_ size: CGSize, _ safe: EdgeInsets) {

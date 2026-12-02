@@ -1,6 +1,6 @@
 {
  "frames": {
-  "count": 514,
+  "count": 513,
   "dropped": 11,
   "janky_pct": 2.14,
   "p50_ms": 18.0,
@@ -9,7 +9,7 @@
   "p99_ms": 20.0
  },
  "cpu_pct": 15.0,
- "rss_mb": 40.5,
+ "rss_mb": 40.2,
  "size_mb": 8.97,
  "app": "game2048",
  "impl": "kiln",
