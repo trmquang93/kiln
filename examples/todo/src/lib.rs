@@ -74,7 +74,12 @@ impl Todo {
 impl App for Todo {
     type Action = Action;
 
-    fn new(_env: &Env) -> Self {
+    fn new(env: &Env) -> Self {
+        // Benchmarks: a `bench_rows.txt` in the data dir starts the app with that many tasks.
+        let rows = std::fs::read_to_string(std::path::Path::new(&env.data_dir).join("bench_rows.txt")).ok().and_then(|s| s.trim().parse::<usize>().ok());
+        if let Some(n) = rows.filter(|&n| n > 0 && !env.data_dir.is_empty()) {
+            return Todo::seeded(n);
+        }
         let tasks = ["Buy milk", "Write the framework", "Ship it"]
             .iter()
             .enumerate()
@@ -125,7 +130,8 @@ impl App for Todo {
             // Check box; the fill grows in when toggled.
             let boxr = Rect::new(row.x + 14.0, row.y + (ROW_H - 26.0) / 2.0, 26.0, 26.0);
             ui.fill(boxr, 8.0, with_alpha(theme_muted, 0.35));
-            let p = ease_out(progress(ui.now, t.toggled_at, FADE_MS));
+            // `toggled_at == 0` means "never toggled": nothing to animate (tasks present at launch).
+            let p = if t.toggled_at == 0 { 1.0 } else { ease_out(progress(ui.now, t.toggled_at, FADE_MS)) };
             if p < 1.0 {
                 ui.animate_until(t.toggled_at + FADE_MS as u64);
             }

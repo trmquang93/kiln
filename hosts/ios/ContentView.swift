@@ -57,6 +57,8 @@ struct ContentView: View {
                 .onAppear {
                     resize(geo.size, outer.safeAreaInsets)
                     sync()
+                    // Rust only learns how long the first frame animates once it has been painted.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { sync() }
                     // Debug aid for screenshots: launch with `-autoplay N`.
                     let args = ProcessInfo.processInfo.arguments
                     if let k = args.firstIndex(of: "-autoplay"), k + 1 < args.count, let n = UInt32(args[k + 1]) {
