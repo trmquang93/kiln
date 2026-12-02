@@ -1,9 +1,58 @@
-# Benchmark report (simulator / emulator)
+# Benchmark report
 
 Release builds, 5 runs per cell after one warm-up. Values are median (min-max). Simulator and emulator numbers are
-relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.
+relative only; `*-device` sections are real hardware. Raw runs: `bench/results/runs/`.
 
-## Android emulator (dumpsys gfxinfo, /proc CPU, PSS)
+## SM-A205F-11-device
+
+| app | workload | metric | kiln | native | kiln/native |
+|---|---|---|---|---|---|
+| todo | W2 | janky | 86.0 (81.0-87.1) | 48.0 (34.0-51.6) | 1.79x |
+| todo | W2 | p50 | 19.0 (19.0-20.0) | 15.0 (11.0-17.0) | 1.27x |
+| todo | W2 | p95 | 30.0 (28.0-36.0) | 20.0 (20.0-20.0) | 1.50x |
+| todo | W2 | cpu | 45.4 (40.7-46.2) | 58.6 (52.8-59.9) | 0.77x |
+| todo | W2 | rss | 52.7 (50.6-54.8) | 101.5 (97.1-103.1) | 0.52x |
+| todo | W3 | janky | 56.1 (55.1-69.6) | 25.3 (20.7-32.9) | 2.22x |
+| todo | W3 | p50 | 24.0 (23.0-25.0) | 12.0 (11.0-12.0) | 2.00x |
+| todo | W3 | p95 | 57.0 (40.0-61.0) | 30.0 (29.0-34.0) | 1.90x |
+| todo | W3 | cpu | 14.4 (14.2-15.0) | 24.3 (24.0-24.7) | 0.59x |
+| todo | W3 | rss | 57.9 (57.4-58.2) | 59.8 (59.4-60.5) | 0.97x |
+| todo | W1 | cpu | 1.8 (1.8-2.0) | 0.5 (0.5-0.6) | 3.60x |
+| todo | W1 | rss | 45.1 (45.0-45.4) | 54.3 (54.2-61.6) | 0.83x |
+| game2048 | W4 | janky | 97.0 (94.8-98.9) | 31.8 (6.5-40.9) | 3.06x |
+| game2048 | W4 | p50 | 20.0 (19.0-21.0) | 11.0 (9.0-12.0) | 1.82x |
+| game2048 | W4 | p95 | 25.0 (24.0-36.0) | 20.0 (18.0-20.0) | 1.25x |
+| game2048 | W4 | frames | 366.0 (350.0-369.0) | 696.0 (694.0-697.0) | 0.53x |
+| game2048 | W4 | cpu | 21.3 (20.6-32.4) | 23.9 (23.7-24.0) | 0.89x |
+| game2048 | W4 | rss | 54.9 (54.4-65.5) | 63.1 (63.0-63.2) | 0.87x |
+| todo | W5 | cold | 334.0 (329.0-339.0) | 481.0 (477.0-495.0) | 0.69x |
+| game2048 | W5 | cold | 330.0 (326.0-341.0) | 426.0 (423.0-435.0) | 0.77x |
+
+## iPhone_15-device
+
+| app | workload | metric | kiln | native | kiln/native |
+|---|---|---|---|---|---|
+| todo | W1 | cputime | 0.53 (0.53-0.54) | 0.48 (0.43-0.50) | 1.10x |
+| todo | W1 | mem | 27.38 (27.18-27.44) | 16.30 (16.19-16.85) | 1.68x |
+| todo | W2 | hitches | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | - |
+| todo | W2 | hitchratio | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | - |
+| todo | W2 | clock | 20.02 (19.97-20.10) | 41.66 (40.58-41.84) | 0.48x |
+| todo | W2 | cputime | 8.10 (8.08-8.40) | 5.52 (5.26-5.61) | 1.47x |
+| todo | W2 | mem | 60.54 (31.22-60.96) | 18.14 (18.03-18.18) | 3.34x |
+| todo | W3 | hitches | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | - |
+| todo | W3 | hitchratio | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | - |
+| todo | W3 | clock | 9.16 (9.04-9.30) | 10.55 (10.52-10.62) | 0.87x |
+| todo | W3 | cputime | 1.87 (1.68-1.95) | 2.51 (2.50-2.53) | 0.74x |
+| todo | W3 | mem | 32.94 (32.62-33.10) | 23.14 (23.01-23.42) | 1.42x |
+| game2048 | W4 | hitches | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | - |
+| game2048 | W4 | hitchratio | 0.00 (0.00-0.00) | 0.00 (0.00-0.00) | - |
+| game2048 | W4 | clock | 23.24 (23.21-23.31) | 24.58 (24.50-24.69) | 0.95x |
+| game2048 | W4 | cputime | 5.91 (5.86-6.10) | 4.91 (4.87-5.04) | 1.20x |
+| game2048 | W4 | mem | 61.76 (32.30-62.26) | 18.02 (17.66-18.06) | 3.43x |
+| todo | W5 | launch | 178.19 (169.59-186.57) | 187.98 (179.77-198.23) | 0.95x |
+| game2048 | W5 | launch | 174.66 (172.58-194.79) | 163.94 (161.62-167.00) | 1.07x |
+
+## sdk_gphone64_arm64-17-emulator
 
 | app | workload | metric | kiln | native | kiln/native |
 |---|---|---|---|---|---|
@@ -13,6 +62,7 @@ relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.
 | todo | W2 | cpu | 13.0 (12.9-13.3) | 26.0 (25.2-26.3) | 0.50x |
 | todo | W2 | rss | 37.9 (37.7-38.0) | 42.9 (40.9-43.2) | 0.88x |
 | todo | W3 | janky | 50.5 (49.5-52.8) | 17.0 (15.2-17.4) | 2.97x |
+| todo | W3 | p50 | 18.0 (18.0-19.0) | 18.0 (18.0-18.0) | 1.00x |
 | todo | W3 | p95 | 22.0 (21.0-22.0) | 21.0 (21.0-22.0) | 1.05x |
 | todo | W3 | cpu | 6.7 (6.5-7.2) | 10.2 (9.7-10.6) | 0.66x |
 | todo | W3 | rss | 39.1 (39.0-39.2) | 39.1 (39.0-39.2) | 1.00x |
@@ -27,7 +77,7 @@ relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.
 | todo | W5 | cold | 99.0 (94.0-101.0) | 113.0 (107.0-117.0) | 0.88x |
 | game2048 | W5 | cold | 99.0 (96.0-102.0) | 102.0 (96.0-109.0) | 0.97x |
 
-## iOS simulator (XCUITest metrics)
+## sim-pool-ephemeral-47c73a61-simulator
 
 | app | workload | metric | kiln | native | kiln/native |
 |---|---|---|---|---|---|
@@ -35,7 +85,6 @@ relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.
 | todo | W1 | mem | 24.71 (24.58-24.74) | 27.51 (27.46-27.67) | 0.90x |
 | todo | W2 | clock | 18.64 (18.63-18.77) | 38.39 (37.57-38.66) | 0.49x |
 | todo | W2 | cputime | 7.95 (7.72-8.11) | 6.05 (5.96-6.11) | 1.31x |
-| todo | W2 | cycles | 21247.11 (21121.57-21880.33) | 15729.89 (15565.31-15827.51) | 1.35x |
 | todo | W2 | mem | 27.94 (27.81-28.00) | 29.75 (29.67-29.76) | 0.94x |
 | todo | W3 | clock | 7.85 (7.83-7.96) | 7.66 (7.59-7.77) | 1.02x |
 | todo | W3 | cputime | 3.11 (3.10-3.15) | 3.54 (3.53-3.58) | 0.88x |
@@ -45,6 +94,7 @@ relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.
 | game2048 | W4 | mem | 28.21 (28.15-28.43) | 27.71 (27.52-27.86) | 1.02x |
 | todo | W5 | launch | 1735.07 (1732.74-1743.94) | 1776.40 (1750.95-1785.52) | 0.98x |
 | game2048 | W5 | launch | 1728.27 (1704.90-1735.11) | 1715.17 (1712.47-1731.20) | 1.01x |
+
 
 ## Headless Rust frame build
 
@@ -58,9 +108,11 @@ relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.
 ## Reading these numbers
 
 - Headless: Rust builds a frame in 0.6-2.7 us p99, far under the 2 ms limit. Rust is not the bottleneck.
-- iOS simulator W2: `clock` differs because XCUITest waits for the native list's fling momentum to settle (38 s vs 19 s); kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.
-- iOS simulator has no frame-pacing data (XCTHitchMetric needs iOS 26+ and a real device), so hitch/dropped-frame thresholds are judged in phase 4.
-- Android jank: kiln misses the 16.7 ms frame deadline on almost every animated frame (`Number Frame deadline missed` ~ all, `Slow issue draw commands` ~ 75%) although p50/p95 frame time equals native (18-22 ms on this 60 Hz software-GPU emulator). Kiln replays ~50-250 draw commands (rounded rects and text) on the UI thread each frame; native Compose/SwiftUI likely skips unchanged nodes (hypothesis, unverified). Treat as an open finding: re-measure on a real device before concluding.
-- Android W1: gfxinfo reports no frames at idle for both (kiln draws only while animating); percentiles there are meaningless and omitted.
-- Touch-to-pixel latency is not measured yet (phase 4: high-speed camera or `Number High input latency`).
-- kiln CPU is lower than native on Android W2/W3/W4 and on iOS W3 (0.5-0.9x) but 1.2-1.3x on iOS W2/W4 (CPU time per run, simulator).
+- iPhone 15 (iOS 26.6, XCTHitchMetric): 0 hitches for both kiln and native on every workload, including the todo fling and the 2048 slides. No frame-pacing difference was measurable on this 60 Hz phone.
+- Galaxy A20 (2019 low-end, Android 11): kiln is clearly worse on frame pacing. It misses the 16.7 ms deadline on 86-97% of animated frames (native 25-48%), p95 frame time is 1.25-1.9x native, and it renders about half as many frames in the 2048 run (366 vs 696): roughly 50 fps instead of 60.
+- Likely cause (unverified): the Android host allocates a new `android.graphics.Paint` for every text command on every frame and re-reads the whole scene through UniFFI each frame (`hosts/android/*.kt`, Text branch). `gfxinfo` flags `Slow issue draw commands` on ~75% of kiln frames. Fixing this is the first thing to try.
+- kiln wins elsewhere on the A20: cold start 0.69-0.77x native (330 vs 430-480 ms), CPU on W2/W3/W4 0.59-0.89x, memory 0.5-1.0x. Idle CPU is worse (1.8% vs 0.5%, the 250 ms agent-inbox timer and per-frame work).
+- iOS W2 `clock` differs (simulator 38 s vs 19 s) because XCUITest waits for the native list's fling momentum to settle; kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.
+- iOS memory on device is bimodal for kiln (about 32 MB or 63 MB between runs); the median is unreliable, use min-max.
+- Android emulator and the iOS simulator are relative only. Android W1: gfxinfo reports no frames at idle (kiln draws only while animating); the percentiles there are meaningless.
+- Touch-to-pixel latency is not measured yet.

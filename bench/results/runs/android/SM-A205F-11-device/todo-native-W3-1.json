@@ -1,0 +1,20 @@
+{
+ "frames": {
+  "count": 170,
+  "dropped": 43,
+  "janky_pct": 25.29,
+  "p50_ms": 12.0,
+  "p90_ms": 22.0,
+  "p95_ms": 29.0,
+  "p99_ms": 77.0
+ },
+ "cpu_pct": 24.7,
+ "rss_mb": 60.5,
+ "size_mb": 7.99,
+ "app": "todo",
+ "impl": "native",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W3",
+ "run": 1
+}

@@ -132,7 +132,7 @@ def main():
         raise SystemExit("W1-W3 are todo workloads, W4 is 2048 (W5 is both)")
     s = Screen(args.top_dp)
     device = (sh("getprop ro.product.model").strip() + "-" + sh("getprop ro.build.version.release").strip()).replace(" ", "_")
-    kind = "emulator" if "emulator" in adb("devices") else "device"
+    kind = "emulator" if adb("get-serialno").startswith("emulator") else "device"
     d = os.path.join(args.out, "runs", "android", f"{device}-{kind}")
     os.makedirs(d, exist_ok=True)
     for n in range(0, args.runs + 1):  # run 0 is the warm-up

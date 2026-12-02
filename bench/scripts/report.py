@@ -6,7 +6,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "results")
 cells = collections.defaultdict(list)
 for f in glob.glob(os.path.join(ROOT, "runs", "*", "*", "*.json")):
     r = json.load(open(f))
-    cells[(r["platform"], r["app"], r["workload"], r["impl"])].append(r)
+    cells[(r["device"], r["app"], r["workload"], r["impl"])].append(r)
 
 def get(r, key):
     if key == "janky": return r["frames"]["janky_pct"]
@@ -16,6 +16,8 @@ def get(r, key):
     if key == "cpu": return r["cpu_pct"]
     if key == "rss": return r["rss_mb"]
     if key == "cold": return r["cold_start_ms"]
+    if key == "hitches": return next(v for k, v in r["metrics"].items() if k.startswith("Number of Hitches"))
+    if key == "hitchratio": return next(v for k, v in r["metrics"].items() if k.startswith("Hitch Time Ratio"))
     m = r["metrics"]
     if key == "cputime": return m[next(k for k in m if k.startswith("CPU Time"))]
     if key == "cycles": return m[next(k for k in m if k.startswith("CPU Cycles"))] / 1e3  # MC
@@ -36,27 +38,31 @@ def fmt(a, d=1):
 def ratio(k, n):
     return "-" if not k or not n or not n[0] else f"{k[0] / n[0]:.2f}x"
 
-out = ["# Benchmark report (simulator / emulator)", "",
+out = ["# Benchmark report", "",
        "Release builds, 5 runs per cell after one warm-up. Values are median (min-max). Simulator and emulator numbers are",
-       "relative only; real devices are phase 4. Raw runs: `bench/results/runs/`.", ""]
+       "relative only; `*-device` sections are real hardware. Raw runs: `bench/results/runs/`.", ""]
 
-out += ["## Android emulator (dumpsys gfxinfo, /proc CPU, PSS)", "",
-        "| app | workload | metric | kiln | native | kiln/native |", "|---|---|---|---|---|---|"]
-for app, w, keys in [("todo", "W2", ["janky", "p50", "p95", "cpu", "rss"]), ("todo", "W3", ["janky", "p95", "cpu", "rss"]),
-                     ("todo", "W1", ["cpu", "rss"]), ("game2048", "W4", ["janky", "p50", "p95", "frames", "cpu", "rss"]),
-                     ("todo", "W5", ["cold"]), ("game2048", "W5", ["cold"])]:
-    for k in keys:
-        a, b = agg("android", app, w, "kiln", k), agg("android", app, w, "native", k)
-        out.append(f"| {app} | {w} | {k} | {fmt(a)} | {fmt(b)} | {ratio(a, b)} |")
-
-out += ["", "## iOS simulator (XCUITest metrics)", "",
-        "| app | workload | metric | kiln | native | kiln/native |", "|---|---|---|---|---|---|"]
-for app, w, keys in [("todo", "W1", ["cputime", "mem"]), ("todo", "W2", ["clock", "cputime", "cycles", "mem"]),
-                     ("todo", "W3", ["clock", "cputime", "mem"]), ("game2048", "W4", ["clock", "cputime", "mem"]),
-                     ("todo", "W5", ["launch"]), ("game2048", "W5", ["launch"])]:
-    for k in keys:
-        a, b = agg("ios", app, w, "kiln", k), agg("ios", app, w, "native", k)
-        out.append(f"| {app} | {w} | {k} | {fmt(a, 2)} | {fmt(b, 2)} | {ratio(a, b)} |")
+devices = sorted({k[0] for k in cells})
+for dev in devices:
+    plat = "android" if any(r["platform"] == "android" for k, v in cells.items() if k[0] == dev for r in v) else "ios"
+    real = dev.endswith("-device")
+    out += [f"## {dev}", "", "| app | workload | metric | kiln | native | kiln/native |", "|---|---|---|---|---|---|"]
+    if plat == "android":
+        spec = [("todo", "W2", ["janky", "p50", "p95", "cpu", "rss"]), ("todo", "W3", ["janky", "p50", "p95", "cpu", "rss"]),
+                ("todo", "W1", ["cpu", "rss"]), ("game2048", "W4", ["janky", "p50", "p95", "frames", "cpu", "rss"]),
+                ("todo", "W5", ["cold"]), ("game2048", "W5", ["cold"])]
+        d = 1
+    else:
+        frame = ["hitches", "hitchratio"] if real else []
+        spec = [("todo", "W1", ["cputime", "mem"]), ("todo", "W2", frame + ["clock", "cputime", "mem"]),
+                ("todo", "W3", frame + ["clock", "cputime", "mem"]), ("game2048", "W4", frame + ["clock", "cputime", "mem"]),
+                ("todo", "W5", ["launch"]), ("game2048", "W5", ["launch"])]
+        d = 2
+    for app, w, keys in spec:
+        for k in keys:
+            a, b = agg(dev, app, w, "kiln", k), agg(dev, app, w, "native", k)
+            out.append(f"| {app} | {w} | {k} | {fmt(a, d)} | {fmt(b, d)} | {ratio(a, b)} |")
+    out.append("")
 
 out += ["", "## Headless Rust frame build", ""]
 hl = json.load(open(os.path.join(ROOT, "headless.json")))
@@ -68,11 +74,13 @@ for (app, w), v in sorted(by.items()):
 
 out += ["", "## Reading these numbers", "",
  "- Headless: Rust builds a frame in 0.6-2.7 us p99, far under the 2 ms limit. Rust is not the bottleneck.",
- "- iOS simulator W2: `clock` differs because XCUITest waits for the native list's fling momentum to settle (38 s vs 19 s); kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.",
- "- iOS simulator has no frame-pacing data (XCTHitchMetric needs iOS 26+ and a real device), so hitch/dropped-frame thresholds are judged in phase 4.",
- "- Android jank: kiln misses the 16.7 ms frame deadline on almost every animated frame (`Number Frame deadline missed` ~ all, `Slow issue draw commands` ~ 75%) although p50/p95 frame time equals native (18-22 ms on this 60 Hz software-GPU emulator). Kiln replays ~50-250 draw commands (rounded rects and text) on the UI thread each frame; native Compose/SwiftUI likely skips unchanged nodes (hypothesis, unverified). Treat as an open finding: re-measure on a real device before concluding.",
- "- Android W1: gfxinfo reports no frames at idle for both (kiln draws only while animating); percentiles there are meaningless and omitted.",
- "- Touch-to-pixel latency is not measured yet (phase 4: high-speed camera or `Number High input latency`).",
- "- kiln CPU is lower than native on Android W2/W3/W4 and on iOS W3 (0.5-0.9x) but 1.2-1.3x on iOS W2/W4 (CPU time per run, simulator)."]
+ "- iPhone 15 (iOS 26.6, XCTHitchMetric): 0 hitches for both kiln and native on every workload, including the todo fling and the 2048 slides. No frame-pacing difference was measurable on this 60 Hz phone.",
+ "- Galaxy A20 (2019 low-end, Android 11): kiln is clearly worse on frame pacing. It misses the 16.7 ms deadline on 86-97% of animated frames (native 25-48%), p95 frame time is 1.25-1.9x native, and it renders about half as many frames in the 2048 run (366 vs 696): roughly 50 fps instead of 60.",
+ "- Likely cause (unverified): the Android host allocates a new `android.graphics.Paint` for every text command on every frame and re-reads the whole scene through UniFFI each frame (`hosts/android/*.kt`, Text branch). `gfxinfo` flags `Slow issue draw commands` on ~75% of kiln frames. Fixing this is the first thing to try.",
+ "- kiln wins elsewhere on the A20: cold start 0.69-0.77x native (330 vs 430-480 ms), CPU on W2/W3/W4 0.59-0.89x, memory 0.5-1.0x. Idle CPU is worse (1.8% vs 0.5%, the 250 ms agent-inbox timer and per-frame work).",
+ "- iOS W2 `clock` differs (simulator 38 s vs 19 s) because XCUITest waits for the native list's fling momentum to settle; kiln has no momentum yet, so the two flings are not equal work and the CPU ratio there is not like-for-like.",
+ "- iOS memory on device is bimodal for kiln (about 32 MB or 63 MB between runs); the median is unreliable, use min-max.",
+ "- Android emulator and the iOS simulator are relative only. Android W1: gfxinfo reports no frames at idle (kiln draws only while animating); the percentiles there are meaningless.",
+ "- Touch-to-pixel latency is not measured yet."]
 open(os.path.join(ROOT, "report.md"), "w").write("\n".join(out) + "\n")
 print("\n".join(out))

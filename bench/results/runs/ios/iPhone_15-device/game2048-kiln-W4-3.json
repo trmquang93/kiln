@@ -1,0 +1,21 @@
+{
+ "app": "game2048",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "iPhone_15-device",
+ "workload": "W4",
+ "run": 3,
+ "size_mb": 1.21,
+ "metrics": {
+  "CPU Time (game2048), s": 6.096583,
+  "Clock Monotonic Time, s": 23.306649,
+  "Hitches Total Duration (game2048), s": 0.0,
+  "Hitch Time Ratio (game2048), ms per s": 0.0,
+  "Absolute Memory Physical (game2048), kB": 33080.312,
+  "Memory Physical (game2048), kB": 33080.312,
+  "CPU Cycles (game2048), kC": 7269139.549,
+  "CPU Instructions Retired (game2048), kI": 13058639.299,
+  "Number of Hitches (game2048), hitches": 0.0,
+  "Memory Peak Physical (game2048), kB": 63538.168
+ }
+}

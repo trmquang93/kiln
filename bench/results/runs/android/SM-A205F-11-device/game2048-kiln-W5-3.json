@@ -1,0 +1,17 @@
+{
+ "cold_start_ms": 327,
+ "cold_start_all_ms": [
+  324,
+  326,
+  327,
+  339,
+  358
+ ],
+ "size_mb": 8.97,
+ "app": "game2048",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W5",
+ "run": 3
+}

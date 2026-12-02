@@ -1,0 +1,21 @@
+{
+ "app": "todo",
+ "impl": "native",
+ "platform": "ios",
+ "device": "iPhone_15-device",
+ "workload": "W2",
+ "run": 5,
+ "size_mb": 0.46,
+ "metrics": {
+  "Absolute Memory Physical (native), kB": 18465.712,
+  "Hitch Time Ratio (native), ms per s": 0.0,
+  "Clock Monotonic Time, s": 41.487403,
+  "Number of Hitches (native), hitches": 0.0,
+  "Hitches Total Duration (native), s": 0.0,
+  "Memory Physical (native), kB": 18465.712,
+  "CPU Cycles (native), kC": 6737481.656,
+  "Memory Peak Physical (native), kB": 19268.528,
+  "CPU Instructions Retired (native), kI": 12831538.43,
+  "CPU Time (native), s": 5.517693
+ }
+}

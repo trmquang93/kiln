@@ -1,0 +1,17 @@
+{
+ "cold_start_ms": 424,
+ "cold_start_all_ms": [
+  407,
+  409,
+  424,
+  428,
+  436
+ ],
+ "size_mb": 7.99,
+ "app": "game2048",
+ "impl": "native",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W5",
+ "run": 5
+}

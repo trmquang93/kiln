@@ -11,12 +11,21 @@ import argparse, json, os, re, subprocess, sys
 TESTS = {"W1": "testW1Idle", "W2": "testW2Fling", "W3": "testW3Interact", "W4": "testW4Slide", "W5": "testW5ColdStart"}
 LINE = re.compile(r"Test Case '-\[PerfUITests\.PerfTests (\w+)\]' measured \[([^\]]+)\] average: ([\d.eE+-]+), relative standard deviation: ([\d.]+)%, values: \[([^\]]*)\]")
 
+def device_app_mb(bid):
+    """Size of the release .app built for a real device (looked up in the bench derived-data dirs)."""
+    import glob
+    name = {"dev.kiln.bench.todo": "KilnTodo", "dev.kiln.bench.game2048": "KilnGame", "dev.kiln.bench.native": "NativeBench"}.get(bid)
+    for p in glob.glob(f"/tmp/kiln-bench/**/Release-iphoneos/{name}.app", recursive=True):
+        return round(int(subprocess.run(["du", "-sk", p], capture_output=True, text=True).stdout.split()[0]) / 1024, 2)
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("app", choices=["todo", "game2048"]); ap.add_argument("impl", choices=["kiln", "native"]); ap.add_argument("workload", choices=list(TESTS))
     ap.add_argument("--udid", required=True); ap.add_argument("--out", default="bench/results")
-    ap.add_argument("--dd", default="/tmp/kiln-bench/perf-dd")
+    ap.add_argument("--dd", default=None, help="derived data of the built harness (default perf-dd, or perf-dd-device for a real device)")
     a = ap.parse_args()
+    if a.dd is None:
+        a.dd = "/tmp/kiln-bench/perf-dd" if "-" in a.udid and len(a.udid) == 36 else "/tmp/kiln-bench/perf-dd-device"
     env = dict(os.environ, TEST_RUNNER_KILN_APP=a.app, TEST_RUNNER_KILN_IMPL=a.impl)
     cmd = ["xcodebuild", "test-without-building", "-project", "bench/ios-perf/PerfHarness.xcodeproj", "-scheme", "PerfHarness",
            "-destination", f"id={a.udid}", "-derivedDataPath", a.dd, f"-only-testing:PerfUITests/PerfTests/{TESTS[a.workload]}"]
@@ -40,7 +49,14 @@ def main():
         pass
     dev = subprocess.run(["xcrun", "simctl", "list", "devices"], capture_output=True, text=True).stdout
     name = re.search(r"([^\n(]+)\(" + a.udid + r"\)", dev)
-    device = (name.group(1).strip() if name else a.udid).replace(" ", "_") + "-simulator"
+    kind = "simulator"
+    if not name:  # a real device: devicectl lists "<name>  <id>  <state>  <model>"
+        kind = "device"
+        dev = subprocess.run(["xcrun", "devicectl", "list", "devices"], capture_output=True, text=True).stdout
+        line = next((l for l in dev.splitlines() if a.udid in l), "")
+        name = re.search(r".*\s{2,}([^()\s][^()]*?) \(iP\w+,\d+\)", line)
+        size = size or device_app_mb(bid)
+    device = (name.group(1).strip() if name else a.udid).replace(" ", "_") + "-" + kind
     d = os.path.join(a.out, "runs", "ios", device)
     os.makedirs(d, exist_ok=True)
     n_runs = max(len(m["values"]) for m in metrics.values())
