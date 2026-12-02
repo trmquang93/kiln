@@ -26,7 +26,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 |---|---|
 | `kiln/` | the framework: `App` trait, `Ui` widgets, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle) |
-| `examples/todo/` | text field, list, filters, animated check-off |
+| `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
@@ -79,12 +79,21 @@ inset, so Rust lays out above it. Agents: `focus <field>`, `type <text>`, `key B
 and `keyboard`. Limits for now: caret is always at the end (no selection, cursor moves, marked-text underline) and its
 x position uses the approximate glyph width, so it can sit a few points off.
 
+## Scrolling
+
+`ui.scroll_area(id, rect, content_h, |ui, content_rect| ..)` clips (host `PushClip`/`PopClip`), shifts content by the
+scroll offset and clips hit regions to the area; `ui.list(id, rect, row_h, count, |ui, i, row_rect| ..)` also builds only the
+visible rows. The runtime owns offsets: drag past a 10 pt slop scrolls (and cancels the tap), release flings with
+exponential decay (a pure function of the Rust clock, so agents fast-forward it), touching stops it, edges clamp
+(no overscroll bounce yet). Vertical only. Agents: `describe()` lists `scrolls` (offset, max_offset, content/viewport
+height) and `texts`/`actions` only include what is inside the clip; `scroll <area> <offset|top|bottom|by dy>` jumps.
+
 ## Roadmap (not built yet)
 
-1. **Scrolling and lists** (`ui.scroll_area`, fling physics, virtualized rows).
-3. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
-4. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
-5. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
-6. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-7. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-8. **Port 2048** from `rust-core-demo` as the third example (animation-heavy), and a native-widget escape hatch for things Rust should not draw.
+1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
+2. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
+3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
+4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
+5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+6. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
+7. **Port 2048** from `rust-core-demo` as the third example (animation-heavy), and a native-widget escape hatch for things Rust should not draw.

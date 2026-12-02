@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var animating = false
     /// True while a Rust text field has focus: the keyboard is up.
     @State private var keyboard = false
+    /// Height the on-screen keyboard covers (SwiftUI does not count it as a safe-area inset here).
+    @State private var keyboardHeight: CGFloat = 0
 
     init() {
         let app = UiApp(dataDir: ContentView.dataDir())
@@ -53,7 +55,7 @@ struct ContentView: View {
                 .background(KeyCatcher(active: keyboard, onText: { if app.textInput(text: $0) { frame += 1 }; sync() }, onKey: { if app.key(key: $0) { frame += 1 }; sync() })
                     .frame(width: 1, height: 1).opacity(0.01))
                 .onAppear {
-                    resize(geo.size, insets)
+                    resize(geo.size, outer.safeAreaInsets)
                     sync()
                     // Debug aid for screenshots: launch with `-autoplay N`.
                     let args = ProcessInfo.processInfo.arguments
@@ -69,8 +71,13 @@ struct ContentView: View {
                         sync()
                     }
                 }
-                .onChange(of: geo.size) { resize(geo.size, insets) }
-                .onChange(of: insets) { resize(geo.size, insets) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                    let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+                    keyboardHeight = max(0, geo.size.height - end.minY)
+                }
+                .onChange(of: geo.size) { resize(geo.size, outer.safeAreaInsets) }
+                .onChange(of: insets) { resize(geo.size, outer.safeAreaInsets) }
+                .onChange(of: keyboardHeight) { resize(geo.size, outer.safeAreaInsets) }
             }
             .ignoresSafeArea()
         }
@@ -90,6 +97,11 @@ struct ContentView: View {
         return url.path
     }
 
+    /// The keyboard covers the home-indicator area too, so the bottom inset is whichever is larger.
+    private func withKeyboard(_ i: EdgeInsets) -> EdgeInsets {
+        EdgeInsets(top: i.top, leading: i.leading, bottom: max(i.bottom, keyboardHeight), trailing: i.trailing)
+    }
+
     /// Re-reads what Rust wants from the host: more frames, the keyboard.
     private func sync() {
         animating = app.isAnimating()
@@ -97,7 +109,8 @@ struct ContentView: View {
         if wanted != keyboard { keyboard = wanted }
     }
 
-    private func resize(_ size: CGSize, _ i: EdgeInsets) {
+    private func resize(_ size: CGSize, _ safe: EdgeInsets) {
+        let i = withKeyboard(safe)
         app.resize(
             width: Float(size.width), height: Float(size.height),
             insets: Insets(top: Float(i.top), left: Float(i.leading), bottom: Float(i.bottom), right: Float(i.trailing))

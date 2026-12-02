@@ -104,13 +104,15 @@ impl App for Todo {
         }
         col.gap(12.0);
 
-        // Rows.
-        for t in self.visible() {
-            if col.remaining() < ROW_H + 64.0 {
-                break;
-            }
-            let row = col.row(ROW_H);
-            col.gap(8.0);
+        // Rows: a scrolling, virtualized list between the chips and the footer.
+        let rows: Vec<&Task> = self.visible().collect();
+        let list = Rect::new(content.x, col.y(), content.w, (content.bottom() - 60.0 - col.y()).max(0.0));
+        if rows.is_empty() {
+            ui.muted("Nothing here.", Rect::new(list.x, list.y, list.w, 24.0), 16.0);
+        }
+        ui.list("tasks", list, ROW_H + 8.0, rows.len(), |ui, i, slot| {
+            let t = rows[i];
+            let row = Rect::new(slot.x, slot.y, slot.w, ROW_H);
             ui.card(row);
             let (theme_text, theme_muted, accent) = (ui.theme.text, ui.theme.muted, ui.theme.accent);
 
@@ -133,10 +135,7 @@ impl App for Todo {
             let del = Rect::new(row.right() - 56.0, row.y, 56.0, row.h);
             ui.text("✕", del, 16.0, false, theme_muted, TextAlign::Center);
             ui.hit(del, Action::Delete(t.id));
-        }
-        if self.visible().next().is_none() {
-            ui.muted("Nothing here.", col.row(24.0), 16.0);
-        }
+        });
 
         // Footer action pinned to the bottom of the safe area.
         if self.tasks.iter().any(|t| t.done) {

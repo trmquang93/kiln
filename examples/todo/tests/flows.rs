@@ -131,3 +131,57 @@ fn checking_a_task_animates_on_the_framework_clock() {
     a.frame();
     assert!(!a.is_animating());
 }
+
+fn add_many(a: &mut Runtime<Todo>, n: usize) {
+    ok(a, "Focus:new_task");
+    for i in 1..=n {
+        cmd(a, &format!("type Item {i}"));
+        cmd(a, "key Enter");
+    }
+}
+
+#[test]
+fn a_long_list_scrolls_and_only_shows_what_is_on_screen() {
+    let mut a = app();
+    add_many(&mut a, 12); // 15 tasks, 64 pt each: more than fits
+    assert!(sees(&mut a, "Buy milk") && !sees(&mut a, "Item 12"));
+    let d = ls(&mut a);
+    assert_eq!(d["state"]["tasks"].as_array().unwrap().len(), 15);
+    assert_eq!(d["scrolls"][0]["id"], "tasks");
+    assert_eq!(d["scrolls"][0]["offset"], 0.0);
+    assert!(d["scrolls"][0]["max_offset"].as_f64().unwrap() > 300.0);
+    // An off-screen task cannot be toggled until it is scrolled into view.
+    assert_eq!(cmd(&mut a, "do Toggle:15")["ok"], false);
+    cmd(&mut a, "scroll tasks bottom");
+    assert!(sees(&mut a, "Item 12") && !sees(&mut a, "Buy milk"));
+    ok(&mut a, "Toggle:15");
+    assert_eq!(ls(&mut a)["state"]["tasks"][14]["done"], true);
+}
+
+#[test]
+fn dragging_the_list_with_a_finger_scrolls_it() {
+    let mut a = app();
+    add_many(&mut a, 12);
+    let before = ls(&mut a)["scrolls"][0]["rect"].clone();
+    let y = before[1].as_f64().unwrap() + 200.0;
+    cmd(&mut a, &format!("drag 100 {y} 100 {}", y - 150.0));
+    let after = ls(&mut a);
+    assert_eq!(after["scrolls"][0]["offset"], 150.0);
+    assert!(!sees(&mut a, "Buy milk"));
+    assert_eq!(after["state"]["tasks"].as_array().unwrap().iter().filter(|t| t["done"] == true).count(), 0, "a drag is not a tap");
+}
+
+#[test]
+fn deleting_rows_shrinks_the_scroll_range() {
+    let mut a = app();
+    add_many(&mut a, 12);
+    cmd(&mut a, "scroll tasks bottom");
+    // Each delete removes the last row, which is always in view at the bottom.
+    for id in (4..=15).rev() {
+        ok(&mut a, &format!("Delete:{id}"));
+    }
+    let d = ls(&mut a);
+    assert_eq!(d["scrolls"][0]["offset"], 0.0);
+    assert_eq!(d["scrolls"][0]["max_offset"], 0.0);
+    assert!(sees(&mut a, "Buy milk"));
+}

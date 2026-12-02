@@ -44,7 +44,11 @@ fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
         let r = match c {
             DrawCmd::PushClip { x, y, w, h } => {
                 let r = Rect::new(*x, *y, *w, *h);
-                clips.push(clips.last().and_then(|p| p.intersect(&r)).unwrap_or(Rect::default()));
+                // An empty rect (nothing overlaps) hides everything inside.
+                clips.push(match clips.last() {
+                    Some(parent) => parent.intersect(&r).unwrap_or_default(),
+                    None => r,
+                });
                 continue;
             }
             DrawCmd::PopClip => {

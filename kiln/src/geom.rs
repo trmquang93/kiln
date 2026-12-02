@@ -74,6 +74,10 @@ impl Stack {
     pub fn gap(&mut self, g: f32) {
         self.y += g;
     }
+    /// Top of the next row.
+    pub fn y(&self) -> f32 {
+        self.y
+    }
     pub fn remaining(&self) -> f32 {
         (self.area.bottom() - self.y).max(0.0)
     }

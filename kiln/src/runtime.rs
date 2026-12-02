@@ -246,7 +246,6 @@ impl<A: App> Runtime<A> {
                     let (dx, dy) = (x - d.start.0, y - d.start.1);
                     if !d.scrolling && dy.abs() > TOUCH_SLOP && dy.abs() >= dx.abs() {
                         d.scrolling = true;
-                        d.anchor_y = y;
                     }
                     if d.scrolling {
                         d.samples.push((now, y));
@@ -261,6 +260,10 @@ impl<A: App> Runtime<A> {
                 before != self.pressed()
             }
             Phase::Up => {
+                // Some hosts and synthetic drags deliver only down and up: treat the jump as a move first.
+                if self.drag.as_ref().is_some_and(|d| d.current != (x, y)) {
+                    self.pointer(Phase::Move, x, y);
+                }
                 let Some(d) = self.drag.take() else { return false };
                 if d.scrolling {
                     let id = d.scroll.clone().unwrap_or_default();
@@ -473,5 +476,187 @@ mod tests {
         let good: serde_json::Value = serde_json::from_str(&r.perform("Tap:7")).unwrap();
         assert_eq!(good["ok"], true);
         assert_eq!(r.app.taps, 7);
+    }
+
+    /// A list of 40 rows of 50 pt in a 400 pt viewport at y = 100 (max offset 1600).
+    struct ListApp {
+        built: std::cell::Cell<usize>,
+        taps: Vec<u32>,
+    }
+
+    impl App for ListApp {
+        type Action = u32;
+        fn new(_: &Env) -> Self {
+            ListApp { built: Default::default(), taps: vec![] }
+        }
+        fn view(&self, ui: &mut Ui<u32>) {
+            self.built.set(0);
+            ui.list("l", Rect::new(0.0, 100.0, 300.0, 400.0), 50.0, 40, |ui, i, r| {
+                self.built.set(self.built.get() + 1);
+                ui.button(r.inset(2.0), &format!("Row {i}"), ButtonKind::Secondary, i as u32);
+            });
+        }
+        fn update(&mut self, a: u32, _: &mut Cx) {
+            self.taps.push(a);
+        }
+        fn action_id(a: &u32) -> String {
+            format!("Row:{a}")
+        }
+        fn parse_action(id: &str) -> Option<u32> {
+            id.strip_prefix("Row:")?.parse().ok()
+        }
+    }
+
+    fn list_rt() -> Runtime<ListApp> {
+        let mut r = Runtime::<ListApp>::new("");
+        r.resize(300.0, 600.0, Insets::default());
+        r.clock.set(1000);
+        r.frame();
+        r
+    }
+
+    fn texts(r: &mut Runtime<ListApp>) -> Vec<String> {
+        let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
+        d["texts"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn a_list_only_builds_the_rows_that_are_visible() {
+        let mut r = list_rt();
+        r.frame();
+        assert_eq!(r.app.built.get(), 8, "400 / 50 rows, not 40");
+        r.scroll_to("l", 125.0);
+        r.frame();
+        assert_eq!(r.app.built.get(), 9, "a row is partly cut at both ends");
+    }
+
+    #[test]
+    fn dragging_scrolls_by_the_finger_distance_and_is_not_a_tap() {
+        let mut r = list_rt();
+        r.pointer(Phase::Down, 150.0, 300.0); // on a row button
+        r.pointer(Phase::Move, 150.0, 280.0);
+        assert!(r.pressed().is_none(), "the press look goes away once it scrolls");
+        r.pointer(Phase::Move, 150.0, 200.0);
+        r.pointer(Phase::Up, 150.0, 200.0); // same instant: no fling
+        assert_eq!(r.scroll_offset("l"), 100.0);
+        assert!(r.app.taps.is_empty());
+        assert!(!r.is_animating());
+    }
+
+    #[test]
+    fn a_drag_with_only_down_and_up_still_scrolls() {
+        let mut r = list_rt();
+        r.pointer(Phase::Down, 150.0, 400.0);
+        r.pointer(Phase::Up, 150.0, 250.0);
+        assert_eq!(r.scroll_offset("l"), 150.0);
+        assert!(r.app.taps.is_empty());
+    }
+
+    #[test]
+    fn small_movement_is_still_a_tap_and_taps_land_on_scrolled_rows() {
+        let mut r = list_rt();
+        r.scroll_to("l", 200.0);
+        r.pointer(Phase::Down, 150.0, 130.0); // content y 230 = row 4
+        r.pointer(Phase::Move, 152.0, 133.0);
+        r.pointer(Phase::Up, 152.0, 133.0);
+        assert_eq!(r.app.taps, vec![4]);
+    }
+
+    #[test]
+    fn clipped_rows_are_neither_visible_nor_tappable() {
+        let mut r = list_rt();
+        r.scroll_to("l", 125.0);
+        let t = texts(&mut r);
+        assert!(!t.contains(&"Row 0".to_string()) && !t.contains(&"Row 1".to_string()), "{t:?}");
+        assert!(t.contains(&"Row 2".to_string()), "partly visible still counts");
+        // The strip above the list (y < 100) shows a row's top half in the content, but not on screen.
+        r.pointer(Phase::Down, 150.0, 90.0);
+        r.pointer(Phase::Up, 150.0, 90.0);
+        assert!(r.app.taps.is_empty());
+        let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
+        assert_eq!(d["scrolls"][0]["offset"], 125.0);
+        assert_eq!(d["scrolls"][0]["max_offset"], 1600.0);
+        assert_eq!(d["scrolls"][0]["content_height"], 2000.0);
+        let ids: Vec<&str> = d["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+        assert!(!ids.contains(&"Row:0") && ids.contains(&"Row:2"));
+    }
+
+    #[test]
+    fn scrolling_is_clamped_and_agents_can_jump() {
+        let mut r = list_rt();
+        r.pointer(Phase::Down, 150.0, 200.0);
+        r.pointer(Phase::Move, 150.0, 400.0); // pulls past the top
+        r.pointer(Phase::Up, 150.0, 400.0);
+        assert_eq!(r.scroll_offset("l"), 0.0);
+        let reply: serde_json::Value = serde_json::from_str(&r.run_command("scroll l bottom")).unwrap();
+        assert_eq!(reply["offset"], 1600.0);
+        r.run_command("scroll l by -100");
+        assert_eq!(r.scroll_offset("l"), 1500.0);
+        r.run_command("scroll l 999999");
+        assert_eq!(r.scroll_offset("l"), 1600.0);
+        assert_eq!(texts(&mut r).last().unwrap(), "Row 39");
+        let bad: serde_json::Value = serde_json::from_str(&r.run_command("scroll nope 3")).unwrap();
+        assert_eq!(bad["areas"][0], "l");
+    }
+
+    #[test]
+    fn a_fast_release_flings_and_decays_on_the_rust_clock() {
+        let mut r = list_rt();
+        r.pointer(Phase::Down, 150.0, 400.0);
+        r.clock.set(1010);
+        r.pointer(Phase::Move, 150.0, 360.0);
+        r.clock.set(1020);
+        r.pointer(Phase::Move, 150.0, 320.0); // 4 pt/ms upward
+        r.pointer(Phase::Up, 150.0, 320.0);
+        let at_release = r.scroll_offset("l");
+        assert_eq!(at_release, 80.0);
+        assert!(r.is_animating());
+        r.clock.set(1120);
+        r.frame();
+        let mid = r.scroll_offset("l");
+        assert!(mid > at_release + 100.0, "still coasting: {mid}");
+        r.clock.skip(60_000);
+        r.frame();
+        let end = r.scroll_offset("l");
+        assert!(end > mid && end < 1600.0, "came to rest before the end: {end}");
+        assert!(!r.is_animating());
+        assert_eq!(r.scroll_offset("l"), end, "rest is stable");
+    }
+
+    #[test]
+    fn a_fling_into_the_edge_stops_there() {
+        let mut r = list_rt();
+        r.scroll_to("l", 1500.0);
+        r.pointer(Phase::Down, 150.0, 400.0);
+        r.clock.set(1010);
+        r.pointer(Phase::Move, 150.0, 350.0);
+        r.clock.set(1020);
+        r.pointer(Phase::Move, 150.0, 300.0);
+        r.pointer(Phase::Up, 150.0, 300.0);
+        r.clock.skip(60_000);
+        r.frame();
+        assert_eq!(r.scroll_offset("l"), 1600.0);
+        assert!(!r.is_animating());
+    }
+
+    #[test]
+    fn touching_a_coasting_list_stops_it_without_tapping() {
+        let mut r = list_rt();
+        r.pointer(Phase::Down, 150.0, 400.0);
+        r.clock.set(1010);
+        r.pointer(Phase::Move, 150.0, 360.0);
+        r.clock.set(1020);
+        r.pointer(Phase::Move, 150.0, 320.0);
+        r.pointer(Phase::Up, 150.0, 320.0);
+        r.clock.set(1100);
+        r.frame();
+        let before = r.scroll_offset("l");
+        r.pointer(Phase::Down, 150.0, 300.0);
+        r.pointer(Phase::Up, 150.0, 300.0);
+        r.clock.skip(60_000);
+        r.frame();
+        assert_eq!(r.scroll_offset("l"), before, "it stopped where it was touched");
+        assert!(r.app.taps.is_empty());
+        assert!(!r.is_animating());
     }
 }
