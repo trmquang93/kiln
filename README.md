@@ -92,22 +92,23 @@ approximation still drives wrapping. Use the PNG to check layout, colors and wha
 
 ## Adopt it in your project
 
-`skills/rust-core-mobile/` is an agent skill that scaffolds an iOS + Android project around a kiln app (starter app, flow
-tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust). It reads everything from this repo, so there is
-nothing to keep in sync. Copy or symlink the folder into your agent's skills directory (for Claude Code,
-`~/.claude/skills/` or your project's `.claude/skills/`), then ask for a kiln app. Without the skill:
+or your project's `.claude/skills/`): it teaches the agent the App trait, widgets, action ids, the `describe` / `perform`
+loop, the reflex CLI and flow tests. For a new app, copy an example crate (`examples/counter` is the smallest), point its
+`Cargo.toml` at `kiln`, and copy the host views from `hosts/` into an Xcode / Gradle project.
+
+To scaffold the whole iOS + Android project instead, `skills/rust-core-mobile/` is an agent skill (starter app, flow
+tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust; the `kiln new` command runs it). It reads everything
+from this repo, so there is nothing to keep in sync. Without the skill:
 
 ```bash
 KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
 ```
 
-An agent that has to build a kiln app starts from the skill [`skills/kiln-app/SKILL.md`](skills/kiln-app/SKILL.md) (App trait, widgets, action ids, the loop, flow-test template, common mistakes).
-
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
-`is_animating`, `describe`, `perform`, `run_command`, `agent_pump`). The host view in the `rust-core-mobile` skill (`--ui canvas`) works with any `kiln` app:
-copy the example crate in place of the template's, point its `Cargo.toml` at `kiln`, build.
+`is_animating`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
+copy an example crate, point its `Cargo.toml` at `kiln`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
 
@@ -250,7 +251,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
    device and the approximate glyph width goes away.
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
+3. ~~**Agent docs**~~ done: skill `skills/kiln-app/SKILL.md` (API, `describe`/`perform` loop, reflex CLI, flow-test pattern).
 4. Scrolling extras: horizontal areas, overscroll bounce (Flutter-style simulations), wheel/trackpad, variable-height
    virtualized rows; a gesture arena to replace the fixed tap/scroll slop.
 5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
