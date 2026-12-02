@@ -11,6 +11,7 @@ How to run and test kiln apps without getting stuck. Code and tests are the sour
 - Commands: `reflex --help` (source: `HELP` in `kiln/src/agent.rs`). `;` or newline separates commands; `\;` is a literal `;` in `type`.
 - Options: `--size WxH` (default 393x852), `--insets T,L,B,R` (default 59,0,34,0), `--data-dir DIR`, `-f file`, or stdin.
 - `ls` returns JSON: `screen`, `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `keyboard`, `dark`, `state`. Assert on it, not on pictures.
+- `back` is the system back press (Android back, iOS edge swipe): `ok:false` at the root. `do Back` is the on-screen button, and is also allowed without one when `ls` shows `"back"`.
 - Pick tap points from an action's `rect` in `ls`; `do <id>` is the same action without hit-testing, `tap x y` exercises hit-testing.
 - Text: `focus <field>`, `type <text>`, `key Enter|Backspace`. Scroll: `scroll <area> top|bottom|by dy|<offset>` (area ids are in `scrolls`).
 - Picture: `screenshot <out.png> [scale]` writes a PNG of the settled frame (scale = pixels per point, default 2; size follows `--size`) and replies `{ok, path, width_px, height_px}`. View it with the Read tool (it shows images) or attach it to a PR. e.g. `cargo run -q -p todo --bin todo-reflex -- -c "do Toggle:1; screenshot /tmp/todo.png"`.
@@ -37,6 +38,7 @@ Not exercised in this session; recipe from `README.md` ("On a device"). A runnin
 - No sleeps are needed: the Rust clock is fast-forwarded by `describe` / `perform`.
 - The PNG is not a device screenshot: shapes, clips and icons match the hosts, but text uses the project's own font file (`<app crate>/assets/fonts/`, or `--fonts DIR` / `KILN_FONTS`; no font there means `screenshot` replies `ok:false` saying so) with its own metrics (glyph shapes, widths and baseline differ slightly; symbols Inter lacks, e.g. emoji, show as a stand-in square). Compare layout and colors, not text pixels. It has no status bar or system chrome (insets are just empty space).
 - `screenshot` needs kiln's `render` feature: on by default in the examples and the scaffolded crate; an app built with `--no-default-features` (device builds) answers `ok:false` to it.
+- Transitions (`Nav`) cannot be observed through `describe` / `perform` / `screenshot`: they fast-forward first. To test mid-transition state, pin the clock (`rt.clock.set(t)` before the action, then `rt.clock.set(t + 140)`), call `rt.frame()` and compare `hits` with the `cmds` rects, or use `rt.pointer(..)`; see the navigation tests in `examples/counter/tests/flows.rs`. Do not call `describe()` in between: it settles the clock.
 - If a simulator, emulator or device is not available, report "inconclusive", not "done".
 ## 7. The `kiln` CLI (scaffold, build, dev)
 - Run it from the repo: `cargo run -q -p kiln-cli --bin kiln -- <args>`, or `cargo build -p kiln-cli` and use `target/debug/kiln`. `kiln <command> --help` lists flags. Add `--json` for one JSON object on stdout; tool output is on stderr; exit 0 ok, 1 failed, 2 usage.

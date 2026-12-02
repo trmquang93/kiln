@@ -117,6 +117,18 @@ pub enum ButtonKind {
     Danger,
 }
 
+/// A point in a frame under construction: everything registered after it belongs to one screen
+/// (see `Ui::snapshot`, `Ui::shift_since`, `Ui::inert_since`).
+#[derive(Clone, Copy, Debug)]
+pub struct Mark {
+    /// Index of the first draw command after the mark (for `transform_since`).
+    pub cmds: usize,
+    hits: usize,
+    nodes: usize,
+    fields: usize,
+    scrolls: usize,
+}
+
 /// Builds one frame. `A` is the app's action type.
 pub struct Ui<A> {
     pub cmds: Vec<DrawCmd>,
@@ -265,6 +277,47 @@ impl<A: Clone + PartialEq> Ui<A> {
                 DrawCmd::PopClip => {}
             }
         }
+    }
+
+    /// Where everything drawn and registered so far ends: pass it to `shift_since` / `inert_since`.
+    pub fn snapshot(&self) -> Mark {
+        Mark { cmds: self.cmds.len(), hits: self.hits.len(), nodes: self.nodes.len(), fields: self.fields.len(), scrolls: self.scrolls.len() }
+    }
+
+    /// Moves everything added since `m` sideways by `dx`: pixels, taps, accessibility nodes, fields
+    /// and scroll areas together, so they keep agreeing. What ends up fully outside the view stops
+    /// being tappable and is dropped from the tree; the rest is clipped to the view.
+    pub fn shift_since(&mut self, m: Mark, dx: f32) {
+        self.transform_since(m.cmds, dx, 0.0, 1.0);
+        let view = self.viewport;
+        let place = |r: &mut Rect| {
+            r.x += dx;
+            match r.intersect(&view) {
+                Some(c) => {
+                    *r = c;
+                    true
+                }
+                None => false,
+            }
+        };
+        let hits: Vec<Hit<A>> = self.hits.drain(m.hits..).collect();
+        self.hits.extend(hits.into_iter().filter_map(|mut h| place(&mut h.rect).then_some(h)));
+        let nodes: Vec<Node<A>> = self.nodes.drain(m.nodes..).collect();
+        self.nodes.extend(nodes.into_iter().filter_map(|mut n| place(&mut n.rect).then_some(n)));
+        let fields: Vec<FieldInfo> = self.fields.drain(m.fields..).collect();
+        self.fields.extend(fields.into_iter().filter_map(|mut f| place(&mut f.rect).then_some(f)));
+        for s in &mut self.scrolls[m.scrolls..] {
+            s.rect.x += dx;
+        }
+    }
+
+    /// Keeps what was drawn since `m` but makes it untouchable: no taps, accessibility nodes,
+    /// fields or scroll areas. For a screen that is only on its way out.
+    pub fn inert_since(&mut self, m: Mark) {
+        self.hits.truncate(m.hits);
+        self.nodes.truncate(m.nodes);
+        self.fields.truncate(m.fields);
+        self.scrolls.truncate(m.scrolls);
     }
 
     pub fn label(&mut self, s: &str, r: Rect, size: f32, bold: bool) {

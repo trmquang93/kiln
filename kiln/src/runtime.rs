@@ -503,6 +503,15 @@ impl<A: App> Runtime<A> {
         }
     }
 
+    /// System back (Android back press, iOS edge swipe): runs the app's `back` action. False when
+    /// the app has nothing to go back to, so the host can let the system handle it.
+    pub fn back(&mut self) -> bool {
+        match self.app.back() {
+            Some(a) => self.dispatch(a),
+            None => false,
+        }
+    }
+
     pub fn swipe(&mut self, dir: Dir) -> bool {
         let mut cx = self.cx();
         let did = self.app.on_swipe(dir, &mut cx);

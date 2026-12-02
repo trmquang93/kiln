@@ -15,6 +15,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
@@ -94,6 +95,10 @@ fun RustView(dataDir: String, autoplay: Int) {
     // True while a Rust text field has focus: the keyboard is up.
     var keyboard by remember { mutableStateOf(false) }
 
+    // True while the Rust app can go back: the system back press is then Rust's `back`, not "leave".
+    var canGoBack by remember { mutableStateOf(false) }
+    BackHandler(enabled = canGoBack) { if (app.back()) frame++ }
+
     // True when Rust picked the dark theme (read in composition, so it only recomposes on change).
     var dark by remember { mutableStateOf(false) }
 
@@ -105,6 +110,7 @@ fun RustView(dataDir: String, autoplay: Int) {
             val status = app.status() // one JNA call: each one costs ~0.5 ms on a low-end phone
             if (status.keyboard != keyboard) keyboard = status.keyboard
             if (status.dark != dark) dark = status.dark
+            if (status.back != canGoBack) canGoBack = status.back
             if (status.animating) {
                 withFrameNanos { }
                 frame++

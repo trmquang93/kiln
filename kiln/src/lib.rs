@@ -18,6 +18,7 @@ pub mod geom;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod layout;
+pub mod nav;
 pub mod runtime;
 pub mod theme;
 pub mod ui;
@@ -26,6 +27,7 @@ pub use a11y::{A11yNode, Role};
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
+pub use nav::Nav;
 pub use runtime::Runtime;
 pub use ui::{Axis, ButtonKind, Target, Ui};
 
@@ -59,6 +61,8 @@ macro_rules! host {
             pub keyboard: bool,
             /// Dark theme: match the system bars.
             pub dark: bool,
+            /// The app can go back: intercept the system back press (`UiApp::back`).
+            pub back: bool,
         }
 
         #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
@@ -186,6 +190,12 @@ macro_rules! host {
                 self.rt.lock().unwrap().pointer(phase, x, y)
             }
 
+            /// System back (Android back press, iOS edge swipe). True if the app went back; false
+            /// when it has nothing to go back to, so the host lets the system handle the gesture.
+            pub fn back(&self) -> bool {
+                self.rt.lock().unwrap().back()
+            }
+
             /// Mouse wheel / trackpad scroll at a point, in points toward the content's end (positive
             /// `dy` scrolls down, positive `dx` right). True if something scrolled.
             pub fn wheel(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
@@ -265,12 +275,12 @@ macro_rules! host {
                 self.rt.lock().unwrap().is_animating()
             }
 
-            /// `is_animating`, `wants_keyboard` and `is_dark` in one call.
+            /// `is_animating`, `wants_keyboard`, `is_dark` and "can go back" in one call.
             pub fn status(&self) -> HostStatus {
                 let mut rt = self.rt.lock().unwrap();
                 let animating = rt.is_animating();
                 let keyboard = rt.wants_keyboard();
-                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app) }
+                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app), back: $crate::App::back(&rt.app).is_some() }
             }
 
             /// Debug aid for screenshots (`-autoplay N`).
@@ -288,7 +298,7 @@ macro_rules! host {
                 self.rt.lock().unwrap().perform(id)
             }
 
-            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`, `wheel x y dx dy`.
+            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`, `wheel x y dx dy`, `back`.
             pub fn run_command(&self, line: String) -> String {
                 self.rt.lock().unwrap().run_command(&line)
             }

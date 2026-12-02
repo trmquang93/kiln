@@ -10,10 +10,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -144,6 +144,10 @@ impl<A: App> Runtime<A> {
             "keyboard": focus.is_some(),
             "state": self.app.state(),
         });
+        // The system back action (what a back press does), so agents know `back` / `do <id>` works here.
+        if let Some(b) = self.app.back() {
+            out["back"] = json!(A::action_id(&b));
+        }
         // Swipes work wherever the app reacts to them; list them so agents discover them.
         if A::handles_swipes() {
             let list = out["actions"].as_array_mut().unwrap();
@@ -203,7 +207,8 @@ impl<A: App> Runtime<A> {
             return json!({ "ok": false, "error": format!("unknown action '{id}'"), "available": available }).to_string();
         };
         let wanted = A::action_id(&action);
-        if !available.contains(&wanted) {
+        // The system back action is always allowed (the host's back press does not need a button).
+        if !available.contains(&wanted) && self.app.back().as_ref() != Some(&action) {
             return json!({ "ok": false, "error": format!("'{wanted}' is not available on the {} screen right now", self.app.screen()), "available": available }).to_string();
         }
         self.dispatch(action);
@@ -231,6 +236,7 @@ impl<A: App> Runtime<A> {
             "key" => self.key_command(args.first().unwrap_or(&"")),
             "scroll" => self.scroll_command(&args),
             "wheel" => self.wheel_command(&args),
+            "back" => self.back_command(),
             #[cfg(feature = "render")]
             "screenshot" => self.screenshot_command(&args),
             #[cfg(not(feature = "render"))]
@@ -303,6 +309,18 @@ impl<A: App> Runtime<A> {
         };
         self.scroll_to(&id, target);
         json!({ "ok": true, "area": id, "offset": round1(self.scroll_offset(&id)), "max_offset": round1(max) }).to_string()
+    }
+
+    /// `back`: the system back press (what Android's back button and the iOS edge swipe do).
+    fn back_command(&mut self) -> String {
+        self.settle();
+        let went = self.back();
+        self.settle();
+        if went {
+            json!({ "ok": true, "screen": self.app.screen() }).to_string()
+        } else {
+            json!({ "ok": false, "error": format!("nothing to go back to on the {} screen (the host would leave the app)", self.app.screen()) }).to_string()
+        }
     }
 
     /// `wheel <x> <y> <dx> <dy>`: a wheel / trackpad event at a point (positive = toward the end).

@@ -55,8 +55,8 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 
 | Path | What |
 |---|---|
-| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
-| `examples/counter/` | smallest app (tabs, toggle) |
+| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, navigation stack, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
+| `examples/counter/` | smallest app (tabs, toggle, a pushed details screen) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
@@ -107,7 +107,7 @@ KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bu
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
-`is_animating`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
+`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
 copy an example crate, point its `Cargo.toml` at `kiln`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
@@ -176,6 +176,24 @@ Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views
 canvas from it, only while VoiceOver / TalkBack is on. A plain struct, not `accesskit`: it is a large dependency with
 no iOS adapter, and hosts only need a flat list. Not built: selectable text, merging wrapped lines into one paragraph
 element, live-region announcements.
+
+## Navigation
+
+`kiln::Nav<S>` is a stack of screens (`S` is your own screen type) kept in the app's state: `nav.push(screen, cx)`,
+`nav.pop(cx)`, `nav.replace(screen, cx)`, `nav.pop_to_root(cx)`, `nav.top()`, `nav.depth()`. In `view`,
+`nav.show(ui, |ui, screen| ..)` draws the top screen, or both screens while a transition runs: push and pop slide
+(the lower screen moves 30% and dims), replace cross-fades, 280 ms. A transition is a pure function of the Rust clock
+(`describe` / `perform` fast-forward it), and the screen on its way out is drawn but has no taps, accessibility nodes or
+fields, while the top screen's move with its pixels, so `describe()` and hit-testing agree with what is drawn at any
+instant. Give each screen its own scroll-area and text-field ids.
+
+Back is an ordinary action with a stable id: override `App::back` to return it (`nav.can_pop().then_some(Action::Back)`)
+and `do Back` works. `describe()` then lists `"back": "Back"`, `do Back` is allowed even without a button on screen, and
+the reflex command `back` is the system back press. Hosts forward the system back through `UiApp::back()` (false = nothing
+to go back to; the host lets the system handle it) and `HostStatus.back`: the Android back press (`BackHandler`, enabled
+only while Rust can go back) and the iOS edge swipe from the left (a screen-edge pan that calls `back()` once it is
+released) do exactly what the Back button does. The swipe pops with the normal slide; it does not yet follow the finger.
+`examples/counter` pushes a Details screen from Settings.
 
 ## Performance vs native
 
@@ -258,5 +276,5 @@ Ordered by how much each helps "agent builds, human verifies the result".
    see Accessibility).
 3. Scrolling extras: variable-height virtualized rows; a gesture arena to replace the fixed tap/scroll slop
    (horizontal areas, overscroll bounce and wheel/trackpad are done, see Scrolling).
-4. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+4. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch), haptics, system APIs via a plugin trait.
 5. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

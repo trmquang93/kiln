@@ -1,5 +1,5 @@
 use counter::Counter;
-use kiln::{DrawCmd, Insets, Phase, Rect, Runtime};
+use kiln::{App, DrawCmd, Insets, Phase, Rect, Runtime};
 use serde_json::Value;
 
 fn app() -> Runtime<Counter> {
@@ -339,4 +339,161 @@ fn the_a11y_command_prints_just_the_tree() {
     let typed = a.accessibility();
     assert_eq!(typed.len(), v["nodes"].as_array().unwrap().len());
     assert_eq!(typed[3].action.as_deref(), Some("Decrement"));
+}
+
+// ---- navigation: Settings > Details is pushed on a stack; Back (button, system back) pops it ----
+
+const NAV_MS: u64 = 280;
+
+fn action_ids(rt: &mut Runtime<Counter>) -> Vec<String> {
+    ls(rt)["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap().to_string()).collect()
+}
+
+/// A counter at 3 on the Settings tab, with a pinned clock so transitions can be stepped.
+fn at_settings(w: f32, h: f32, insets: Insets) -> Runtime<Counter> {
+    let mut rt = Runtime::<Counter>::new("");
+    rt.resize(w, h, insets);
+    for id in ["Increment", "Increment", "Increment", "Tab:Settings"] {
+        ok(&mut rt, id);
+    }
+    rt.clock.set(10_000);
+    rt
+}
+
+fn tap_at(rt: &mut Runtime<Counter>, (x, y): (f32, f32)) {
+    rt.pointer(Phase::Down, x, y);
+    rt.pointer(Phase::Up, x, y);
+}
+
+fn hit_rect(rt: &mut Runtime<Counter>, id: &str) -> Option<Rect> {
+    rt.frame().hits.iter().find(|h| h.action().is_some_and(|a| Counter::action_id(a) == id)).map(|h| h.rect)
+}
+
+fn text_rect(rt: &mut Runtime<Counter>, text: &str) -> Option<Rect> {
+    rt.frame().cmds.iter().find_map(|c| match c {
+        DrawCmd::Text { text: t, x, y, w, h, .. } if t == text => Some(Rect::new(*x, *y, *w, *h)),
+        _ => None,
+    })
+}
+
+#[test]
+fn details_is_pushed_and_back_pops_it_through_describe_and_perform() {
+    let mut a = app();
+    ok(&mut a, "Increment");
+    ok(&mut a, "Tab:Settings");
+    assert!(ls(&mut a).get("back").is_none(), "nothing to go back to on the root");
+    ok(&mut a, "Details");
+    let d = ls(&mut a);
+    assert_eq!((d["screen"].as_str(), d["state"]["depth"].as_u64(), d["back"].as_str()), (Some("Details"), Some(2), Some("Back")));
+    assert!(d["texts"].as_array().unwrap().iter().any(|t| t == "Count: 1"));
+    assert_eq!(action_ids(&mut a), ["Back"], "only the top screen is actionable: no tabs, no Increment");
+    let r: Value = serde_json::from_str(&a.perform("Increment")).unwrap();
+    assert_eq!(r["ok"], false, "{r}");
+    ok(&mut a, "Back");
+    let d = ls(&mut a);
+    assert_eq!((d["screen"].as_str(), d["state"]["depth"].as_u64()), (Some("Settings"), Some(1)), "back on the tab it left");
+    assert!(action_ids(&mut a).contains(&"Details".to_string()));
+}
+
+#[test]
+fn the_system_back_press_pops_and_at_the_root_it_is_refused() {
+    let mut a = app();
+    let r: Value = serde_json::from_str(&a.run_command("back")).unwrap();
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(!a.back(), "the host would leave the app");
+    ok(&mut a, "Tab:Settings");
+    ok(&mut a, "Details");
+    assert_eq!(ls(&mut a)["screen"], "Details");
+    let r: Value = serde_json::from_str(&a.run_command("back")).unwrap();
+    assert_eq!((r["ok"].clone(), r["screen"].clone()), (true.into(), "Settings".into()));
+    ok(&mut a, "Details");
+    assert!(a.back(), "the typed call the hosts use");
+    assert_eq!(ls(&mut a)["screen"], "Settings");
+}
+
+#[test]
+fn a_push_slides_in_on_the_rust_clock_and_only_the_new_screen_is_tappable() {
+    for (name, w, h, insets) in SIZES {
+        let mut a = at_settings(w, h, insets);
+        let details = hit_rect(&mut a, "Details").unwrap();
+        let tab = hit_rect(&mut a, "Tab:Counter").unwrap();
+        tap_at(&mut a, details.center());
+        assert!(a.is_animating(), "{name}");
+        // First instant: the new screen is still fully off to the right, nothing of it is tappable.
+        assert!(hit_rect(&mut a, "Back").is_none(), "{name}");
+        a.clock.skip(NAV_MS / 2);
+        let back = hit_rect(&mut a, "Back").unwrap_or_else(|| panic!("{name}: no Back mid-transition"));
+        assert!(back.x > insets.left + 16.0 + 1.0, "{name}: still sliding in: {back:?}");
+        let label = text_rect(&mut a, "‹ Back").unwrap();
+        assert_eq!(label, back, "{name}: the tap region is where the pixels are");
+        // The Settings screen is drawn under it but dead: no Details / tab taps while it leaves.
+        assert!(text_rect(&mut a, "Dark mode").is_some(), "{name}: old screen still drawn");
+        assert!(hit_rect(&mut a, "Details").is_none() && hit_rect(&mut a, "Tab:Counter").is_none() && hit_rect(&mut a, "ToggleDark").is_none(), "{name}");
+        tap_at(&mut a, tab.center());
+        assert_eq!(ls_screen(&mut a), "Details", "{name}: a tap on the old tab bar does nothing");
+        // Settled: at rest at its final place.
+        a.clock.skip(NAV_MS);
+        assert!(!a.is_animating(), "{name}");
+        let at_rest = hit_rect(&mut a, "Back").unwrap();
+        assert_eq!(at_rest.x, insets.left + 16.0, "{name}");
+        assert!(text_rect(&mut a, "Dark mode").is_none(), "{name}: the old screen is gone");
+        tap_at(&mut a, tab.center());
+        assert_eq!(ls_screen(&mut a), "Details", "{name}: still nothing under the pointer");
+        assert_eq!(ls(&mut a)["state"]["count"], 3, "{name}");
+    }
+}
+
+/// Screen name without fast-forwarding the clock (`describe` settles).
+fn ls_screen(rt: &mut Runtime<Counter>) -> String {
+    rt.app.screen()
+}
+
+#[test]
+fn a_pop_slides_out_and_the_screen_below_is_live_where_it_is_drawn() {
+    for (name, w, h, insets) in SIZES {
+        let mut a = at_settings(w, h, insets);
+        let rest = hit_rect(&mut a, "ToggleDark").unwrap();
+        ok(&mut a, "Details");
+        let back = hit_rect(&mut a, "Back").unwrap();
+        tap_at(&mut a, back.center());
+        assert_eq!(ls_screen(&mut a), "Settings", "{name}");
+        a.clock.skip(NAV_MS / 2);
+        // The Settings screen slides back in (slightly left of rest) and is tappable at its drawn place.
+        let sw = hit_rect(&mut a, "ToggleDark").unwrap();
+        assert_eq!(text_rect(&mut a, "Dark mode").map(|r| r.y), Some(sw.y), "{name}");
+        assert!(sw.x < rest.x && sw.x > rest.x - 0.3 * w, "{name}: parallax from the left: {sw:?} vs rest {rest:?}");
+        // The Details screen slides out to the right: drawn, not tappable.
+        let gone = text_rect(&mut a, "‹ Back").unwrap_or_else(|| panic!("{name}: popped screen not drawn"));
+        assert!(gone.x > insets.left + 16.0, "{name}: {gone:?}");
+        assert!(hit_rect(&mut a, "Back").is_none(), "{name}");
+        // Tapping the live Settings screen mid-pop toggles dark mode.
+        tap_at(&mut a, sw.center());
+        a.clock.skip(NAV_MS);
+        assert_eq!(ls(&mut a)["dark"], true, "{name}");
+        assert!(text_rect(&mut a, "‹ Back").is_none(), "{name}");
+    }
+}
+
+#[test]
+fn the_details_screen_fits_every_size_and_every_node_is_a_listed_action() {
+    for (name, w, h, insets) in SIZES {
+        let mut a = at_settings(w, h, insets);
+        ok(&mut a, "Details");
+        let d = ls(&mut a);
+        let back = rect(&d["actions"][0]["rect"]);
+        let safe = Rect::new(insets.left, insets.top, w - insets.left - insets.right, h - insets.top - insets.bottom);
+        assert!(back.x >= safe.x && back.y >= safe.y && back.right() <= safe.right() && back.bottom() <= safe.bottom(), "{name}: {back:?} outside {safe:?}");
+        assert!(back.w >= 28.0 && back.h >= 28.0, "{name}");
+        let nodes = d["nodes"].as_array().unwrap();
+        let actionable: Vec<&Value> = nodes.iter().filter(|n| n["action"].is_string()).collect();
+        assert_eq!(actionable.len(), 1, "{name}: {nodes:?}");
+        assert_eq!((actionable[0]["action"].as_str(), actionable[0]["rect"].clone()), (Some("Back"), d["actions"][0]["rect"].clone()), "{name}");
+        let texts: Vec<&str> = d["texts"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
+        assert_eq!(texts, ["‹ Back", "Details", "Count: 3", "Dark mode: off"], "{name}");
+        // A real tap at the Back button's centre goes back, at any size.
+        let (x, y) = back.center();
+        a.pointer(Phase::Down, x, y);
+        a.pointer(Phase::Up, x, y);
+        assert_eq!(ls(&mut a)["screen"], "Settings", "{name}");
+    }
 }
