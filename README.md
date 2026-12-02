@@ -60,6 +60,7 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
+| `tools/kiln-cli/` | the `kiln` command: `new`, `build`, `dev`, `agent` (see [CLI](#cli)) |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
 ## Try it (no simulator)
@@ -206,17 +207,36 @@ and fixed controls keep their tappable size. Solve into `ui.safe` or `ui.safe_ed
 on a typo). `counter` and `todo` use it. Cost: about 130-145 KB on a stripped, LTO, size-optimised arm64 library, and
 roughly 13 µs per `todo` frame on a laptop.
 
+## CLI
+
+`cargo install --path tools/kiln-cli` installs `kiln` (or `cargo run -q -p kiln-cli --bin kiln -- <args>`). It is built for
+agents: no prompts, `--json` prints exactly one JSON object on stdout (tool output goes to stderr), exit code 0 ok /
+1 failed / 2 bad usage; a failed JSON result has `step` and `log_tail`.
+
+```bash
+kiln new demo [--bundle-id com.acme.demo] [--dest DIR]   # iOS + Android project around the counter app (runs the skill's scaffold.sh)
+cd demo
+kiln build ios [--release]        # Rust core + bindings, xcodegen, xcodebuild -> build/xcode/.../Demo.app (simulator, arm64)
+kiln build android [--release]    # Rust core + bindings, Gradle -> android/app/build/outputs/apk/.../app-debug.apk
+kiln dev ios --device <udid|name> --then "do Increment; ls"   # rebuild, reinstall, relaunch, then run agent commands
+kiln agent ios "ls" --device <udid>                          # send commands to the running app, print the replies
+```
+
+Limits: `kiln dev` is rebuild + reinstall + relaunch, **not hot reload** (the Rust core is linked into the app, so new
+code needs a new binary; app state resets, use `--then` to replay a few commands). It never guesses between several
+booted simulators / attached devices and says so. `--device` for iOS builds for iPhone and needs a signing team
+(not exercised). `new` and the scaffold are macOS-only for now.
+
 ## Roadmap (not built yet)
 
 Ordered by how much each helps "agent builds, human verifies the result".
 
 1. **Real text layout** (shaping, fonts, RTL) in Rust (e.g. `cosmic-text` / `parley`), so the headless PNG matches the
    device and the approximate glyph width goes away.
-2. **CLI**: `kiln new`, `kiln dev` (rebuild + hot reload into a running app via the inbox), `kiln build ios|android`.
-3. **Accessibility tree** from the same frame the agent API reads (e.g. `accesskit`; VoiceOver / TalkBack), plus
+2. **Accessibility tree** from the same frame the agent API reads (e.g. `accesskit`; VoiceOver / TalkBack), plus
    selectable text. Doubles as a second check for agents.
-4. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
-5. Scrolling extras: horizontal areas, overscroll bounce (Flutter-style simulations), wheel/trackpad, variable-height
+3. **Agent docs**: an `AGENTS.md` / skill describing the API, the `describe`/`perform` loop and the flow-test pattern.
+4. Scrolling extras: horizontal areas, overscroll bounce (Flutter-style simulations), wheel/trackpad, variable-height
    virtualized rows; a gesture arena to replace the fixed tap/scroll slop.
-6. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-7. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
+5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
+6. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

@@ -1,0 +1,13 @@
+[package]
+name = "kiln-cli"
+version = "0.1.0"
+edition = "2021"
+description = "The `kiln` command: scaffold, build and run kiln apps for iOS and Android (scriptable, --json)."
+publish = false
+
+[[bin]]
+name = "kiln"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }

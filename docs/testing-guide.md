@@ -4,7 +4,7 @@ How to run and test kiln apps without getting stuck. Code and tests are the sour
 
 ## 1. Set up
 - Rust toolchain on `PATH` (on this Mac: `export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"`). Headless work needs nothing else: no simulator, no Xcode.
-- Device runs need a project scaffolded by `skills/rust-core-mobile/scripts/scaffold.sh --ui canvas` (see its `SKILL.md` for prerequisites). Scaffold plus `cargo test` in the new crate was run; building the iOS/Android projects was not exercised.
+- Device runs need a project scaffolded by `skills/rust-core-mobile/scripts/scaffold.sh --ui canvas` (see its `SKILL.md` for prerequisites). Scaffold plus `cargo test` in the new crate, and the iOS/Android builds through `kiln` (section 7), were run.
 
 ## 2. Drive an app headless (the default way)
 `cargo run -q -p <app> --bin <app>-reflex -- -c "cmd; cmd"` where `<app>` is `counter`, `todo` or `game2048`.
@@ -38,3 +38,8 @@ Not exercised in this session; recipe from `README.md` ("On a device"). A runnin
 - The PNG is not a device screenshot: shapes, clips and icons match the hosts, but text uses the project's own font file (`<app crate>/assets/fonts/`, or `--fonts DIR` / `KILN_FONTS`; no font there means `screenshot` replies `ok:false` saying so) with its own metrics (glyph shapes, widths and baseline differ slightly; symbols Inter lacks, e.g. emoji, show as a stand-in square). Compare layout and colors, not text pixels. It has no status bar or system chrome (insets are just empty space).
 - `screenshot` needs kiln's `render` feature: on by default in the examples and the scaffolded crate; an app built with `--no-default-features` (device builds) answers `ok:false` to it.
 - If a simulator, emulator or device is not available, report "inconclusive", not "done".
+## 7. The `kiln` CLI (scaffold, build, dev)
+- Run it from the repo: `cargo run -q -p kiln-cli --bin kiln -- <args>`, or `cargo build -p kiln-cli` and use `target/debug/kiln`. `kiln <command> --help` lists flags. Add `--json` for one JSON object on stdout; tool output is on stderr; exit 0 ok, 1 failed, 2 usage.
+- End-to-end check (verified: iOS simulator and Android build; Android install/launch/inbox not exercised): `cd $(mktemp -d) && kiln new demo && cd demo && kiln build ios && kiln build android`, then `(cd demo && cargo test)` for the generated flow tests. Scaffold outside the repo: inside it Cargo reports a workspace clash.
+- `kiln dev ios --device <udid|name> --then "ls"` rebuilds, reinstalls, relaunches and returns the `ls` JSON; a Rust edit round trip took about 20 s on a warm simulator. Always pass `--device` when other simulators or devices are in use: without it kiln takes the only booted one, or refuses if there are several.
+- `kiln build android` needs `android/gradlew` (the scaffold creates it when Gradle is installed), JDK 21 (found via `JAVA_HOME` or `java_home -v 21`) and the NDK; missing prerequisites are reported together in one error.
