@@ -12,7 +12,7 @@ semantic, deterministic API, because the same Rust code that draws the screen al
 
 | An agent needs to | kiln gives it |
 |---|---|
-| **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
+| **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `nodes` (accessibility tree), `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
 | **Act** | `do <action id>` (stable string ids), `tap` / `drag` / `swipe` through real hit-testing, `focus` / `type` / `key` for text, `scroll`. Asking for something not on screen is refused and the reply lists what *is* available. |
 | **Wait** | It never has to. Rust owns the clock, animations are pure functions of time, and `describe` / `perform` fast-forward them. Tests and agents run in microseconds and are fully deterministic. |
 | **Run anywhere** | Headless CLI (`cargo run -p <app>-reflex -- -c "..."`) on a laptop or CI; on a device the same commands go through `agent-in.txt` / `agent-out.txt`. |
@@ -115,10 +115,23 @@ values. `ui.safe_edges(Edges::TOP | Edges::RIGHT)` respects only the chosen edge
 `HORIZONTAL`, `ALL`, `NONE`). For edge-to-edge lists give `scroll_area_padded` / `list_padded` the full-bleed
 rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars but rests clear of them.
 
+## Accessibility
+
+Every widget registers an accessibility node in the same call that draws and hit-tests it (`Ui.nodes`), and visible
+text becomes `text` nodes, so what is drawn = tappable = described = accessible. Roles: `button`, `checkbox`,
+`switch`, `text`, `textfield`, `scrollarea`; each node has `label`, `rect`, `enabled`, `focused`, and where it
+applies `checked`, `selected`, `value`, `action` (the id to `perform`), `id`, `offset` / `max_offset`. Nodes come in reading
+order; clipped or scrolled-out content is left out. Raw `ui.hit` takes its label from the text drawn inside it;
+`ui.hit_labeled` / `ui.hit_checkbox` say more ("Delete Buy milk"). Agents: `describe()["nodes"]` or `reflex -c a11y`.
+Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views lay invisible native elements over the
+canvas from it, only while VoiceOver / TalkBack is on. A plain struct, not `accesskit`: it is a large dependency with
+no iOS adapter, and hosts only need a flat list. Not built: selectable text, merging wrapped lines into one paragraph
+element, live-region announcements.
+
 ## Roadmap (not built yet)
 
 1. Scrolling extras: horizontal areas, overscroll bounce, wheel/trackpad, variable-height virtualized rows.
-2. **Accessibility tree** from the same frame the agent API reads (VoiceOver / TalkBack), plus selectable text.
+2. Selectable text, paragraph-level accessibility elements, announcements (the accessibility tree itself is built, see above).
 3. **Real text layout** (shaping, fonts, RTL): either host-measured callbacks or a Rust text engine.
 4. **Declarative layout** (flex-style `Row`/`Column`/`Spacer`) on top of the rect helpers.
 5. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.

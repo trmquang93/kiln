@@ -128,13 +128,13 @@ impl App for Todo {
                 let s = 26.0 * fill;
                 ui.fill(Rect::new(boxr.x + (26.0 - s) / 2.0, boxr.y + (26.0 - s) / 2.0, s, s), 8.0, accent);
             }
-            ui.hit(Rect::new(row.x, row.y, row.w - 64.0, row.h), Action::Toggle(t.id));
+            ui.hit_checkbox(Rect::new(row.x, row.y, row.w - 64.0, row.h), &t.title, t.done, Action::Toggle(t.id));
 
             let color = if t.done { with_alpha(theme_text, 0.45) } else { theme_text };
             ui.text(t.title.clone(), Rect::new(boxr.right() + 14.0, row.y, row.w - 120.0, row.h), 17.0, false, color, TextAlign::Left);
             let del = Rect::new(row.right() - 56.0, row.y, 56.0, row.h);
             ui.text("✕", del, 16.0, false, theme_muted, TextAlign::Center);
-            ui.hit(del, Action::Delete(t.id));
+            ui.hit_labeled(del, &format!("Delete {}", t.title), Action::Delete(t.id));
         });
 
         // Footer action pinned to the bottom of the safe area.

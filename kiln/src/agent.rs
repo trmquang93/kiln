@@ -8,7 +8,7 @@ use crate::runtime::Runtime;
 use crate::ui::Target;
 use serde_json::{json, Value};
 
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -37,7 +37,7 @@ pub fn split_commands(script: &str) -> Vec<String> {
 }
 
 /// The draw commands that can actually be seen: everything outside the active clip is dropped.
-fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
+pub(crate) fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
     let mut clips: Vec<Rect> = Vec::new();
     let mut out = Vec::new();
     for c in cmds {
@@ -68,7 +68,7 @@ fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
 impl<A: App> Runtime<A> {
     /// JSON: `screen`, `dark`, visible `texts`, available `actions` (id, label, rect), `fields`
     /// (text fields: id, value, focused), `scrolls` (areas: offset, content/viewport height),
-    /// `keyboard` and `state`.
+    /// `nodes` (the accessibility tree, see `a11y`), `keyboard` and `state`.
     pub fn describe(&mut self) -> String {
         self.settle();
         let frame = self.frame();
@@ -120,6 +120,7 @@ impl<A: App> Runtime<A> {
                 })
             })
             .collect();
+        let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
         let mut out = json!({
             "screen": self.app.screen(),
             "dark": self.app.dark(),
@@ -127,6 +128,7 @@ impl<A: App> Runtime<A> {
             "actions": actions,
             "fields": fields,
             "scrolls": scrolls,
+            "nodes": nodes,
             "keyboard": focus.is_some(),
             "state": self.app.state(),
         });
@@ -138,6 +140,12 @@ impl<A: App> Runtime<A> {
             }
         }
         out.to_string()
+    }
+
+    /// JSON: the accessibility tree alone (`nodes`, see `a11y::A11yNode`).
+    fn a11y_json(&mut self) -> String {
+        let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
+        json!({ "screen": self.app.screen(), "nodes": nodes }).to_string()
     }
 
     fn available_ids(&mut self) -> Vec<String> {
@@ -201,6 +209,7 @@ impl<A: App> Runtime<A> {
         let args: Vec<&str> = rest.split_whitespace().collect();
         match cmd {
             "ls" | "state" => self.describe(),
+            "a11y" => self.a11y_json(),
             "do" => self.perform(&args.join(" ")),
             "swipe" => self.perform(&format!("Swipe:{}", args.first().unwrap_or(&""))),
             "tap" | "drag" => self.pointer_command(cmd, &args),

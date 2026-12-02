@@ -165,3 +165,23 @@ fn new_game_action_is_listed_and_parses_leniently() {
     assert_eq!(Game2048::parse_action("NewGame"), Some(Action::NewGame));
     assert_eq!(Game2048::parse_action("nope"), None);
 }
+
+#[test]
+fn tiles_and_score_are_text_nodes_and_the_button_is_a_button_on_every_size() {
+    for (w, h) in [(393.0, 852.0), (360.0, 640.0), (852.0, 393.0), (320.0, 480.0)] {
+        let mut a = Runtime::<Game2048>::new("");
+        a.resize(w, h, if w > h { Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 } } else { INSETS });
+        let d = ls(&mut a);
+        let nodes = d["nodes"].as_array().unwrap();
+        let labels = |role: &str| -> Vec<&str> { nodes.iter().filter(|n| n["role"] == role).map(|n| n["label"].as_str().unwrap()).collect() };
+        assert_eq!(labels("button"), ["New game"], "{w}x{h}");
+        let texts = labels("text");
+        for v in board(&d).iter().filter(|v| **v != 0) {
+            assert!(texts.contains(&v.to_string().as_str()), "{v} is spoken on {w}x{h}: {texts:?}");
+        }
+        assert!(texts.contains(&"SCORE") && texts.contains(&"2048"), "{texts:?}");
+        let b = nodes.iter().find(|n| n["role"] == "button").unwrap();
+        assert_eq!(b["action"], "NewGame");
+        assert!(b["rect"].as_array().unwrap().iter().all(|v| v.as_f64().unwrap() >= 0.0));
+    }
+}

@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var keyboard = false
     /// Height the on-screen keyboard covers (SwiftUI does not count it as a safe-area inset here).
     @State private var keyboardHeight: CGFloat = 0
+    /// Rust builds the accessibility tree only while VoiceOver is on.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
     init() {
         let app = UiApp(dataDir: ContentView.dataDir())
@@ -51,6 +53,10 @@ struct ContentView: View {
                             send(.up, v.location)
                         }
                 )
+                // VoiceOver: Rust's accessibility nodes as invisible native elements over the canvas.
+                .overlay(alignment: .topLeading) {
+                    if voiceOver { accessibilityLayer }
+                }
                 // Hidden view that owns the keyboard: Rust decides when it is needed.
                 .background(KeyCatcher(active: keyboard, onText: { if app.textInput(text: $0) { frame += 1 }; sync() }, onKey: { if app.key(key: $0) { frame += 1 }; sync() })
                     .frame(width: 1, height: 1).opacity(0.01))
@@ -82,6 +88,39 @@ struct ContentView: View {
             .ignoresSafeArea()
         }
         .preferredColorScheme(dark ? .dark : .light)
+    }
+
+    private var accessibilityLayer: some View {
+        _ = frame
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(app.accessibility().enumerated()), id: \.offset) { _, n in element(n) }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// One Rust accessibility node as an invisible element at its rect. Only nodes with an action
+    /// get one (an action makes VoiceOver call the element a button).
+    @ViewBuilder private func element(_ n: A11yNode) -> some View {
+        let base = Color.clear
+            .frame(width: CGFloat(n.w), height: CGFloat(n.h))
+            .offset(x: CGFloat(n.x), y: CGFloat(n.y))
+            .accessibilityElement()
+            .accessibilityLabel(n.label)
+            .accessibilityValue(n.value ?? n.checked.map { $0 ? "on" : "off" } ?? "")
+            .accessibilityAddTraits(n.role == .text ? .isStaticText : [])
+            .accessibilityAddTraits(n.selected == true ? .isSelected : [])
+        if let id = n.action, n.enabled {
+            base.accessibilityAction { _ = app.perform(id: id); frame += 1; sync() }
+        } else if n.role == .scrollArea, let id = n.id {
+            base.accessibilityScrollAction { edge in
+                _ = app.runCommand(line: "scroll \(id) by \(edge == .top ? -n.h * 0.8 : n.h * 0.8)")
+                frame += 1
+            }
+        } else if n.role == .button {
+            base.accessibilityAddTraits(.isButton).disabled(true)  // dimmed, not tappable
+        } else {
+            base
+        }
     }
 
     /// Matches the status bar to the theme Rust picked.

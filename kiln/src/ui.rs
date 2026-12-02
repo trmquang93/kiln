@@ -1,5 +1,6 @@
 //! Immediate-mode UI. A widget draws and registers its tappable region in one call, so what is
 //! drawn and what can be tapped cannot disagree.
+use crate::a11y::{Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
 use crate::theme::{with_alpha, Theme};
@@ -94,6 +95,8 @@ pub enum ButtonKind {
 pub struct Ui<A> {
     pub cmds: Vec<DrawCmd>,
     pub hits: Vec<Hit<A>>,
+    /// Accessibility nodes, registered by the same widget calls that draw and hit-test.
+    pub nodes: Vec<Node<A>>,
     pub theme: Theme,
     /// Whole view, including areas under the notch and home indicator.
     pub viewport: Rect,
@@ -127,6 +130,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         Ui {
             cmds: Vec::with_capacity(64),
             hits: Vec::new(),
+            nodes: Vec::new(),
             theme,
             viewport,
             safe,
@@ -171,8 +175,31 @@ impl<A: Clone + PartialEq> Ui<A> {
     }
 
     /// Makes a region tappable. Later hits are on top and win.
+    /// Its accessibility label is the text drawn inside it; use `hit_labeled` to say more.
     pub fn hit(&mut self, r: Rect, action: A) {
-        self.hits.push(Hit { rect: r, target: Target::Action(action) });
+        self.interactive(Node::new(Role::Button, r), Target::Action(action));
+    }
+
+    /// `hit` with an explicit accessibility label (e.g. "Delete Buy milk" for a bare "✕").
+    pub fn hit_labeled(&mut self, r: Rect, label: &str, action: A) {
+        let mut n = Node::new(Role::Button, r);
+        n.label = Some(label.to_string());
+        self.interactive(n, Target::Action(action));
+    }
+
+    /// `hit` for a check box row: accessibility says "checkbox", the label, and whether it is checked.
+    pub fn hit_checkbox(&mut self, r: Rect, label: &str, checked: bool, action: A) {
+        let mut n = Node::new(Role::Checkbox, r);
+        n.label = Some(label.to_string());
+        n.checked = Some(checked);
+        self.interactive(n, Target::Action(action));
+    }
+
+    /// Registers a tappable region and its accessibility node together.
+    fn interactive(&mut self, mut node: Node<A>, target: Target<A>) {
+        self.hits.push(Hit { rect: node.rect, target: target.clone() });
+        node.target = Some(target);
+        self.nodes.push(node);
     }
 
     pub fn is_pressed(&self, action: &A) -> bool {
@@ -240,7 +267,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         let a = if self.is_pressed(&action) { 0.8 } else { 1.0 };
         self.fill(r, 14.0, with_alpha(bg, a));
         self.text(label, r, 17.0, true, fg, TextAlign::Center);
-        self.hit(r, action);
+        self.hit_labeled(r, label, action);
     }
 
     /// A card row with a label on the left and an on/off switch on the right; tapping anywhere toggles.
@@ -253,7 +280,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.fill(track, 15.0, if on { track_on } else { with_alpha(track_off, 0.5) });
         let knob_x = if on { track.right() - 27.0 } else { track.x + 3.0 };
         self.fill(Rect::new(knob_x, track.y + 3.0, 24.0, 24.0), 12.0, 0xFFFFFFFF);
-        self.hit(r, action);
+        let mut n = Node::new(Role::Switch, r);
+        n.label = Some(label.to_string());
+        n.checked = Some(on);
+        self.interactive(n, Target::Action(action));
     }
 
     /// A disabled button: drawn dimmed and NOT tappable (so agents do not see it as an action).
@@ -261,6 +291,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         let (card, muted) = (self.theme.card, self.theme.muted);
         self.fill(r, 14.0, with_alpha(card, 0.6));
         self.text(label, r, 17.0, true, with_alpha(muted, 0.7), TextAlign::Center);
+        let mut n = Node::new(Role::Button, r);
+        n.label = Some(label.to_string());
+        n.enabled = false;
+        self.nodes.push(n);
     }
 
     /// A single-line text field. The app owns `value` and edits it in `App::on_input`; the runtime
@@ -294,7 +328,12 @@ impl<A: Clone + PartialEq> Ui<A> {
             self.fill(Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
         }
         self.fields.push(FieldInfo { id: id.to_string(), rect: r, value: value.to_string() });
-        self.hits.push(Hit { rect: r, target: Target::Focus(id.to_string()) });
+        let mut n = Node::new(Role::TextField, r);
+        n.label = Some(if placeholder.is_empty() { id } else { placeholder }.to_string());
+        n.value = Some(value.to_string());
+        n.focused = focused;
+        n.id = Some(id.to_string());
+        self.interactive(n, Target::Focus(id.to_string()));
     }
 
     /// A vertically scrolling, clipped area. Lay content out inside the rect handed to `content`
@@ -312,7 +351,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         let max = (content_h - r.h).max(0.0);
         let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(0.0, max);
         self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
-        let hit_mark = self.hits.len();
+        let (hit_mark, node_mark) = (self.hits.len(), self.nodes.len());
         content(self, Rect::new(r.x, r.y + pad_top - offset, r.w, content_h - pad_top - pad_bottom));
         self.cmds.push(DrawCmd::PopClip);
         // Taps only count where the content is actually visible.
@@ -323,6 +362,13 @@ impl<A: Clone + PartialEq> Ui<A> {
                 self.hits.push(h);
             }
         }
+        let inner: Vec<Node<A>> = self.nodes.drain(node_mark..).collect();
+        for mut n in inner {
+            if let Some(clipped) = n.rect.intersect(&r) {
+                n.rect = clipped;
+                self.nodes.push(n);
+            }
+        }
         if max > 0.0 {
             let track = Rect::new(r.right() - 5.0, r.y + 2.0, 3.0, (r.h - 4.0).max(0.0));
             let thumb_h = (track.h * r.h / content_h).max(24.0).min(track.h);
@@ -331,6 +377,11 @@ impl<A: Clone + PartialEq> Ui<A> {
             self.fill(Rect::new(track.x, thumb_y, track.w, thumb_h), 1.5, with_alpha(muted, 0.6));
         }
         self.scrolls.push(ScrollInfo { id: id.to_string(), rect: r, content_h, offset });
+        let mut n = Node::new(Role::ScrollArea, r);
+        n.label = Some(id.to_string());
+        n.id = Some(id.to_string());
+        n.scroll = Some((offset, max));
+        self.nodes.push(n);
     }
 
     /// A scrolling list of `count` equal-height rows. Only the rows that are visible are built, so
@@ -363,7 +414,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         let (accent, muted) = (self.theme.accent, self.theme.muted);
         for (r, (label, action, selected)) in strip.columns(tabs.len().max(1), 0.0).into_iter().zip(tabs) {
             self.text(*label, r, 14.0, *selected, if *selected { accent } else { muted }, TextAlign::Center);
-            self.hit(r, action.clone());
+            let mut n = Node::new(Role::Button, r);
+            n.label = Some(label.to_string());
+            n.selected = Some(*selected);
+            self.interactive(n, Target::Action(action.clone()));
         }
         Rect::new(self.safe.x, self.safe.y, self.safe.w, (bar.y - self.safe.y).max(0.0)).inset(16.0)
     }

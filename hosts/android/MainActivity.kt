@@ -17,7 +17,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Box
@@ -38,10 +41,13 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import uniffi.__CRATE__.A11yRole
 import uniffi.__CRATE__.HostKey
 import uniffi.__CRATE__.UiApp
 import uniffi.__CRATE__.DrawCmd
@@ -151,6 +157,24 @@ fun RustView(dataDir: String, autoplay: Int) {
             ),
         )
         for (cmd in app.scene()) draw(cmd, d, images)
+    }
+    // TalkBack: Rust's accessibility nodes as invisible semantic boxes over the canvas (Rust works in dp).
+    val touchExploration = (LocalContext.current.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
+    if (touchExploration) {
+        for (n in remember(frame) { app.accessibility() }) {
+            Box(Modifier.offset(n.x.dp, n.y.dp).size(n.w.dp, n.h.dp).semantics(mergeDescendants = true) {
+                contentDescription = n.label
+                n.value?.let { stateDescription = it }
+                n.checked?.let { toggleableState = if (it) ToggleableState.On else ToggleableState.Off }
+                n.selected?.let { selected = it }
+                if (n.role == A11yRole.SWITCH) role = Role.Switch
+                else if (n.role == A11yRole.CHECKBOX) role = Role.Checkbox
+                else if (n.role == A11yRole.BUTTON || n.role == A11yRole.TEXT_FIELD) role = Role.Button
+                if (!n.enabled) disabled()
+                n.action?.let { id -> if (n.enabled) onClick { app.perform(id); frame++; true } }
+                n.id?.let { id -> if (n.role == A11yRole.SCROLL_AREA) scrollBy { _, y -> app.runCommand("scroll $id by ${y / d}"); frame++; true } }
+            })
+        }
     }
     }
 }

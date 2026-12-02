@@ -185,3 +185,85 @@ fn deleting_rows_shrinks_the_scroll_range() {
     assert_eq!(d["scrolls"][0]["max_offset"], 0.0);
     assert!(sees(&mut a, "Buy milk"));
 }
+
+fn nodes(rt: &mut Runtime<Todo>) -> Vec<Value> {
+    ls(rt)["nodes"].as_array().unwrap().clone()
+}
+
+fn node(rt: &mut Runtime<Todo>, role: &str, label: &str) -> Option<Value> {
+    nodes(rt).into_iter().find(|n| n["role"] == role && n["label"] == label)
+}
+
+#[test]
+fn rows_are_checkboxes_with_state_and_delete_buttons_say_what_they_delete() {
+    let mut a = app();
+    let n = node(&mut a, "checkbox", "Buy milk").unwrap();
+    assert_eq!((n["checked"].as_bool(), n["action"].as_str()), (Some(false), Some("Toggle:1")));
+    assert!(node(&mut a, "button", "Delete Buy milk").is_some_and(|n| n["action"] == "Delete:1"));
+    ok(&mut a, "Toggle:1");
+    assert_eq!(node(&mut a, "checkbox", "Buy milk").unwrap()["checked"], true);
+}
+
+#[test]
+fn text_field_node_tracks_value_and_focus_and_a_disabled_button_has_no_action() {
+    let mut a = app();
+    let f = node(&mut a, "textfield", "What needs doing?").unwrap();
+    assert_eq!((f["value"].as_str(), f["focused"].as_bool(), f["action"].as_str(), f["id"].as_str()), (Some(""), Some(false), Some("Focus:new_task"), Some("new_task")));
+    let add = node(&mut a, "button", "Add").unwrap();
+    assert_eq!((add["enabled"].as_bool(), add.get("action")), (Some(false), None), "nothing typed: Add is described but not actionable");
+    ok(&mut a, "Focus:new_task");
+    cmd(&mut a, "type Call mum");
+    let f = node(&mut a, "textfield", "What needs doing?").unwrap();
+    assert_eq!((f["value"].as_str(), f["focused"].as_bool()), (Some("Call mum"), Some(true)));
+    assert_eq!(node(&mut a, "button", "Add").unwrap()["action"], "Add");
+}
+
+#[test]
+fn a_scroll_area_node_reports_its_range_and_rows_scrolled_out_are_not_nodes() {
+    let mut a = app();
+    add_many(&mut a, 12);
+    let area = node(&mut a, "scrollarea", "tasks").unwrap();
+    assert_eq!(area["offset"], 0.0);
+    assert!(area["max_offset"].as_f64().unwrap() > 300.0);
+    let rows = |a: &mut Runtime<Todo>| nodes(a).iter().filter(|n| n["role"] == "checkbox").map(|n| n["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let before = rows(&mut a);
+    assert!(before.contains(&"Buy milk".to_string()) && !before.contains(&"Item 12".to_string()) && before.len() < 15, "{before:?}");
+    // Every row node sits inside the area, even the half-visible ones (clipped to it).
+    let ar = area["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    for n in nodes(&mut a).iter().filter(|n| n["role"] == "checkbox") {
+        let r = n["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+        assert!(r[1] >= ar[1] - 0.1 && r[1] + r[3] <= ar[1] + ar[3] + 0.1, "{n}");
+    }
+    cmd(&mut a, "scroll tasks bottom");
+    let after = rows(&mut a);
+    assert!(after.contains(&"Item 12".to_string()) && !after.contains(&"Buy milk".to_string()));
+    let area = node(&mut a, "scrollarea", "tasks").unwrap();
+    assert_eq!(area["offset"], area["max_offset"]);
+}
+
+#[test]
+fn the_tree_is_readable_on_small_and_landscape_views() {
+    for (w, h, i) in [
+        (320.0, 568.0, Insets { top: 20.0, ..Default::default() }),
+        (852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+    ] {
+        let mut a = Runtime::<Todo>::new("");
+        a.resize(w, h, i);
+        let d = ls(&mut a);
+        let ns = d["nodes"].as_array().unwrap();
+        for n in ns {
+            let r: Vec<f64> = n["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            assert!(r[0] >= -0.5 && r[1] >= -0.5 && r[0] + r[2] <= w as f64 + 0.5 && r[1] + r[3] <= h as f64 + 0.5, "{n} on {w}x{h}");
+            assert!(!n["label"].as_str().unwrap().is_empty());
+        }
+        // Everything tappable is a node, with the rect `actions` lists.
+        for act in d["actions"].as_array().unwrap().iter().filter(|a| a.get("rect").is_some()) {
+            assert!(ns.iter().any(|n| n["action"] == act["id"] && n["rect"] == act["rect"]), "{act} on {w}x{h}");
+        }
+        // Text that is scrolled or clipped out of view is not described either.
+        // (A glyph inside a button with its own label, like the delete "✕", is replaced by that label.)
+        for t in d["texts"].as_array().unwrap().iter().filter(|t| *t != "✕") {
+            assert!(ns.iter().any(|n| n["label"].as_str().unwrap().split(", ").any(|l| l == t.as_str().unwrap())), "'{t}' on {w}x{h}");
+        }
+    }
+}
