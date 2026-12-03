@@ -106,3 +106,30 @@ final class KilnPluginHostTests: XCTestCase {
         XCTAssertTrue(app.delivered[0][0].json.contains(#""token":5"#))
     }
 }
+
+final class KilnGeometryTests: XCTestCase {
+    private func slot(_ x: Double, _ y: Double, _ w: Double, _ h: Double, visible: (Double, Double, Double, Double)? = nil, live: Bool = true, alpha: Double = 1) -> KilnSlot {
+        let v = visible ?? (x, y, w, h)
+        return KilnSlot(id: "a", ns: "n", kind: "k", x: x, y: y, w: w, h: h, vx: v.0, vy: v.1, vw: v.2, vh: v.3, radius: 12, alpha: alpha, live: live, interactive: true)
+    }
+
+    func testAFullyVisibleSlotIsPlacedAtItsRectWithTheInnerViewAtTheOrigin() {
+        let g = KilnGeometry(slot(16, 287, 361, 240))
+        XCTAssertFalse(g.hidden)
+        XCTAssertTrue(g.outer == (16, 287, 361, 240))
+        XCTAssertTrue(g.inner == (0, 0, 361, 240))
+    }
+
+    func testAScrolledSlotKeepsItsWholeViewAndClipsToTheVisiblePart() {
+        // The top 100 pt are scrolled under a header: the view keeps its size, the outer wrapper shows the rest.
+        let g = KilnGeometry(slot(16, 40, 361, 240, visible: (16, 140, 361, 140)))
+        XCTAssertTrue(g.outer == (16, 140, 361, 140))
+        XCTAssertTrue(g.inner == (0, -100, 361, 240))
+    }
+
+    func testAnOutgoingOrScrolledOutSlotIsHidden() {
+        XCTAssertTrue(KilnGeometry(slot(0, 0, 10, 10, live: false)).hidden)
+        XCTAssertTrue(KilnGeometry(slot(0, 0, 10, 10, visible: (0, 0, 0, 0))).hidden)
+        XCTAssertTrue(KilnGeometry(slot(0, 0, 10, 10, alpha: 0)).hidden)
+    }
+}

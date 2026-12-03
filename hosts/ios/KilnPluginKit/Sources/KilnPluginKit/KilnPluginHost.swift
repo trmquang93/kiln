@@ -14,7 +14,17 @@ public final class KilnPluginHost {
     private let lock = NSLock()
     private var outgoing: [KilnEvent] = []
     private var flushScheduled = false
-    private var contexts: [String: KilnContext] = [:]
+    var contexts: [String: KilnContext] = [:]
+    #if canImport(UIKit)
+    /// The live widgets by slot id (`Widgets.swift`).
+    var widgets: [String: KilnWidget] = [:]
+    /// The platform views of the widget plugins, above the canvas: mount it once, `place` it every frame.
+    public private(set) lazy var native: KilnNativeLayer = {
+        let layer = KilnNativeLayer(frame: .zero)
+        layer.widgetFor = { [unowned self] in self.widgets[$0] }
+        return layer
+    }()
+    #endif
 
     /// Called on the main thread after events were delivered: the host repaints (and syncs).
     public var onWake: () -> Void = {}
@@ -39,7 +49,18 @@ public final class KilnPluginHost {
     }
 
     deinit {
+        #if canImport(UIKit)
+        for w in widgets.values { w.destroy() }
+        #endif
         for p in plugins.values { p.stop() }
+    }
+
+    /// Puts the platform views of the widget plugins at this frame's slots (main thread, no call into Rust).
+    /// The host view calls it with the `Native` entries of `scene()`, right where it paints the canvas.
+    public func place(_ slots: [KilnSlot]) {
+        #if canImport(UIKit)
+        native.place(slots)
+        #endif
     }
 
     /// Runs the calls Rust queued. Pass `status.calls`: with zero it does nothing, not even a call into Rust.
@@ -52,6 +73,12 @@ public final class KilnPluginHost {
         for c in batch {
             log.notice("call \(c.ns, privacy: .public).\(c.op, privacy: .public) token=\(c.token, privacy: .public)")
             if let p = plugins[c.ns] {
+                #if canImport(UIKit)
+                if c.op.hasPrefix("native."), let provider = p as? KilnWidgetProvider {
+                    handleNative(c, provider: provider)
+                    continue
+                }
+                #endif
                 p.call(c)
             } else if c.token != 0 {
                 // Rust only queues calls for registered plugins, so this is a host bug: fail it rather than leave it pending.

@@ -1,0 +1,182 @@
+//! A real native view on screen: a web view (`kiln-webview`) placed by `ui.widget`, in a scrolling page, with a
+//! text field (the keyboard), a pushed screen (navigation) and a counter that only the web view can change.
+//!
+//! This is the phase-3 device app of the native widgets (`docs/plugins.md`, "Plugins with a native widget"):
+//!
+//! * the web view paints a 4 px red frame, so a screenshot and `describe()["natives"][i]["rect"]` can be
+//!   compared pixel for pixel (`docs/testing-guide.md`);
+//! * the page's "Tap me" button posts a message, the app counts it (`state()["taps"]`): a touch inside a native
+//!   view reached the app as an event that changed app state;
+//! * scroll, push / pop, the keyboard and rotation all move the slot, and the view follows.
+//!
+//! Hand-wired: the plugin is listed in `plugins()` and, on a device, in `kiln-plugins.toml` (`kiln plugin add`
+//! writes both once the widget template lands).
+use kiln::layout::{column, item, row};
+use kiln::{App, ButtonKind, Cx, Env, Input, Nav, Plugins, PluginEvent, Ui};
+use kiln_webview::{Web, WebEvent};
+use serde_json::{json, Value};
+
+/// The page the web view shows: a red frame (the alignment probe) and one button that posts a message.
+pub const PAGE: &str = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>\
+<style>html,body{margin:0;height:100%}\
+body{box-sizing:border-box;border:4px solid #e00000;background:#fff;font:600 17px -apple-system,Roboto,sans-serif;\
+display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}\
+button{font:inherit;padding:14px 28px;border:0;border-radius:12px;background:#1a73e8;color:#fff}</style>\
+<p style='margin:0'>Web view</p><button onclick='kiln.postMessage({tap:true})'>Tap me</button>";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    Home,
+    Detail,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// Push the detail screen (a second web view on it).
+    Open,
+    Back,
+    /// What a tap in the web view does, without a finger (agents and tests).
+    Tap,
+    Reset,
+}
+
+pub struct NativeApp {
+    nav: Nav<Screen>,
+    /// Taps the web view reported.
+    pub taps: u32,
+    /// The text field (the keyboard test).
+    pub note: String,
+    /// Every `webview` event the app heard, `id:event`.
+    pub seen: Vec<String>,
+}
+
+const NOTE: &str = "note";
+
+impl App for NativeApp {
+    type Action = Action;
+
+    fn new(_: &Env) -> Self {
+        NativeApp { nav: Nav::new(Screen::Home), taps: 0, note: String::new(), seen: Vec::new() }
+    }
+
+    fn view(&self, ui: &mut Ui<Action>) {
+        self.nav.show(ui, |ui, screen| match screen {
+            Screen::Home => self.home(ui),
+            Screen::Detail => self.detail(ui),
+        });
+    }
+
+    fn update(&mut self, action: Action, cx: &mut Cx) {
+        match action {
+            Action::Open => self.nav.push(Screen::Detail, cx),
+            Action::Back => {
+                self.nav.pop(cx);
+            }
+            Action::Tap => self.taps += 1,
+            Action::Reset => self.taps = 0,
+        }
+    }
+
+    fn on_host(&mut self, ev: PluginEvent, _cx: &mut Cx) -> bool {
+        match WebEvent::parse(&ev) {
+            Some(WebEvent::Message { id, data }) => {
+                self.seen.push(format!("{id}:message"));
+                if data["tap"] == true {
+                    self.taps += 1;
+                }
+                true
+            }
+            Some(e) => {
+                self.seen.push(format!("{}:{}", e.id(), if matches!(e, WebEvent::Loaded { .. }) { "loaded" } else { "blocked" }));
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn on_input(&mut self, field: &str, input: Input, _cx: &mut Cx) -> bool {
+        field == NOTE && !matches!(input, Input::Submit) && input.apply(&mut self.note)
+    }
+
+    fn back(&self) -> Option<Action> {
+        self.nav.can_pop().then_some(Action::Back)
+    }
+
+    fn plugins() -> Plugins {
+        Plugins::builtin()
+            .with(kiln_webview::Webview::new())
+            // kiln:plugins
+    }
+
+    fn action_id(a: &Action) -> String {
+        format!("{a:?}")
+    }
+
+    fn parse_action(id: &str) -> Option<Action> {
+        Some(match id.trim().to_lowercase().as_str() {
+            "open" => Action::Open,
+            "back" => Action::Back,
+            "tap" => Action::Tap,
+            "reset" => Action::Reset,
+            _ => return None,
+        })
+    }
+
+    fn screen(&self) -> String {
+        match self.nav.top() {
+            Screen::Home => "Home".into(),
+            Screen::Detail => "Detail".into(),
+        }
+    }
+
+    fn state(&self) -> Value {
+        json!({ "taps": self.taps, "note": self.note, "depth": self.nav.depth(), "seen": self.seen })
+    }
+}
+
+impl NativeApp {
+    fn home(&self, ui: &mut Ui<Action>) {
+        let area = ui.safe.inset(16.0);
+        ui.scroll_area("page", area, 1100.0, |ui, content| {
+            let mut col = column()
+                .gap(12.0)
+                .child(item("title").h(36.0))
+                .child(item("count").h(32.0))
+                .child(row().h(48.0).gap(10.0).child(item("open").grow(1.0)).child(item("reset").grow(1.0)))
+                .child(item("note").h(48.0))
+                .child(item("web").h(240.0));
+            for i in 0..5 {
+                col = col.child(item(&format!("row{i}")).h(56.0));
+            }
+            let l = col.solve(content);
+            ui.label("Native web view", l["title"], 24.0, true);
+            ui.label(&format!("Taps: {}", self.taps), l["count"], 20.0, true);
+            ui.button(l["open"], "Open", ButtonKind::Primary, Action::Open);
+            ui.button(l["reset"], "Reset", ButtonKind::Secondary, Action::Reset);
+            ui.text_field(NOTE, l["note"], &self.note, "Type here");
+            ui.widget(&Web::new("web").html(PAGE).named("Web view: counter"), l["web"]);
+            let muted = ui.theme.muted;
+            for i in 0..5 {
+                ui.muted(&format!("Row {i}: below the web view, scrolls with it"), l[format!("row{i}").as_str()], 15.0);
+                let _ = muted;
+            }
+        });
+    }
+
+    fn detail(&self, ui: &mut Ui<Action>) {
+        let area = ui.safe.inset(16.0);
+        let l = column()
+            .gap(12.0)
+            .child(item("back").h(48.0))
+            .child(item("title").h(36.0))
+            .child(item("count").h(32.0))
+            .child(item("web").h(240.0))
+            .solve(area);
+        ui.button(l["back"], "Back", ButtonKind::Secondary, Action::Back);
+        ui.label("Detail", l["title"], 24.0, true);
+        ui.label(&format!("Taps: {}", self.taps), l["count"], 20.0, true);
+        ui.widget(&Web::new("web2").html(PAGE).named("Web view: detail"), l["web"]);
+    }
+}
+
+kiln::host!(NativeApp);

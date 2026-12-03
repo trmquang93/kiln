@@ -126,6 +126,27 @@ macro_rules! host {
             /// Clip everything up to the matching `PopClip` to this rect (they nest).
             PushClip { x: f32, y: f32, w: f32, h: f32 },
             PopClip,
+            /// A native view (`Ui::native`): put the real view at this rect, above everything the commands
+            /// paint (the commands before it already drew the placeholder). Slots come last in `scene()`, in
+            /// z-order. `vx..vh` is the part the user can see (scroll clips intersected; empty = hidden).
+            /// Not live = hide the view (an outgoing screen); not interactive = the canvas keeps the touches.
+            Native {
+                id: String,
+                ns: String,
+                kind: String,
+                x: f32,
+                y: f32,
+                w: f32,
+                h: f32,
+                vx: f32,
+                vy: f32,
+                vw: f32,
+                vh: f32,
+                radius: f32,
+                alpha: f32,
+                live: bool,
+                interactive: bool,
+            },
         }
 
         /// Non-text keys the host forwards with `UiApp::key`.
@@ -221,6 +242,26 @@ macro_rules! host {
             }
         }
 
+        fn kiln_slot(s: $crate::NativeSlot) -> DrawCmd {
+            DrawCmd::Native {
+                id: s.id,
+                ns: s.ns,
+                kind: s.kind,
+                x: s.x,
+                y: s.y,
+                w: s.w,
+                h: s.h,
+                vx: s.vx,
+                vy: s.vy,
+                vw: s.vw,
+                vh: s.vh,
+                radius: s.radius,
+                alpha: s.alpha,
+                live: s.live,
+                interactive: s.interactive,
+            }
+        }
+
         #[::uniffi::export]
         impl UiApp {
             /// `data_dir` is a writable folder for saves ("" = in memory). It also hosts the agent inbox.
@@ -289,9 +330,11 @@ macro_rules! host {
                 self.rt.lock().unwrap().wants_keyboard()
             }
 
-            /// Draw commands for the current frame, back to front.
+            /// Draw commands for the current frame, back to front. The frame's native views (`Ui::native`)
+            /// follow as `DrawCmd::Native` entries, last, in z-order: one call, one frame build.
             pub fn scene(&self) -> Vec<DrawCmd> {
-                self.rt.lock().unwrap().frame().cmds.into_iter().map(kiln_cmd).collect()
+                let (cmds, slots) = self.rt.lock().unwrap().scene();
+                cmds.into_iter().map(kiln_cmd).chain(slots.into_iter().map(kiln_slot)).collect()
             }
 
             /// The accessibility tree of the current frame, in reading order. Overlay it with native

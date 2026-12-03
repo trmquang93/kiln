@@ -55,6 +55,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import dev.kiln.plugin.KilnPluginHost
+import dev.kiln.plugin.KilnSlot
 import uniffi.__CRATE__.A11yLive
 import uniffi.__CRATE__.A11yRole
 import uniffi.__CRATE__.HostKey
@@ -93,6 +94,8 @@ fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
     val fonts = remember { loadFonts(context, app) }
     // One paint for all text: allocating one per text command per frame is what made frames slow.
     val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    // The native widgets of this frame (the `Native` entries at the end of `scene()`): reused, so a frame allocates nothing for them.
+    val natives = remember { ArrayList<KilnSlot>() }
     // The size and insets Rust was last told (not state: only the draw pass reads it).
     val lastLayout = remember { object { var value = FloatArray(0) } }
     // Bumped when Rust says the scene changed, so the canvas repaints.
@@ -122,6 +125,7 @@ fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
     // Plugin events arrived: repaint. A deep link the activity was opened with is the lifecycle plugin's `Url`.
     DisposableEffect(Unit) {
         plugins.onWake = { frame++ }
+        plugins.mountNative()  // the real views of native widgets, above the canvas
         (context as Activity).intent?.data?.let { plugins.deepLink(it) }
         onDispose { plugins.stop() }
     }
@@ -217,7 +221,9 @@ fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
             lastLayout.value = layout
             app.resize(w, h, Insets(top = top, left = left, bottom = bottom, right = right))
         }
-        for (cmd in app.scene()) draw(cmd, d, images, textPaint, fonts)
+        natives.clear()
+        for (cmd in app.scene()) draw(cmd, d, images, textPaint, fonts, natives)
+        plugins.place(natives, d)  // the views move with this very frame
     }
     // TalkBack: Rust's accessibility nodes as invisible semantic boxes over the canvas (Rust works in dp).
     // `--ez kilnA11y true` forces it for screenshots and dumps (debug aid).
@@ -348,8 +354,10 @@ fun loadFonts(context: Context, app: UiApp): HostFonts? = try {
     null
 }
 
-private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint, fonts: HostFonts?) {
+private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint, fonts: HostFonts?, natives: MutableList<KilnSlot>) {
     when (cmd) {
+        // A real view, placed by `plugins.place`; the placeholder was drawn by the commands before it.
+        is DrawCmd.Native -> natives.add(KilnSlot(cmd.id, cmd.ns, cmd.kind, cmd.x, cmd.y, cmd.w, cmd.h, cmd.vx, cmd.vy, cmd.vw, cmd.vh, cmd.radius, cmd.alpha, cmd.live, cmd.interactive))
         is DrawCmd.PushClip -> drawIntoCanvas { canvas ->
             canvas.save()
             canvas.clipRect(cmd.x * d, cmd.y * d, (cmd.x + cmd.w) * d, (cmd.y + cmd.h) * d)

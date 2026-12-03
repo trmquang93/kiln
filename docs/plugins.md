@@ -212,9 +212,43 @@ default) means the view keeps touches, so a hit fully inside it is not listed as
 the canvas should own. A slot whose plugin (or kind) is not registered is marked `"unknown"` rather than a call going
 nowhere. Test it all headless: `kiln/tests/native.rs` and `examples/native_widget/tests/flows.rs` are the models.
 
-**Forward note:** the manifest reserves `[[widget]] kind = "..."` entries, the Swift and Kotlin halves live in the same
-package and module, and `plugin add` / `check` / `publish` treat them as any other native half. The host side that creates
-and places the real views (the `NativeLayer`) is the next phase; nothing about versions or publishing changes.
+### The native half of a widget
+
+The host mounts one `NativeLayer` above the canvas and hands it the frame's slots, so a view is placed in the same frame as
+the placeholder under it. A widget plugin's native class implements the provider next to `KilnPlugin` (the host creates the
+widget on the first `native.props`, so the plugin's own `call` never sees the `native.*` ops):
+
+```swift
+public final class WebviewPlugin: KilnWidgetProvider {              // Swift: KilnPluginKit
+    public let ns = "webview", api: UInt32 = 1
+    public func call(_ call: KilnCall) {}
+    public func makeWidget(kind: String, id: String, emit: @escaping KilnWidgetEmit) -> KilnWidget? {
+        kind == "web" ? WebWidget(emit: emit) : nil }                 // nil = unknown kind: Rust shows the placeholder + the error
+}
+// KilnWidget: `view` (the UIView), `update(props)`, `command(name, args)`, `destroy()`; emit("message", json) -> native.event
+```
+
+```kotlin
+class WebviewPlugin : KilnPlugin, KilnWidgetProvider {                // Kotlin: kiln-plugin-kit
+    override fun makeWidget(activity: Activity, kind: String, id: String, emit: KilnWidgetEmit): KilnWidget? = ...
+}
+// KilnWidget: `view`, `update(props: JSONObject)`, `command(name, args)`, `destroy()`
+```
+
+What the layer does, so a widget does not: it sets the view's frame from the slot (a widget never positions itself), clips it to
+the slot's visible part and rounds its corners, applies `alpha`, hides it when the slot is not `live` or fully scrolled out,
+and gives it touches only while the slot is `interactive`. Empty space stays the canvas's. The layer reads the slots from
+the very `scene()` the canvas paints (the `DrawCmd::Native` entries at its end), so scroll, a navigation slide, rotation and the
+keyboard move the view in the same frame with no extra call into Rust. iOS: a `UIView` of wrappers (outer clips, inner
+rounds) over the SwiftUI canvas, updated from the canvas draw pass. Android: a plain view group added over the Compose
+content, moved by translation and `clipBounds`, updated from the canvas draw pass (no recomposition).
+
+**`kiln-webview`** (`plugins/kiln-webview`) is the first real widget plugin: a `WKWebView` / `android.webkit.WebView` for inline
+html or a url on an allow-listed origin. The page talks to the app with `kiln.postMessage(json)` (arrives as
+`WebEvent::Message`); a navigation to any other origin is refused and reported (`WebEvent::Blocked`). There is no bridge to
+files, storage or app data; the view is created with no persistent data store. Read the sources before shipping any widget
+plugin: its native code runs with the app's rights and an agent can only see its placeholder and its events.
+`examples/native` is the device app (a page, a text field, a pushed screen, a counter only the web view can change).
 
 ## Quick reference: `kiln-plugin.toml`
 

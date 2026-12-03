@@ -26,7 +26,12 @@ class KilnPluginHost(
     private var outgoing = ArrayList<KilnEvent>()
     private var flushScheduled = false
     private val linked: Map<String, KilnPlugin>
-    private val contexts = HashMap<String, KilnContext>()
+    internal val contexts = HashMap<String, KilnContext>()
+    /** The live widgets by slot id (`Widgets.kt`). */
+    private val widgets = HashMap<String, KilnWidget>()
+
+    /** The platform views of the widget plugins, above the canvas: [mountNative] it once, [place] it every frame. */
+    val native = KilnNativeLayer(activity).also { layer -> layer.widgetFor = { widgets[it] } }
 
     /** Called on the main thread after events were delivered: the host repaints. */
     @Volatile var onWake: () -> Unit = {}
@@ -51,6 +56,16 @@ class KilnPluginHost(
         }
     }
 
+    /** Adds the widget layer over the activity's content (call after `setContent`). */
+    fun mountNative() {
+        if (native.parent == null) {
+            activity.addContentView(native, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    /** Puts the platform views of the widget plugins at this frame's slots (main thread, no call into Rust). */
+    fun place(slots: List<KilnSlot>, density: Float) = native.place(slots, density)
+
     /** Runs the calls Rust queued. Pass `status.calls`: with zero it does nothing, not even a call into Rust. Main thread. */
     fun pump(calls: UInt) {
         if (calls == 0u) return
@@ -60,7 +75,8 @@ class KilnPluginHost(
         for (c in batch) {
             Log.i(TAG, "call ${c.ns}.${c.op} token=${c.token}")
             val p = linked[c.ns]
-            if (p != null) p.call(c)
+            if (p != null && p is KilnWidgetProvider && c.op.startsWith("native.")) handleNative(c, p)
+            else if (p != null) p.call(c)
             // Rust only queues calls for registered plugins, so this is a host bug: fail it rather than leave it pending.
             else if (c.token != 0L) KilnContext(c.ns, ::enqueue).fail(c.token, "no native half for '${c.ns}'")
         }
@@ -72,7 +88,39 @@ class KilnPluginHost(
     }
 
     fun stop() {
+        for (w in widgets.values) w.destroy()
+        widgets.clear()
+        (native.parent as? android.view.ViewGroup)?.removeView(native)
         for (p in linked.values) p.stop()
+    }
+
+    /** `native.props` / `native.cmd` / `native.destroy` for a widget plugin (main thread). */
+    private fun handleNative(c: KilnCall, provider: KilnWidgetProvider) {
+        val args = c.args
+        val id = args.optString("id")
+        val ctx = contexts[c.ns]
+        if (id.isEmpty() || ctx == null) return
+        when (c.op) {
+            "native.props" -> {
+                val props = args.optJSONObject("props") ?: org.json.JSONObject()
+                val existing = widgets[id]
+                if (existing != null) return existing.update(props)
+                val kind = args.optString("kind")
+                val emit: KilnWidgetEmit = { event, data ->
+                    ctx.emit("native.event", mapOf("id" to id, "event" to event, "data" to (data ?: org.json.JSONObject.NULL)))
+                }
+                val w = try { provider.makeWidget(activity, kind, id, emit) } catch (e: Exception) { Log.e(TAG, "widget $id: $e"); null }
+                if (w == null) {
+                    ctx.emit("native.error", mapOf("id" to id, "event" to "error", "error" to "no view kind '$kind' in '${c.ns}'"))
+                    return
+                }
+                widgets[id] = w
+                w.update(props)
+            }
+            "native.cmd" -> widgets[id]?.command(args.optString("name"), args)
+            "native.destroy" -> widgets.remove(id)?.let { it.destroy(); native.remove(id) }
+            else -> ctx.fail(c.token, "unknown op '${c.op}'")
+        }
     }
 
     private fun enqueue(ev: KilnEvent) {
