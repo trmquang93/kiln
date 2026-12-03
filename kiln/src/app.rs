@@ -1,6 +1,7 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
 use crate::draw::{Dir, ImageAsset, Input};
+use crate::gesture::GestureEvent;
 use crate::plugin::{PluginCall, PluginEvent, Plugins, Token};
 use crate::text::FontSource;
 use crate::ui::Ui;
@@ -61,6 +62,13 @@ pub trait App: Send + Sized + 'static {
 
     /// A swipe that started on empty space (not on a widget). Return true if it did something.
     fn on_swipe(&mut self, _dir: Dir, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// A gesture on a region the app registered with `ui.gesture(id, rect, kinds)`: a long press, its hold
+    /// moves and end, or a drag (see `GestureEvent`). Return true if anything changed. A `hit_long`
+    /// region does not come here: its long press runs the ordinary action.
+    fn on_gesture(&mut self, _id: &str, _event: GestureEvent, _cx: &mut Cx) -> bool {
         false
     }
 

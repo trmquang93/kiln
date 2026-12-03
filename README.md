@@ -26,7 +26,7 @@ semantic, deterministic API, because the same Rust code that draws the screen al
 | An agent needs to | kiln gives it |
 |---|---|
 | **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `nodes` (accessibility tree), `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
-| **Act** | `do <action id>` (stable string ids), `tap` / `drag` / `swipe` through real hit-testing, `focus` / `type` / `key` for text, `scroll`. Asking for something not on screen is refused and the reply lists what *is* available. |
+| **Act** | `do <action id>` (stable string ids), `tap` / `drag` / `swipe` / `longpress` / `hold` through real hit-testing, `focus` / `type` / `key` for text, `scroll`. Asking for something not on screen is refused and the reply lists what *is* available. |
 | **Wait** | It never has to. Rust owns the clock, animations are pure functions of time, and `describe` / `perform` fast-forward them. Tests and agents run in microseconds and are fully deterministic. |
 | **Run anywhere** | Headless CLI (`cargo run -p <app>-reflex -- -c "..."`) on a laptop or CI; on a device the same commands go through `agent-in.txt` / `agent-out.txt`. |
 | **Show** | `screenshot out.png [scale]` rasterizes the exact frame being drawn (shapes, clips, template images, text) to a PNG, pure Rust, no simulator. |
@@ -228,18 +228,29 @@ the accessibility nodes come from the rows that were built, so they match the pi
 are asked for the rows in view every frame, and the offset table is rebuilt (O(rows)) only when a height changed.
 
 **Gesture arena.** One pointer sequence belongs to exactly one recognizer (`kiln/src/runtime.rs`, `Drag`):
+0. A touch that lands on a **long press** region (`ui.hit_long(rect, tap, long_action)`, or `ui.gesture(id, rect,
+   Kinds::LONG_PRESS)`; the innermost one) and did not catch a coasting list is a long press candidate. If the finger is
+   still within the slop when the Rust clock reaches touch-down + 500 ms, the press **claims** the sequence: it fires
+   once (the `hit_long` action runs, or `App::on_gesture(id, GestureEvent::LongPress{x, y})`), the tap is cancelled, a medium
+   `haptics` call goes out, and later moves and the lift are `HoldMove` / `HoldEnd` (a scroll area cannot take the touch
+   any more). If the finger leaves the slop first the candidate is dead for good and rules 1 to 4 decide. No timers:
+   `pointer(Down)` keeps the host drawing frames until the press is due, and `frame()` and every pointer event poll the clock
+   (an `Up` polls first, so a late lift still gets the press).
 1. Within the slop (10 pt of straight-line travel; `UiApp::set_density(px_per_pt)` rounds it up to whole device pixels,
    points being about the same physical size everywhere) nobody wins. Releasing on the widget it began on is a **tap**.
 2. At the first move past the slop the dominant axis of the movement from touch-down decides (vertical on a tie): the
    innermost scroll area under the touch that scrolls on that axis (and has room) **claims** the sequence. The tap is
    cancelled (no press look, no action on release) and the area keeps the touch, locked to its axis, even if the finger turns.
-   Nested areas on different axes (a chip strip in a page) each get their own direction.
+   Nested areas on different axes (a chip strip in a page) each get their own direction. A `ui.gesture(id, rect, Kinds::DRAG)`
+   region competes in the same way (it can move on either axis; against a scroll area the smaller rect is the inner one, a tie
+   goes to the region) and reports `DragStart` / `DragMove{x, y, dx, dy}` / `DragEnd{x, y, vx, vy}` to `on_gesture`;
+   `Kinds::GRAB` claims at touch-down instead (handles, sliders).
 3. With no such area, a touch that began on empty space of an app that handles swipes is the app's **swipe**
    (`on_swipe`, delivered on release).
 4. Otherwise the touch stays open and is decided again on every move; an open touch that ends on its widget is still a tap.
 
 A touch that lands on a coasting or bouncing area catches it (no tap) and holds it where it is until the finger lifts.
-Not built: scroll chaining to an outer area at the inner one's end, long press, pinch, and a draggable-widget recognizer.
+Gesture regions are registered where they are drawn, so inside a scroll area they are clipped to it and move with it. Not built: scroll chaining to an outer area at the inner one's end, pinch / multi-touch, a modal sheet.
 The reference hosts call `set_density` at start and when the screen scale changes.
 
 ## Safe area
@@ -254,7 +265,7 @@ rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars 
 Every widget registers an accessibility node in the same call that draws and hit-tests it (`Ui.nodes`), and visible
 text becomes `text` nodes, so what is drawn = tappable = described = accessible. Roles: `button`, `checkbox`,
 `switch`, `text`, `textfield`, `scrollarea`; each node has `label`, `rect`, `enabled`, `focused`, and where it
-applies `checked`, `selected`, `value`, `action` (the id to `perform`), `id`, `offset` / `max_offset`. Nodes come in reading
+applies `checked`, `selected`, `value`, `action` (the id to `perform`), `long_action` (what a long press runs: a custom action for VoiceOver / TalkBack; the hosts do not map it yet), `id`, `offset` / `max_offset`. Nodes come in reading
 order; clipped or scrolled-out content is left out. Raw `ui.hit` takes its label from the text drawn inside it;
 `ui.hit_labeled` / `ui.hit_checkbox` say more ("Delete Buy milk"). Agents: `describe()["nodes"]` or `reflex -c a11y`.
 Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views lay invisible native elements over the
@@ -363,5 +374,5 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining). System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); left: the `kiln plugin` CLI and third-party packaging.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); left: the `kiln plugin` CLI and third-party packaging.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

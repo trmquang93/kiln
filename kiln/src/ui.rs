@@ -3,6 +3,7 @@
 use crate::a11y::{Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
+use crate::gesture::{GestureInfo, Kinds};
 use crate::theme::{with_alpha, Theme};
 use std::collections::HashMap;
 
@@ -33,6 +34,10 @@ pub enum Target<A> {
 pub struct Hit<A> {
     pub rect: Rect,
     pub target: Target<A>,
+    /// What a long press here runs instead of the tap (`Ui::hit_long`).
+    pub long: Option<A>,
+    /// Registration order, shared with gesture regions: a larger one is drawn later, so it is on top.
+    pub(crate) order: u32,
 }
 
 impl<A> Hit<A> {
@@ -183,6 +188,7 @@ pub struct Mark {
     nodes: usize,
     fields: usize,
     scrolls: usize,
+    gestures: usize,
 }
 
 /// Builds one frame. `A` is the app's action type.
@@ -215,6 +221,10 @@ pub struct Ui<A> {
     pub scroll_shifts: HashMap<String, f32>,
     pub fields: Vec<FieldInfo>,
     pub scrolls: Vec<ScrollInfo>,
+    /// Gesture regions (`gesture`), registered where they are drawn.
+    pub gestures: Vec<GestureInfo>,
+    /// Counts hits and gesture regions as they are registered (their stacking order).
+    order: u32,
 }
 
 impl<A: Clone + PartialEq> Ui<A> {
@@ -243,6 +253,8 @@ impl<A: Clone + PartialEq> Ui<A> {
             scroll_shifts: HashMap::new(),
             fields: Vec::new(),
             scrolls: Vec::new(),
+            gestures: Vec::new(),
+            order: 0,
         }
     }
 
@@ -296,9 +308,37 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.interactive(n, Target::Action(action));
     }
 
+    /// A tappable region with a second action for a long press (500 ms of stillness, see `gesture`):
+    /// the tap runs `tap`, the long press runs `long` instead (an ordinary action: it has an id, an
+    /// agent lists it with `"via":"long_press"`, and VoiceOver / TalkBack get it as a custom action).
+    pub fn hit_long(&mut self, r: Rect, tap: A, long: A) {
+        let mut n = Node::new(Role::Button, r);
+        n.long = Some(long);
+        self.interactive(n, Target::Action(tap));
+    }
+
+    /// Asks for gestures on a region (see `Kinds`): the app receives them in `App::on_gesture(id, ..)`.
+    /// Call it where the region is drawn, like any widget: inside a scroll area it is clipped to it and
+    /// moves with it. A later region is on top of an earlier one; the innermost long press wins.
+    /// `id` must be stable and unique on screen.
+    pub fn gesture(&mut self, id: &str, r: Rect, kinds: Kinds) {
+        self.order += 1;
+        self.gestures.push(GestureInfo { id: id.to_string(), rect: r, kinds, order: self.order });
+    }
+
+    /// `hit_checkbox` with a long press action (see `hit_long`).
+    pub fn hit_checkbox_long(&mut self, r: Rect, label: &str, checked: bool, tap: A, long: A) {
+        let mut n = Node::new(Role::Checkbox, r);
+        n.label = Some(label.to_string());
+        n.checked = Some(checked);
+        n.long = Some(long);
+        self.interactive(n, Target::Action(tap));
+    }
+
     /// Registers a tappable region and its accessibility node together.
     fn interactive(&mut self, mut node: Node<A>, target: Target<A>) {
-        self.hits.push(Hit { rect: node.rect, target: target.clone() });
+        self.order += 1;
+        self.hits.push(Hit { rect: node.rect, target: target.clone(), long: node.long.clone(), order: self.order });
         node.target = Some(target);
         self.nodes.push(node);
     }
@@ -344,7 +384,7 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// Where everything drawn and registered so far ends: pass it to `shift_since` / `inert_since`.
     pub fn snapshot(&self) -> Mark {
-        Mark { cmds: self.cmds.len(), hits: self.hits.len(), nodes: self.nodes.len(), fields: self.fields.len(), scrolls: self.scrolls.len() }
+        Mark { cmds: self.cmds.len(), hits: self.hits.len(), nodes: self.nodes.len(), fields: self.fields.len(), scrolls: self.scrolls.len(), gestures: self.gestures.len() }
     }
 
     /// Moves everything added since `m` sideways by `dx`: pixels, taps, accessibility nodes, fields
@@ -372,6 +412,8 @@ impl<A: Clone + PartialEq> Ui<A> {
         for s in &mut self.scrolls[m.scrolls..] {
             s.rect.x += dx;
         }
+        let gestures: Vec<GestureInfo> = self.gestures.drain(m.gestures..).collect();
+        self.gestures.extend(gestures.into_iter().filter_map(|mut g| place(&mut g.rect).then_some(g)));
     }
 
     /// Keeps what was drawn since `m` but makes it untouchable: no taps, accessibility nodes,
@@ -381,6 +423,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.nodes.truncate(m.nodes);
         self.fields.truncate(m.fields);
         self.scrolls.truncate(m.scrolls);
+        self.gestures.truncate(m.gestures);
     }
 
     pub fn label(&mut self, s: &str, r: Rect, size: f32, bold: bool) {
@@ -508,7 +551,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         // The runtime may hand over an offset past either end (rubber band): draw it as is.
         let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(-view, max + view);
         self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
-        let (hit_mark, node_mark) = (self.hits.len(), self.nodes.len());
+        let (hit_mark, node_mark, gesture_mark) = (self.hits.len(), self.nodes.len(), self.gestures.len());
         let body = content_len - pad_start - pad_end;
         content(
             self,
@@ -531,6 +574,13 @@ impl<A: Clone + PartialEq> Ui<A> {
             if let Some(clipped) = n.rect.intersect(&r) {
                 n.rect = clipped;
                 self.nodes.push(n);
+            }
+        }
+        let inner: Vec<GestureInfo> = self.gestures.drain(gesture_mark..).collect();
+        for mut g in inner {
+            if let Some(clipped) = g.rect.intersect(&r) {
+                g.rect = clipped;
+                self.gestures.push(g);
             }
         }
         if max > 0.0 {

@@ -7,9 +7,10 @@ Where things live and which test guards them. Code and tests are the source of t
 | --- | --- |
 | `app.rs` | `App` trait (incl. `back`, the system-back action, the `plugins()` and `on_host` plugin hooks), `Cx` (animation requests, plugin calls), `Env` |
 | `plugin.rs` | plugins: `Plugin` trait, `Plugins` registry, `PluginCall` / `PluginEvent` envelope, `Cx` sugar (`haptic`, `copy`, `paste`, ...), headless and queue transports, `register_native` handshake + error screen, host log, built-ins (`haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`), reflex `host` / `plugin`, `describe()["plugins"]` |
+| `gesture.rs` | gesture vocabulary: `Kinds` (`LONG_PRESS`, `DRAG`, `GRAB`), `GestureEvent` (`LongPress`, `HoldMove`, `HoldEnd`, `DragStart/Move/End`), `GestureInfo`, `LONG_PRESS_MS` |
 | `nav.rs` | `Nav<S>` navigation stack: push / pop / replace, slide and fade transitions from the Rust clock, `Nav::show` |
-| `ui.rs` | immediate-mode `Ui`: draw commands + hit regions, widgets, scroll areas, lists (fixed `list` and variable-height `list_var` with its `ListMeasure` row-height cache), safe-area helpers, `snapshot` / `shift_since` / `inert_since` (used by `Nav`) |
-| `runtime.rs` | `Runtime<A>`: frame build, the gesture arena (`Drag`/`Claim`: tap, scroll, swipe), scroll motion (fling, bounce), `list_var` offset corrections, keyboard, system `back`, clock, `describe`/`perform` |
+| `ui.rs` | immediate-mode `Ui`: draw commands + hit regions (`hit_long`, `gesture` regions), widgets, scroll areas, lists (fixed `list` and variable-height `list_var` with its `ListMeasure` row-height cache), safe-area helpers, `snapshot` / `shift_since` / `inert_since` (used by `Nav`) |
+| `runtime.rs` | `Runtime<A>`: frame build, the gesture arena (`Drag`/`Claim`/`Rival`: long press, tap, scroll, drag region, swipe; `poll` fires a due long press), scroll motion (fling, bounce), `list_var` offset corrections, keyboard, system `back`, clock, `describe`/`perform` |
 | `agent.rs` | agent command parser, JSON replies, inbox-file pump (`agent-in.txt` / `agent-out.txt`) |
 | `text.rs` | text engine: shaped measure, wrap (UAX #14), bidi, glyph placement; `FontSource`, `TextEngine`, `measure` / `wrap` for the current app (cargo feature `shaping` = `swash` + `unicode-bidi`, else approximate); `App::fonts()`, `Runtime::set_fonts` |
 | `render.rs` | headless PNG renderer (`render` cargo feature: `tiny-skia` + `fontdue`; draws the glyphs `text.rs` shaped; fonts come from `App::fonts()` or the project's `assets/fonts/`, test font in `kiln/testdata/fonts/`); `Runtime::screenshot`, the `screenshot` agent command |
@@ -34,7 +35,8 @@ Where things live and which test guards them. Code and tests are the source of t
 | --- | --- |
 | widgets, approximate wrap | `#[cfg(test)]` in `kiln/src/ui.rs` |
 | text engine: kerning, wrap, bidi order, fallback glyphs, font hand-over | `#[cfg(test)]` in `kiln/src/text.rs`, flows in `kiln/tests/text_flows.rs` (describe/perform, pixels, small and landscape) |
-| pointer, gesture arena (slop, claims, nested axes, swipes), scroll, runtime | `#[cfg(test)]` in `kiln/src/runtime.rs` |
+| pointer, gesture arena (slop, claims, nested axes, swipes, long press, drag regions), scroll, runtime | `#[cfg(test)]` in `kiln/src/runtime.rs` |
+| long press and drag regions end to end (fires once at 500 ms, tap cancelled, past-slop scroll wins, nested chip strip, caught fling, HoldMove/End, agent `longpress` / `hold`; three sizes) | `kiln/tests/longpress.rs` (`longpress_*`, `drag_*`); `todo` Pin: `longpress_*` in `examples/todo/tests/flows.rs` |
 | variable-height lists: measuring, offset stability, rotation, describe/a11y/hit-test agreement at small and landscape sizes | `kiln/tests/var_list.rs`; unit checks in `kiln/src/ui.rs` |
 | renderer: pixels of round rects, clips, text, tinted images | `#[cfg(test)]` in `kiln/src/render.rs` |
 | `screenshot` against `describe()`, small/landscape sizes | `screenshot_*` tests in `examples/<app>/tests/flows.rs` |
