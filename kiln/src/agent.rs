@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -104,6 +104,7 @@ impl<A: App> Runtime<A> {
                 let id = match &hit.target {
                     Target::Action(a) => A::action_id(a),
                     Target::Focus(f) => format!("Focus:{f}"),
+                    Target::Selection(op) => op.id().to_string(),
                 };
                 json!({ "id": id, "label": label_of(r, &id), "rect": rect_json(r) })
             })
@@ -115,6 +116,11 @@ impl<A: App> Runtime<A> {
                 actions.push(json!({ "id": id, "label": label_of(hit.rect, &id), "rect": rect_json(hit.rect), "via": "long_press" }));
             }
         }
+        // A selectable text on screen is an action of its own: select all of it.
+        for s in frame.selectables.iter().filter(|s| s.visible) {
+            actions.push(json!({ "id": format!("Select:{}", s.id), "label": "select text", "rect": rect_json(s.rect) }));
+        }
+        let selection = self.selection_json(&frame.selectables);
         let gestures: Vec<Value> = frame.gestures.iter().map(|g| json!({ "id": g.id, "rect": rect_json(g.rect), "kinds": g.kinds.names() })).collect();
         let focus = self.focus().map(str::to_string);
         let fields: Vec<Value> = frame
@@ -157,6 +163,7 @@ impl<A: App> Runtime<A> {
             "fields": fields,
             "scrolls": scrolls,
             "gestures": gestures,
+            "selection": selection,
             "nodes": nodes,
             "plugins": self.describe_plugins(),
             "announcements": self.describe_announcements(),
@@ -181,6 +188,24 @@ impl<A: App> Runtime<A> {
         out.to_string()
     }
 
+    /// `describe()["selection"]`: null, or `{id, start, end, backwards, text, rects, bubble}`. `rects` are the
+    /// highlight rectangles drawn (one per line and direction run), `bubble` the Copy / Select All bubble.
+    fn selection_json(&self, selectables: &[crate::select::SelectableInfo]) -> Value {
+        let Some(sel) = &self.selection else { return Value::Null };
+        let info = selectables.iter().find(|s| s.id == sel.id);
+        let r = sel.range();
+        json!({
+            "id": sel.id,
+            "start": r.start,
+            "end": r.end,
+            "backwards": sel.focus < sel.anchor,
+            "text": sel.selected(),
+            "rects": info.map(|i| i.sel_rects.iter().map(|r| rect_json(*r)).collect::<Vec<_>>()).unwrap_or_default(),
+            "bubble": info.and_then(|i| i.bubble).map(rect_json),
+            "visible": info.is_some_and(|i| i.visible),
+        })
+    }
+
     /// JSON: the accessibility tree alone (`nodes`, see `a11y::A11yNode`).
     fn a11y_json(&mut self) -> String {
         let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
@@ -192,8 +217,10 @@ impl<A: App> Runtime<A> {
         let taps = frame.hits.iter().map(|h| match &h.target {
             Target::Action(a) => A::action_id(a),
             Target::Focus(f) => format!("Focus:{f}"),
+            Target::Selection(op) => op.id().to_string(),
         });
-        taps.chain(frame.hits.iter().filter_map(|h| h.long.as_ref().map(A::action_id))).collect()
+        let selects = frame.selectables.iter().filter(|s| s.visible).map(|s| format!("Select:{}", s.id));
+        taps.chain(frame.hits.iter().filter_map(|h| h.long.as_ref().map(A::action_id))).chain(selects).collect()
     }
 
     fn field_ids(&mut self) -> Vec<String> {
@@ -213,6 +240,20 @@ impl<A: App> Runtime<A> {
             let changed = self.swipe(dir);
             self.settle();
             return json!({ "ok": true, "changed": changed, "screen": self.app.screen() }).to_string();
+        }
+        if let Some(op) = crate::select::SelOp::parse(id) {
+            if !available.iter().any(|a| a == op.id()) {
+                return json!({ "ok": false, "error": format!("'{}' needs a selection (none now; select a text first: `select <id>`)", op.id()), "available": available }).to_string();
+            }
+            self.selection_op(op);
+            self.settle();
+            return json!({ "ok": true, "screen": self.app.screen() }).to_string();
+        }
+        if id.len() > 7 && id[..7].eq_ignore_ascii_case("select:") {
+            return match self.select_all(&id[7..]) {
+                Ok(()) => self.select_reply(),
+                Err(e) => json!({ "ok": false, "error": e, "available": available }).to_string(),
+            };
         }
         if id.len() > 6 && id[..6].eq_ignore_ascii_case("focus:") {
             let wanted = &id[6..];
@@ -257,6 +298,11 @@ impl<A: App> Runtime<A> {
             "type" => self.type_command(rest.trim_end_matches(['\r', '\n'])),
             "key" => self.key_command(args.first().unwrap_or(&"")),
             "scroll" => self.scroll_command(&args),
+            "select" => self.select_command(rest),
+            "deselect" => {
+                let had = self.deselect();
+                json!({ "ok": true, "changed": had }).to_string()
+            }
             "wheel" => self.wheel_command(&args),
             "back" => self.back_command(),
             "host" => self.host_command(rest),
@@ -342,6 +388,43 @@ impl<A: App> Runtime<A> {
         }
         let max = self.frame().scrolls.iter().find(|s| s.id == id).map_or(max, |s| s.max_offset());
         json!({ "ok": true, "area": id, "offset": round1(self.scroll_offset(&id)), "max_offset": round1(max) }).to_string()
+    }
+
+    /// The reply of a successful selection command: `{ok, selection}` as `describe()` shows it.
+    fn select_reply(&mut self) -> String {
+        self.settle();
+        let frame = self.frame();
+        json!({ "ok": true, "selection": self.selection_json(&frame.selectables) }).to_string()
+    }
+
+    /// `select <id>` (all) | `select <id> <start> <end>` (byte offsets) | `select <id> "substring"` (its first
+    /// occurrence): selects text of a selectable widget; `deselect` clears. The reply is the selection.
+    fn select_command(&mut self, rest: &str) -> String {
+        const USAGE: &str = "usage: select <id> | select <id> <start> <end> | select <id> \"substring\"";
+        self.settle();
+        let (id, tail) = rest.trim().split_once(char::is_whitespace).map_or((rest.trim(), ""), |(a, b)| (a, b.trim()));
+        if id.is_empty() {
+            let ids: Vec<String> = self.frame().selectables.iter().filter(|s| s.visible).map(|s| s.id.clone()).collect();
+            return json!({ "ok": false, "error": USAGE, "selectable": ids }).to_string();
+        }
+        let result = if tail.is_empty() {
+            self.select_all(id)
+        } else if let Some(quoted) = tail.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+            self.selectable_text(id).and_then(|text| match text.find(quoted) {
+                Some(at) if !quoted.is_empty() => self.select(id, at, at + quoted.len()),
+                _ => Err(format!("'{quoted}' does not occur in the text of '{id}'")),
+            })
+        } else {
+            let n: Vec<usize> = tail.split_whitespace().filter_map(|a| a.parse().ok()).collect();
+            match n.as_slice() {
+                [start, end] if tail.split_whitespace().count() == 2 => self.select(id, *start, *end),
+                _ => Err(USAGE.to_string()),
+            }
+        };
+        match result {
+            Ok(()) => self.select_reply(),
+            Err(e) => json!({ "ok": false, "error": e }).to_string(),
+        }
     }
 
     /// `back`: the system back press (what Android's back button and the iOS edge swipe do).

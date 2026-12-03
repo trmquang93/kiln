@@ -80,11 +80,15 @@ pub struct Node<A> {
     pub lines: Option<u32>,
     /// A live region (`Ui::live_region`): the runtime announces its label when it changes.
     pub live: Option<Live>,
+    /// A selectable text (`Ui::selectable_paragraph`): the agent can select it.
+    pub selectable: bool,
+    /// The part of a selectable text that is selected now.
+    pub selected_text: Option<String>,
 }
 
 impl<A> Node<A> {
     pub fn new(role: Role, rect: Rect) -> Self {
-        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None, long: None, lines: None, live: None }
+        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None, long: None, lines: None, live: None, selectable: false, selected_text: None }
     }
 }
 
@@ -111,6 +115,10 @@ pub struct A11yNode {
     pub lines: Option<u32>,
     /// Live regions: the screen reader speaks the label when it changes.
     pub live: Option<Live>,
+    /// A selectable text: `select` / `Select:<id>` work on it.
+    pub selectable: bool,
+    /// The selected part of a selectable text, while one is selected.
+    pub selected_text: Option<String>,
 }
 
 fn round1(v: f32) -> f64 {
@@ -158,6 +166,12 @@ impl A11yNode {
         if let Some(v) = self.live {
             m.insert("live".into(), json!(v.name()));
         }
+        if self.selectable {
+            m.insert("selectable".into(), json!(true));
+        }
+        if let Some(v) = &self.selected_text {
+            m.insert("selected_text".into(), json!(v));
+        }
         o
     }
 }
@@ -198,6 +212,7 @@ impl<A: App> Runtime<A> {
             let action = n.target.as_ref().filter(|_| n.enabled).map(|t| match t {
                 Target::Action(a) => A::action_id(a),
                 Target::Focus(f) => format!("Focus:{f}"),
+                Target::Selection(op) => op.id().to_string(),
             });
             let label = n.label.clone().unwrap_or_else(|| {
                 let joined = texts.iter().filter(|(_, t)| inside(&n.rect, t)).map(|(s, _)| *s).collect::<Vec<_>>().join(", ");
@@ -223,13 +238,15 @@ impl<A: App> Runtime<A> {
                 long_action: n.long.as_ref().filter(|_| n.enabled).map(A::action_id),
                 lines: n.lines,
                 live: n.live,
+                selectable: n.selectable,
+                selected_text: n.selected_text.clone(),
             });
         }
         // Text that no button, switch, field or paragraph already speaks for.
         let leaves: Vec<Rect> = frame.nodes.iter().zip(&kept).filter(|(n, k)| **k && n.role != Role::ScrollArea).map(|(n, _)| n.rect).collect();
         for (s, t) in texts {
             if !leaves.iter().any(|r| inside(r, &t)) {
-                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None, long_action: None, lines: None, live: None });
+                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None, long_action: None, lines: None, live: None, selectable: false, selected_text: None });
             }
         }
         // Reading order; a scroll area comes before what is inside it.

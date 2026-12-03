@@ -22,6 +22,7 @@ pub mod layout;
 pub mod nav;
 pub mod plugin;
 pub mod runtime;
+pub mod select;
 pub mod text;
 pub mod theme;
 pub mod ui;
@@ -34,6 +35,7 @@ pub use gesture::{GestureEvent, Kinds};
 pub use nav::Nav;
 pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};
 pub use runtime::Runtime;
+pub use select::{SelOp, SelectableInfo, Selection};
 pub use text::{FontSource, TextEngine};
 pub use ui::{Axis, ButtonKind, Target, Ui};
 
@@ -180,6 +182,8 @@ macro_rules! host {
             /// Live region: the host marks the element so the screen reader speaks changes of its label
             /// (the runtime also announces them through the `a11y` plugin).
             pub live: Option<A11yLive>,
+            /// A selectable text (`Ui::selectable_paragraph`): a host may offer "Select text" / Copy.
+            pub selectable: bool,
         }
 
         /// The app. The host creates one, feeds it size and pointer events, and paints `scene()`.
@@ -320,6 +324,7 @@ macro_rules! host {
                             $crate::Live::Polite => A11yLive::Polite,
                             $crate::Live::Assertive => A11yLive::Assertive,
                         }),
+                        selectable: n.selectable,
                     })
                     .collect()
             }

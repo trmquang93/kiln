@@ -4,6 +4,7 @@ use crate::a11y::{Live, Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
 use crate::gesture::{GestureInfo, Kinds};
+use crate::select::{SelOp, SelectableInfo, Selection};
 use crate::theme::{with_alpha, Theme};
 use std::collections::HashMap;
 
@@ -27,6 +28,8 @@ pub enum Target<A> {
     Action(A),
     /// Give a text field keyboard focus (the field id).
     Focus(String),
+    /// A button of the selection bubble: the runtime handles it, the app never sees it.
+    Selection(SelOp),
 }
 
 /// A tappable region and what tapping it does.
@@ -44,7 +47,7 @@ impl<A> Hit<A> {
     pub fn action(&self) -> Option<&A> {
         match &self.target {
             Target::Action(a) => Some(a),
-            Target::Focus(_) => None,
+            Target::Focus(_) | Target::Selection(_) => None,
         }
     }
 }
@@ -189,6 +192,7 @@ pub struct Mark {
     fields: usize,
     scrolls: usize,
     gestures: usize,
+    selectables: usize,
 }
 
 /// Builds one frame. `A` is the app's action type.
@@ -223,8 +227,14 @@ pub struct Ui<A> {
     pub scrolls: Vec<ScrollInfo>,
     /// Gesture regions (`gesture`), registered where they are drawn.
     pub gestures: Vec<GestureInfo>,
+    /// The current selection (the runtime hands it in): a selectable text with this id draws it.
+    pub selection: Option<Selection>,
+    /// Selectable texts built this frame (`selectable_paragraph`, `selectable_label`).
+    pub selectables: Vec<SelectableInfo>,
     /// Counts hits and gesture regions as they are registered (their stacking order).
     order: u32,
+    /// The scroll areas being built, outermost first: what a bubble has to stay inside.
+    clips: Vec<Rect>,
 }
 
 impl<A: Clone + PartialEq> Ui<A> {
@@ -254,7 +264,10 @@ impl<A: Clone + PartialEq> Ui<A> {
             fields: Vec::new(),
             scrolls: Vec::new(),
             gestures: Vec::new(),
+            selection: None,
+            selectables: Vec::new(),
             order: 0,
+            clips: Vec::new(),
         }
     }
 
@@ -304,6 +317,103 @@ impl<A: Clone + PartialEq> Ui<A> {
         n.id = Some(id.to_string());
         n.live = Some(level);
         self.nodes.push(n);
+    }
+
+    /// A `paragraph` the user can select (by an agent's `select <id> ..`, later by long press): wrapped
+    /// like `paragraph`, with the selection highlighted behind the text and, while one exists, a bubble
+    /// with Copy / Select All above it. `id` must be stable and unique on screen; it is the agent's
+    /// handle (`Select:<id>`). Returns the height used.
+    pub fn selectable_paragraph(&mut self, id: &str, s: &str, r: Rect, size: f32, color: Argb) -> f32 {
+        let lh = size * LINE_HEIGHT;
+        let lines = crate::text::wrap_ranges(s, r.w, size, false);
+        let boxes: Vec<Rect> = (0..lines.len()).map(|i| Rect::new(r.x, r.y + i as f32 * lh, r.w, lh)).collect();
+        let height = lines.len() as f32 * lh;
+        self.selectable_lines(id, s, size, false, color, lines, boxes);
+        height
+    }
+
+    /// One line of selectable text, drawn like `label` (no wrapping, `\n` is not special). Same
+    /// selection, bubble and agent handle as `selectable_paragraph`.
+    pub fn selectable_label(&mut self, id: &str, s: &str, r: Rect, size: f32, bold: bool) {
+        let c = self.theme.text;
+        self.selectable_lines(id, s, size, bold, c, vec![0..s.len()], vec![r]);
+    }
+
+    /// The shared body of the selectable widgets: highlight, the lines, the node, the bubble.
+    #[allow(clippy::too_many_arguments)]
+    fn selectable_lines(&mut self, id: &str, s: &str, size: f32, bold: bool, color: Argb, lines: Vec<std::ops::Range<usize>>, boxes: Vec<Rect>) {
+        let lh = size * LINE_HEIGHT;
+        let sel = self.selection.as_ref().filter(|x| x.id == id && x.text == s).map(Selection::range).filter(|r| !r.is_empty());
+        // The line box the highlight covers: `lh` tall, centered in the box the text is drawn in.
+        let band = |b: &Rect| Rect::new(b.x, b.y + (b.h - lh) / 2.0, b.w, lh);
+        let mut sel_rects = Vec::new();
+        if let Some(sel) = &sel {
+            let tint = with_alpha(self.theme.accent, 0.35);
+            for (range, b) in lines.iter().zip(&boxes) {
+                let (a, z) = (sel.start.max(range.start), sel.end.min(range.end));
+                if a >= z {
+                    continue;
+                }
+                let line = &s[range.clone()];
+                for (x0, x1) in crate::text::spans(line, a - range.start, z - range.start, size, bold) {
+                    let hl = band(b);
+                    let rect = Rect::new(b.x + x0, hl.y, x1 - x0, hl.h);
+                    self.fill(rect, 3.0, tint);
+                    sel_rects.push(rect);
+                }
+            }
+        }
+        for (range, b) in lines.iter().zip(&boxes) {
+            self.text(s[range.clone()].to_string(), *b, size, bold, color, TextAlign::Left);
+        }
+        let union = boxes.iter().fold(None, |u: Option<Rect>, b| Some(u.map_or(*b, |u| u.union(b)))).unwrap_or_default();
+        let mut n = Node::new(Role::Text, union);
+        n.label = Some(s.to_string());
+        n.lines = Some(lines.len() as u32);
+        n.id = Some(id.to_string());
+        n.selectable = true;
+        n.selected_text = sel.as_ref().map(|r| s[r.clone()].to_string());
+        self.nodes.push(n);
+        let mut info = SelectableInfo { id: id.to_string(), text: s.to_string(), rect: union, lines, visible: true, sel_rects, bubble: None };
+        if let Some(sel) = &sel {
+            info.bubble = self.selection_bubble(&info, sel.len() < s.len());
+        }
+        self.selectables.push(info);
+    }
+
+    /// Draws the Copy / Select All bubble for a selection and registers its two buttons. It sits above the
+    /// first selected line (below the last one when there is no room), inside the safe area.
+    fn selection_bubble(&mut self, info: &SelectableInfo, can_select_all: bool) -> Option<Rect> {
+        let (first, last) = (info.sel_rects.first()?, info.sel_rects.last()?);
+        let ops: Vec<SelOp> = if can_select_all { vec![SelOp::Copy, SelOp::SelectAll] } else { vec![SelOp::Copy] };
+        let widths: Vec<f32> = ops.iter().map(|o| crate::text::measure(o.label(), 15.0, true) + 28.0).collect();
+        let (w, h) = (widths.iter().sum::<f32>(), 36.0);
+        // Inside the safe area and every scroll area the text sits in, or it would be clipped away.
+        let bound = self.clips.iter().fold(self.safe, |b, c| b.intersect(c).unwrap_or(b));
+        let x = (first.x + first.w / 2.0 - w / 2.0).clamp(bound.x + 4.0, (bound.right() - w - 4.0).max(bound.x + 4.0));
+        let (above, below) = (first.y - h - 6.0, last.bottom() + 6.0);
+        let y = if above >= bound.y + 2.0 {
+            above
+        } else if below + h <= bound.bottom() - 2.0 {
+            below
+        } else {
+            (bound.y + 4.0).min((bound.bottom() - h - 2.0).max(bound.y))
+        };
+        let bubble = Rect::new(x, y, w, h);
+        self.fill(bubble, 10.0, 0xF2262628);
+        let mut bx = x;
+        for (op, bw) in ops.iter().zip(widths) {
+            let b = Rect::new(bx, y, bw, h);
+            if bx > x {
+                self.fill(Rect::new(bx, y + 8.0, 1.0, h - 16.0), 0.5, 0x40FFFFFF);
+            }
+            self.text(op.label(), b, 15.0, true, 0xFFFFFFFF, TextAlign::Center);
+            let mut n = Node::new(Role::Button, b);
+            n.label = Some(op.label().to_string());
+            self.interactive(n, Target::Selection(*op));
+            bx += bw;
+        }
+        Some(bubble)
     }
 
     pub fn image(&mut self, name: &str, r: Rect, tint: Argb) {
@@ -407,7 +517,7 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// Where everything drawn and registered so far ends: pass it to `shift_since` / `inert_since`.
     pub fn snapshot(&self) -> Mark {
-        Mark { cmds: self.cmds.len(), hits: self.hits.len(), nodes: self.nodes.len(), fields: self.fields.len(), scrolls: self.scrolls.len(), gestures: self.gestures.len() }
+        Mark { cmds: self.cmds.len(), hits: self.hits.len(), nodes: self.nodes.len(), fields: self.fields.len(), scrolls: self.scrolls.len(), gestures: self.gestures.len(), selectables: self.selectables.len() }
     }
 
     /// Moves everything added since `m` sideways by `dx`: pixels, taps, accessibility nodes, fields
@@ -437,6 +547,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         let gestures: Vec<GestureInfo> = self.gestures.drain(m.gestures..).collect();
         self.gestures.extend(gestures.into_iter().filter_map(|mut g| place(&mut g.rect).then_some(g)));
+        for s in &mut self.selectables[m.selectables..] {
+            s.shift(dx);
+            s.visible &= s.rect.intersect(&view).is_some();
+        }
     }
 
     /// Keeps what was drawn since `m` but makes it untouchable: no taps, accessibility nodes,
@@ -447,6 +561,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.fields.truncate(m.fields);
         self.scrolls.truncate(m.scrolls);
         self.gestures.truncate(m.gestures);
+        self.selectables.truncate(m.selectables);
     }
 
     pub fn label(&mut self, s: &str, r: Rect, size: f32, bold: bool) {
@@ -574,7 +689,8 @@ impl<A: Clone + PartialEq> Ui<A> {
         // The runtime may hand over an offset past either end (rubber band): draw it as is.
         let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(-view, max + view);
         self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
-        let (hit_mark, node_mark, gesture_mark) = (self.hits.len(), self.nodes.len(), self.gestures.len());
+        self.clips.push(r);
+        let (hit_mark, node_mark, gesture_mark, sel_mark) = (self.hits.len(), self.nodes.len(), self.gestures.len(), self.selectables.len());
         let body = content_len - pad_start - pad_end;
         content(
             self,
@@ -583,6 +699,7 @@ impl<A: Clone + PartialEq> Ui<A> {
                 Axis::Horizontal => Rect::new(r.x + pad_start - offset, r.y, body, r.h),
             },
         );
+        self.clips.pop();
         self.cmds.push(DrawCmd::PopClip);
         // Taps only count where the content is actually visible.
         let inner: Vec<Hit<A>> = self.hits.drain(hit_mark..).collect();
@@ -605,6 +722,9 @@ impl<A: Clone + PartialEq> Ui<A> {
                 g.rect = clipped;
                 self.gestures.push(g);
             }
+        }
+        for s in &mut self.selectables[sel_mark..] {
+            s.visible &= s.rect.intersect(&r).is_some();
         }
         if max > 0.0 {
             let (track_len, track) = match axis {

@@ -11,7 +11,7 @@
 //! so device pixels can differ from the measure; see README "Text".
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ops::Deref;
+use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex};
 use shaping::{segments, Cx};
 
@@ -180,9 +180,17 @@ impl TextEngine {
     /// Greedy line breaking at Unicode break opportunities; a word wider than `width` is broken
     /// between characters. `\n` always breaks; trailing spaces hang. Never returns an empty list.
     pub fn wrap(&self, text: &str, width: f32, size: f32, bold: bool) -> Vec<String> {
+        self.wrap_ranges(text, width, size, bold).into_iter().map(|r| text[r].to_string()).collect()
+    }
+
+    /// The same lines as `wrap`, as byte ranges into `text` (a line's text is `text[range]`). What
+    /// selection needs: a point on a line maps back to a position in the whole text.
+    pub fn wrap_ranges(&self, text: &str, width: f32, size: f32, bold: bool) -> Vec<Range<usize>> {
         let mut lines = Vec::new();
+        let mut base = 0;
         for para in text.split('\n') {
-            self.wrap_paragraph(para, width, size, bold, &mut lines);
+            self.wrap_paragraph(para, base, width, size, bold, &mut lines);
+            base += para.len() + 1;
         }
         lines
     }
@@ -191,42 +199,99 @@ impl TextEngine {
         self.line_width(s.trim_end(), size, bold) <= width + FIT_EPS
     }
 
-    fn wrap_paragraph(&self, para: &str, width: f32, size: f32, bold: bool, out: &mut Vec<String>) {
-        let mut line = String::new();
+    fn wrap_paragraph(&self, para: &str, base: usize, width: f32, size: f32, bold: bool, out: &mut Vec<Range<usize>>) {
+        // The line being built is `para[ls..le]` (empty when `le == ls`).
+        let (mut ls, mut le) = (0, 0);
+        let trimmed = |ls: usize, le: usize| base + ls..base + ls + para[ls..le].trim_end().len();
         for (a, b) in segments(para) {
-            let seg = &para[a..b];
-            if !line.is_empty() {
-                let candidate = format!("{line}{seg}");
-                if self.fits(&candidate, width, size, bold) {
-                    line = candidate;
+            if le > ls {
+                if self.fits(&para[ls..b], width, size, bold) {
+                    le = b;
                     continue;
                 }
-                out.push(line.trim_end().to_string());
-                line.clear();
+                out.push(trimmed(ls, le));
             }
-            if self.fits(seg, width, size, bold) {
-                line.push_str(seg);
+            (ls, le) = (a, a);
+            if self.fits(&para[a..b], width, size, bold) {
+                le = b;
                 continue;
             }
             // A word wider than the line: fill lines character by character.
-            for ch in seg.chars() {
-                let mut candidate = line.clone();
-                candidate.push(ch);
-                if !line.is_empty() && !self.fits(&candidate, width, size, bold) {
-                    out.push(std::mem::take(&mut line));
-                    line.push(ch);
-                } else {
-                    line = candidate;
+            for (i, ch) in para[a..b].char_indices() {
+                let end = a + i + ch.len_utf8();
+                if le > ls && !self.fits(&para[ls..end], width, size, bold) {
+                    out.push(base + ls..base + le);
+                    ls = a + i;
                 }
+                le = end;
             }
         }
-        out.push(line.trim_end().to_string());
+        out.push(trimmed(ls, le));
     }
 
     /// The glyphs of one line in visual order, with the line width. `None` without a font.
     pub fn shape_line(&self, text: &str, size: f32, bold: bool) -> Option<ShapedLine> {
         let face = self.faces.get(usize::from(bold))?;
         Some(self.shape(face, text, size))
+    }
+
+    /// Directional runs of one line in visual order (byte range, right to left?).
+    fn runs(&self, line: &str) -> Vec<(Range<usize>, bool)> {
+        if self.faces.is_empty() || line.is_empty() {
+            vec![(0..line.len(), false)]
+        } else {
+            shaping::runs(line)
+        }
+    }
+
+    /// Where bytes `a..b` of `line` are drawn: horizontal spans `(x0, x1)` in points from the line's
+    /// left edge, left to right. One span for plain text; a range that crosses a direction change
+    /// (Latin inside Hebrew) gives one span per run it touches.
+    pub fn spans(&self, line: &str, a: usize, b: usize, size: f32, bold: bool) -> Vec<(f32, f32)> {
+        let mut out: Vec<(f32, f32)> = Vec::new();
+        let mut x = 0.0;
+        for (r, rtl) in self.runs(line) {
+            let w = self.line_width(&line[r.clone()], size, bold);
+            let (lo, hi) = (a.max(r.start), b.min(r.end));
+            if lo < hi {
+                let (from, to) = (self.line_width(&line[r.start..lo], size, bold), self.line_width(&line[r.start..hi], size, bold));
+                let span = if rtl { (x + w - to, x + w - from) } else { (x + from, x + to) };
+                match out.last_mut() {
+                    Some(last) if (last.1 - span.0).abs() < 0.01 => last.1 = span.1,
+                    _ => out.push(span),
+                }
+            }
+            x += w;
+        }
+        out
+    }
+
+    /// The x of the caret before byte `idx` of `line` (points from the line's left edge).
+    pub fn caret_x(&self, line: &str, idx: usize, size: f32, bold: bool) -> f32 {
+        let mut x = 0.0;
+        let mut found = None;
+        for (r, rtl) in self.runs(line) {
+            let w = self.line_width(&line[r.clone()], size, bold);
+            if found.is_none() && r.start <= idx && idx <= r.end {
+                let before = self.line_width(&line[r.start..idx], size, bold);
+                found = Some(if rtl { x + w - before } else { x + before });
+                if idx < r.end {
+                    break;
+                }
+            }
+            x += w;
+        }
+        found.unwrap_or(x)
+    }
+
+    /// The byte index in `line` of the character boundary nearest to the point `x` (points from the
+    /// line's left edge): where a touch at `x` puts the caret.
+    pub fn index_at(&self, line: &str, x: f32, size: f32, bold: bool) -> usize {
+        boundaries(line)
+            .into_iter()
+            .map(|i| (i, (self.caret_x(line, i, size, bold) - x).abs()))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0, |(i, _)| i)
     }
 
     fn line_width(&self, text: &str, size: f32, bold: bool) -> f32 {
@@ -262,7 +327,7 @@ mod shaping {
     use super::{Bytes, PlacedGlyph, ShapedLine};
     use swash::shape::{Direction, ShapeContext};
     use swash::text::cluster::Boundary;
-    use swash::text::{analyze, Codepoint, Script};
+    use swash::text::{analyze, ClusterBreak, Codepoint, Script};
     use swash::FontRef;
     use unicode_bidi::BidiInfo;
 
@@ -312,6 +377,52 @@ mod shaping {
             }
         }
         runs
+    }
+
+    /// Directional runs of one line in visual order.
+    pub fn runs(line: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+        visual_runs(line)
+    }
+
+    /// Byte offsets of the character (grapheme cluster) boundaries of `text`, `0` and `text.len()`
+    /// included: no boundary inside CR LF, before a combining mark, joiner, variation selector or
+    /// skin-tone modifier, after a joiner that continues an emoji, inside a Hangul syllable or a
+    /// pair of regional indicators. A simplified UAX #29 from swash's character properties.
+    pub fn boundaries(text: &str) -> Vec<usize> {
+        use ClusterBreak::*;
+        let mut out = vec![0];
+        let mut prev: Option<ClusterBreak> = None;
+        // `ri`: regional indicators just before; `pict`: the text ends in `ExtPict Extend*`;
+        // `pict_zwj`: it ends in `ExtPict Extend* ZWJ` (the next pictograph joins).
+        let (mut ri, mut pict, mut pict_zwj) = (0usize, false, false);
+        for (i, ch) in text.char_indices() {
+            let cb = ch.cluster_break();
+            if let Some(pcb) = prev {
+                let joined = match (pcb, cb) {
+                    (CR, LF) => true,
+                    (CN | CR | LF, _) | (_, CN | CR | LF) => false,
+                    (L, L | V | LV | LVT) | (LV | V, V | T) | (LVT | T, T) => true,
+                    (_, EX | ZWJ | SM) | (PP, _) => true,
+                    (RI, RI) => ri % 2 == 1,
+                    (ZWJ, _) => pict_zwj && ch.is_extended_pictographic(),
+                    _ => false,
+                };
+                if !joined {
+                    out.push(i);
+                }
+            }
+            ri = if cb == RI { ri + 1 } else { 0 };
+            match cb {
+                EX => pict_zwj = false,
+                ZWJ => (pict_zwj, pict) = (pict, false),
+                _ => (pict, pict_zwj) = (ch.is_extended_pictographic(), false),
+            }
+            prev = Some(cb);
+        }
+        if !text.is_empty() {
+            out.push(text.len());
+        }
+        out
     }
 
     /// Byte ranges of `para` between line-break opportunities (each keeps its trailing spaces).
@@ -367,6 +478,14 @@ mod shaping {
         ShapedLine::default()
     }
 
+    pub fn runs(line: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+        vec![(0..line.len(), false)]
+    }
+
+    pub fn boundaries(text: &str) -> Vec<usize> {
+        text.char_indices().map(|(i, _)| i).chain((!text.is_empty()).then_some(text.len())).collect()
+    }
+
     pub fn segments(para: &str) -> Vec<(usize, usize)> {
         let (mut out, mut start, mut prev) = (Vec::new(), 0, ' ');
         for (i, c) in para.char_indices() {
@@ -405,6 +524,36 @@ fn with_engine<R>(f: impl FnOnce(&TextEngine) -> R) -> R {
         Some(e) => f(&e),
         None => f(&TextEngine::approximate()),
     }
+}
+
+/// Character (grapheme cluster) boundaries of `text` as byte offsets, `0` and `text.len()` included
+/// (`[0]` for the empty string). Selections only start and end on these.
+pub fn boundaries(text: &str) -> Vec<usize> {
+    let mut b = shaping::boundaries(text);
+    if b.is_empty() {
+        b.push(0);
+    }
+    b
+}
+
+/// Byte ranges of the lines `wrap` returns, with the current app's text engine.
+pub fn wrap_ranges(text: &str, width: f32, size: f32, bold: bool) -> Vec<Range<usize>> {
+    with_engine(|e| e.wrap_ranges(text, width, size, bold))
+}
+
+/// Horizontal spans of bytes `a..b` of one line (see `TextEngine::spans`), current engine.
+pub fn spans(line: &str, a: usize, b: usize, size: f32, bold: bool) -> Vec<(f32, f32)> {
+    with_engine(|e| e.spans(line, a, b, size, bold))
+}
+
+/// Caret x of byte `idx` of one line (see `TextEngine::caret_x`), current engine.
+pub fn caret_x(line: &str, idx: usize, size: f32, bold: bool) -> f32 {
+    with_engine(|e| e.caret_x(line, idx, size, bold))
+}
+
+/// Nearest character boundary of one line to the point `x` (see `TextEngine::index_at`), current engine.
+pub fn index_at(line: &str, x: f32, size: f32, bold: bool) -> usize {
+    with_engine(|e| e.index_at(line, x, size, bold))
 }
 
 /// Width in points of the widest line, with the current app's text engine (approximate outside a frame).
@@ -548,6 +697,84 @@ mod tests {
         assert!(t.len() < 21 && "0123456789 abcdefghij".ends_with(&t) && !t.is_empty());
         assert!(measure(&t, 16.0, false) <= 60.1);
         assert_eq!(tail_that_fits("hi", 60.0, 16.0, false), "hi");
+    }
+
+    #[test]
+    fn wrap_ranges_are_the_lines_wrap_returns_with_their_place_in_the_text() {
+        let e = inter();
+        let text = "The quick brown fox\njumps over the lazy dog and keeps running, Supercalifragilisticexpialidocious!\n\nend";
+        for width in [40.0, 90.0, 150.0, 400.0] {
+            let ranges = e.wrap_ranges(text, width, 16.0, false);
+            let lines = e.wrap(text, width, 16.0, false);
+            assert_eq!(ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(), lines, "width {width}");
+            assert!(ranges.windows(2).all(|w| w[0].end <= w[1].start), "in order, no overlap: {ranges:?}");
+        }
+        assert_eq!(e.wrap_ranges("", 100.0, 16.0, false), vec![0..0]);
+        assert_eq!(e.wrap_ranges("a\n\nb", 100.0, 16.0, false), vec![0..1, 2..2, 3..4]);
+    }
+
+    #[test]
+    fn a_range_is_drawn_where_its_prefix_ends() {
+        let e = inter();
+        let line = "Hello brave new world";
+        let spans = e.spans(line, 6, 11, 16.0, false);
+        assert_eq!(spans.len(), 1);
+        assert!((spans[0].0 - e.measure("Hello ", 16.0, false)).abs() < 0.01, "starts after the prefix: {spans:?}");
+        assert!((spans[0].1 - e.measure("Hello brave", 16.0, false)).abs() < 0.01);
+        assert_eq!(e.spans(line, 0, line.len(), 16.0, false), vec![(0.0, e.measure(line, 16.0, false))]);
+        assert!(e.spans(line, 3, 3, 16.0, false).is_empty());
+    }
+
+    #[test]
+    fn a_touch_maps_to_the_nearest_boundary_and_back() {
+        let e = inter();
+        let line = "Hello brave new world";
+        for idx in [0, 5, 6, 11, line.len()] {
+            let x = e.caret_x(line, idx, 16.0, false);
+            assert_eq!(e.index_at(line, x, 16.0, false), idx, "caret {idx} at {x}");
+        }
+        assert_eq!(e.index_at(line, -20.0, 16.0, false), 0, "left of the line");
+        assert_eq!(e.index_at(line, 1000.0, 16.0, false), line.len(), "right of the line");
+        let mid = (e.caret_x(line, 5, 16.0, false) + e.caret_x(line, 6, 16.0, false)) / 2.0;
+        assert!([5, 6].contains(&e.index_at(line, mid + 0.2, 16.0, false)));
+    }
+
+    #[test]
+    fn a_range_that_crosses_a_direction_change_gives_one_span_per_run() {
+        let e = inter();
+        // Logical order: Latin, Hebrew, Latin. The Hebrew run sits in the middle of the line.
+        let line = "ab \u{5D0}\u{5D1}\u{5D2} cd";
+        let (alef, end) = (line.find('\u{5D0}').unwrap(), line.find(" cd").unwrap());
+        let whole = e.measure(line, 16.0, false);
+        let hebrew = e.spans(line, alef, end, 16.0, false);
+        assert_eq!(hebrew.len(), 1);
+        assert!(hebrew[0].0 > 0.0 && hebrew[0].1 < whole, "{hebrew:?} inside 0..{whole}");
+        let w = e.measure("\u{5D0}\u{5D1}\u{5D2}", 16.0, false);
+        assert!((hebrew[0].1 - hebrew[0].0 - w).abs() < 0.01);
+        // Inside the right-to-left run, a later letter is drawn further left.
+        let (first, last) = (e.spans(line, alef, alef + 2, 16.0, false)[0], e.spans(line, alef + 4, end, 16.0, false)[0]);
+        assert!(last.1 <= first.0 + 0.01, "later Hebrew letters are to the left: {first:?} {last:?}");
+        // The whole line is one covered stretch.
+        let all = e.spans(line, 0, line.len(), 16.0, false);
+        assert_eq!(all.len(), 1, "{all:?}");
+        assert!((all[0].1 - all[0].0 - whole).abs() < 0.05);
+    }
+
+    #[test]
+    fn boundaries_keep_clusters_together() {
+        let b = |t: &str| boundaries(t);
+        assert_eq!(b(""), vec![0]);
+        assert_eq!(b("ab"), vec![0, 1, 2]);
+        assert_eq!(b("a\r\nb"), vec![0, 1, 3, 4], "CR LF is one");
+        assert_eq!(b("e\u{301}x"), vec![0, 3, 4], "a combining accent stays with its letter");
+        let thumbs = "\u{1F44D}\u{1F3FD}";
+        assert_eq!(b(thumbs), vec![0, thumbs.len()], "a skin tone stays with its emoji");
+        let flags = "\u{1F1FB}\u{1F1F3}\u{1F1EB}\u{1F1F7}";
+        assert_eq!(b(flags), vec![0, 8, 16], "regional indicators pair up");
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(b(family), vec![0, family.len()], "a ZWJ sequence is one");
+        assert_eq!(b("a\u{200D}b"), vec![0, 4, 5], "a joiner does not glue letters that are no pictographs");
+        assert_eq!(b("\u{1100}\u{1161}\u{11A8}"), vec![0, 9], "Hangul jamo make a syllable");
     }
 
     #[test]
