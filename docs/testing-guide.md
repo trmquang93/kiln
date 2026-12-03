@@ -4,7 +4,7 @@ How to run and test kiln apps without getting stuck. Code and tests are the sour
 
 ## 1. Set up
 - Rust toolchain on `PATH` (on this Mac: `export PATH="/opt/homebrew/opt/rustup/bin:$HOME/.cargo/bin:$PATH"`). Headless work needs nothing else: no simulator, no Xcode.
-- Device runs need a project scaffolded by `skills/rust-core-mobile/scripts/scaffold.sh --ui canvas` (see its `SKILL.md` for prerequisites). Scaffold plus `cargo test` in the new crate, and the iOS/Android builds through `kiln` (section 7), were run.
+- Device runs need a project scaffolded by `skills/kiln/scripts/scaffold.sh --ui canvas` (see `skills/kiln/scaffold.md` for prerequisites). Scaffold plus `cargo test` in the new crate, and the iOS/Android builds through `kiln` (section 7), were run.
 
 ## 2. Drive an app headless (the default way)
 `cargo run -q -p <app> --bin <app>-reflex -- -c "cmd; cmd"` where `<app>` is `counter`, `todo` or `game2048`.

@@ -94,26 +94,23 @@ text pixels with a device screenshot.
 
 ## Adopt it in your project
 
-or your project's `.claude/skills/`): it teaches the agent the App trait, widgets, action ids, the `describe` / `perform`
-loop, the reflex CLI and flow tests. For a new app, copy an example crate (`examples/counter` is the smallest), point its
-`Cargo.toml` at `kiln`, and copy the host views from `hosts/` into an Xcode / Gradle project.
+Copy `skills/kiln/` into your agent's skills directory (e.g. `~/.claude/skills/kiln` or your project's `.claude/skills/`): it
+teaches the agent the App trait, widgets, action ids, the `describe` / `perform` loop, the reflex CLI and flow tests, and how
+to scaffold the iOS + Android project (`skills/kiln/scaffold.md`; the `kiln new` command runs the script). It reads everything
+from a kiln checkout (`KILN=<path>`), so there is nothing to keep in sync. Without the CLI:
 
-The host views draw with the project's font, so also put the `.ttf`/`.otf` files from `<crate>/assets/fonts/` into each app
-(iOS: any folder of the Xcode target, e.g. `ios/<App>/Fonts/`; Android: `app/src/main/assets/fonts/`); without them the
-hosts use the system font and Rust measures approximately.
-
-To scaffold the whole iOS + Android project instead, `skills/rust-core-mobile/` is an agent skill (starter app, flow
-tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust; the `kiln new` command runs it). It reads everything
-from this repo, so there is nothing to keep in sync. Without the skill:
+The host views draw with the project's font, so the font files from `<crate>/assets/fonts/` must also be in each app
+(iOS: any folder of the Xcode target, e.g. `ios/<App>/Fonts/`; Android: `app/src/main/assets/fonts/`; the scaffold does
+this); without them the hosts use the system font and Rust measures approximately.
 
 ```bash
-KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
+KILN=/path/to/kiln skills/kiln/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
 ```
 
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `wheel`, `set_density`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
-`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
+`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `kiln` skill ships the same ones) work with any `kiln` app:
 copy an example crate, point its `Cargo.toml` at `kiln`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
@@ -154,7 +151,7 @@ the old approximation (half the size per character) and `describe()["text_metric
 Xcode target's resources; Android: `assets/fonts/`; a file named `*Bold*` is the bold face, one file serves for both, the
 same rule as `FontSource::from_dir`), pass the bytes to `UiApp::set_fonts` before the first frame (so `text_metrics` is
 `"font"`) and draw every line with that face (iOS: registered with `CTFontManagerRegisterFontsForURL`, `Font.custom`;
-Android: `Typeface.createFromAsset`). `skills/rust-core-mobile/scripts/scaffold.sh` copies the counter's fonts into both
+Android: `Typeface.createFromAsset`). `skills/kiln/scripts/scaffold.sh` copies the counter's fonts into both
 projects. No file, or one Rust cannot read: the system font and approximate metrics.
 
 What still differs from a device: glyph rasterization (hinting, anti-aliasing) and vertical metrics (the baseline inside

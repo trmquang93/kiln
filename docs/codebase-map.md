@@ -21,7 +21,7 @@ Where things live and which test guards them. Code and tests are the source of t
 | --- | --- |
 | `examples/counter`, `todo`, `game2048` | sample apps; `game2048/src/game.rs` holds the rules separately from the UI |
 | `hosts/ios/ContentView.swift`, `hosts/android/MainActivity.kt` | canvas host views (paint with the bundled project font, pointer, wheel, keyboard, `set_density`, system back: iOS edge swipe, Android `BackHandler`) |
-| `skills/rust-core-mobile/` | scaffold script + native templates; canvas mode copies from `examples/counter` and `hosts/` |
+| `skills/kiln/` | the one agent skill: `SKILL.md` (write/test an app), `scaffold.md`, `scripts/` + `templates/` (iOS+Android scaffold; canvas mode copies from `examples/counter` and `hosts/`) |
 | `bench/src/main.rs` | headless frame-cost benchmark; `bench/ios-perf`, `native-*`, `scripts/` are device harnesses |
 | `tools/kiln-cli` | the `kiln` binary: `new` (shells out to `skills/.../scaffold.sh`), `build`, `dev`, `agent`; `project.rs` reads a scaffolded project, `proc.rs` runs tools, `agent.rs` is the inbox client |
 | `tools/uniffi-bindgen` | bindgen runner for generated Swift/Kotlin |
