@@ -83,6 +83,28 @@ impl Input {
     }
 }
 
+/// An edit at the caret (see `App::on_edit`): replace the bytes `range` of the field's value with `text`.
+/// Typing is an empty range with the typed text, a backspace an empty `text`, a paste or typing over a
+/// selection both at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub range: std::ops::Range<usize>,
+    pub text: String,
+}
+
+impl Edit {
+    /// Applies the edit to `buf`; true if it changed. A range that is out of bounds or splits a character
+    /// changes nothing. Control characters in `text` are dropped, like `Input::apply` does.
+    pub fn apply(&self, buf: &mut String) -> bool {
+        let (std::ops::Range { start, end }, text) = (self.range.clone(), self.text.chars().filter(|c| !c.is_control()).collect::<String>());
+        if start > end || end > buf.len() || !buf.is_char_boundary(start) || !buf.is_char_boundary(end) {
+            return false;
+        }
+        buf.replace_range(start..end, &text);
+        start != end || !text.is_empty()
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
     Up,

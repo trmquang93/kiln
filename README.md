@@ -204,7 +204,7 @@ listed). Copy runs `cx.copy(text)` (the `clipboard` plugin), ends the selection 
 ends it (the tap still happens). Agents: `select <id>` (all), `select <id> <start> <end>` (bytes, backwards allowed),
 `select <id> "substring"`, `deselect`, `do Select:<id>`, `do Selection:Copy`; `describe()["selection"]` is
 `{id, start, end, backwards, text, rects, bubble, visible}` where `rects` are exactly the highlight rects drawn;
-nodes get `selectable` and `selected_text`. **Starting with the finger:** a long press (500 ms of Rust clock, medium haptic) on selectable text selects the word under it; holding and moving extends the selection from that word (forward or backward); two handles (a knob below each end, a 44 pt `GRAB` region each, so a list under them cannot take the touch) move one end each, and dragging one past the other swaps sides but never leaves an empty selection. The bubble is hidden while a finger moves the selection and appears when it lifts. These regions are the runtime's own (ids `kiln.sel.*`, listed in `describe()["gestures"]`) and never reach `App::on_gesture`; a long press on selectable text inside a tappable row selects and does not fire the row's tap (a `hit_long` on the same row loses to the text). `describe()["selection"]["handles"]` lists the knobs. Not built yet: text-field selection, autoscroll at the edges, double tap.
+nodes get `selectable` and `selected_text`. **Starting with the finger:** a long press (500 ms of Rust clock, medium haptic) on selectable text selects the word under it; holding and moving extends the selection from that word (forward or backward); two handles (a knob below each end, a 44 pt `GRAB` region each, so a list under them cannot take the touch) move one end each, and dragging one past the other swaps sides but never leaves an empty selection. The bubble is hidden while a finger moves the selection and appears when it lifts. These regions are the runtime's own (ids `kiln.sel.*`, listed in `describe()["gestures"]`) and never reach `App::on_gesture`; a long press on selectable text inside a tappable row selects and does not fire the row's tap (a `hit_long` on the same row loses to the text). `describe()["selection"]["handles"]` lists the knobs. Text fields have the same model (see Text input). Not built yet: autoscroll at the edges, double tap.
 The engine pieces (`text.rs`): `wrap_ranges`, `spans`, `caret_x`, `index_at`, `boundaries`.
 
 ## Text input
@@ -214,8 +214,27 @@ The engine pieces (`text.rs`): `wrap_ranges`, `spans`, `caret_x`, `index_at`, `b
 space dismisses. The host watches `wants_keyboard()`, shows the system keyboard through one hidden view
 (iOS `UIKeyInput`, Android `InputConnection`) and forwards committed text and keys. The keyboard counts as a bottom
 inset, so Rust lays out above it. Agents: `focus <field>`, `type <text>`, `key Backspace|Enter`; `describe()` lists `fields`
-and `keyboard`. Limits for now: caret is always at the end (no selection, cursor moves, marked-text underline) and its
-x position is measured from the shown text with the same engine (the field shows the end of a long value).
+and `keyboard`. By default the caret is always at the end and its x position is measured from the shown text with the same
+engine (the field shows the end of a long value).
+
+**Caret and selection in a field (opt-in).** An app that returns `true` from `App::caret_editing()` and handles
+`App::on_edit(field, Edit { range, text }, cx)` (`edit.apply(&mut s)` replaces `range` of the value with `text`; typing is an
+empty range, backspace an empty text, typing over a selection or a paste both) gets a caret model; everything else about
+`Input` stays as it was (`Input::Submit` still goes to `on_input`, and an app that does not opt in sees no change at all).
+The runtime keeps one `Caret` (byte offsets, grapheme boundaries) for the focused field and re-checks it every frame: the field
+gone clears it, a shorter value clamps it, a caret at the end follows the end when the app changes the value. A tap puts the
+caret where the finger is; the field scrolls sideways to keep the caret in view and keeps its window while the caret moves
+inside it. A long press on a word selects it (on an empty spot it puts the caret there and shows the menu), holding extends,
+two handles move one end each; the bubble offers **Cut**, **Copy**, **Paste** and **Select All** where they make sense
+(`Selection:Cut|Copy|Paste|SelectAll`, same hit-regions-in-the-draw-call rule as selectable text). The code is shared with
+selectable text: the field reports a `SelectableInfo` as `FieldInfo::view`, and the bubble, handles, `point_index` /
+`caret_point` and `word_at` are the same functions. Paste is owned by the runtime: `cx.paste()` token kept for the field, the
+`clipboard` reply edits the field at the caret of that moment (control characters dropped) and never reaches `App::on_host`;
+if the field lost focus meanwhile nothing happens. Agents: `select <field> <start> <end>` (equal = just a caret) / `select
+<field> "words"` / `do Select:<field>`, `paste` (clipboard into the focused field), `deselect` (range -> caret), `type`,
+`key Backspace`; `describe()["fields"][i]["caret"] = {start, end, backwards, menu}` and `describe()["selection"]` (with
+`"field": true`) while there is a range or the menu. Limits: no autoscroll while a handle is dragged at the field's edge, one
+line only, no marked-text underline (IME composition commits as typed), no drop-handle for a plain caret.
 
 ## Scrolling
 
@@ -397,7 +416,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
 1. **One copy of the font.** The hosts bundle the font file, hand it to `UiApp::set_fonts` and paint with it (see Text), so
    the font is in the app twice if an app also embeds it with `App::fonts()`. Left: a way for the host to take the bytes from
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
-2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; left: text-field selection. Paragraph-level accessibility elements and
+2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; text-field selection (caret, range, Cut / Copy / Paste / Select All, runtime-owned paste) is done (see Text input); left: autoscroll at the edges, a drop handle for the plain caret, marked-text underline. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
 3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

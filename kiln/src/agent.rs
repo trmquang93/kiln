@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | paste | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | paste | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -120,13 +120,19 @@ impl<A: App> Runtime<A> {
         for s in frame.selectables.iter().filter(|s| s.visible) {
             actions.push(json!({ "id": format!("Select:{}", s.id), "label": "select text", "rect": rect_json(s.rect) }));
         }
-        let selection = self.selection_json(&frame.selectables);
+        let selection = self.selection_json(&frame);
         let gestures: Vec<Value> = frame.gestures.iter().map(|g| json!({ "id": g.id, "rect": rect_json(g.rect), "kinds": g.kinds.names() })).collect();
         let focus = self.focus().map(str::to_string);
         let fields: Vec<Value> = frame
             .fields
             .iter()
-            .map(|f| json!({ "id": f.id, "value": f.value, "focused": focus.as_deref() == Some(f.id.as_str()), "rect": rect_json(f.rect) }))
+            .map(|f| {
+                let mut v = json!({ "id": f.id, "value": f.value, "focused": focus.as_deref() == Some(f.id.as_str()), "rect": rect_json(f.rect) });
+                if let Some(c) = self.caret.as_ref().filter(|c| c.id == f.id) {
+                    v["caret"] = json!({ "start": c.range().start, "end": c.range().end, "backwards": c.focus < c.anchor, "menu": c.menu });
+                }
+                v
+            })
             .collect();
         let scrolls: Vec<Value> = frame
             .scrolls
@@ -191,8 +197,25 @@ impl<A: App> Runtime<A> {
     /// `describe()["selection"]`: null, or `{id, start, end, backwards, text, rects, bubble, handles}`. `rects` are the
     /// highlight rectangles drawn (one per line and direction run), `bubble` the Copy / Select All bubble
     /// (null while a finger drags the selection), `handles` the two knobs (start, end).
-    fn selection_json(&self, selectables: &[crate::select::SelectableInfo]) -> Value {
-        let Some(sel) = &self.selection else { return Value::Null };
+    fn selection_json(&self, frame: &crate::runtime::Frame<A::Action>) -> Value {
+        let selectables = &frame.selectables;
+        let Some(sel) = &self.selection else {
+            // A range (or the menu) in a text field: same shape, `field: true`.
+            let Some((c, f)) = self.caret.as_ref().and_then(|c| frame.fields.iter().find(|f| f.id == c.id).map(|f| (c, f))).filter(|(c, _)| !c.is_collapsed() || c.menu) else { return Value::Null };
+            let r = c.range();
+            return json!({
+                "id": c.id,
+                "field": true,
+                "start": r.start,
+                "end": r.end,
+                "backwards": c.focus < c.anchor,
+                "text": f.value.get(r).unwrap_or(""),
+                "rects": f.view.sel_rects.iter().map(|r| rect_json(*r)).collect::<Vec<_>>(),
+                "bubble": f.view.bubble.map(rect_json),
+                "handles": f.view.handles.iter().map(|r| rect_json(*r)).collect::<Vec<_>>(),
+                "visible": true,
+            });
+        };
         let info = selectables.iter().find(|s| s.id == sel.id);
         let r = sel.range();
         json!({
@@ -221,7 +244,8 @@ impl<A: App> Runtime<A> {
             Target::Focus(f) => format!("Focus:{f}"),
             Target::Selection(op) => op.id().to_string(),
         });
-        let selects = frame.selectables.iter().filter(|s| s.visible).map(|s| format!("Select:{}", s.id));
+        let fields: Vec<String> = if A::caret_editing() { frame.fields.iter().map(|f| format!("Select:{}", f.id)).collect() } else { Vec::new() };
+        let selects = frame.selectables.iter().filter(|s| s.visible).map(|s| format!("Select:{}", s.id)).chain(fields);
         taps.chain(frame.hits.iter().filter_map(|h| h.long.as_ref().map(A::action_id))).chain(selects).collect()
     }
 
@@ -301,6 +325,13 @@ impl<A: App> Runtime<A> {
             "key" => self.key_command(args.first().unwrap_or(&"")),
             "scroll" => self.scroll_command(&args),
             "select" => self.select_command(rest),
+            // Pastes the (fake or real) clipboard into the focused field of an app that edits at the caret.
+            "paste" => {
+                let asked = self.paste();
+                self.settle();
+                self.frame();
+                json!({ "ok": asked, "error": if asked { Value::Null } else { json!("no text field of an app with caret_editing is focused") } }).to_string()
+            }
             "deselect" => {
                 let had = self.deselect();
                 json!({ "ok": true, "changed": had }).to_string()
@@ -396,7 +427,8 @@ impl<A: App> Runtime<A> {
     fn select_reply(&mut self) -> String {
         self.settle();
         let frame = self.frame();
-        json!({ "ok": true, "selection": self.selection_json(&frame.selectables) }).to_string()
+        let caret = self.caret.as_ref().map(|c| json!({ "id": c.id, "start": c.range().start, "end": c.range().end, "menu": c.menu }));
+        json!({ "ok": true, "selection": self.selection_json(&frame), "caret": caret }).to_string()
     }
 
     /// `select <id>` (all) | `select <id> <start> <end>` (byte offsets) | `select <id> "substring"` (its first

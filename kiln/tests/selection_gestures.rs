@@ -99,6 +99,7 @@ fn center(r: [f32; 4]) -> (f32, f32) {
 /// The middle of the bytes `from..to` of selectable text `id` (on its first line).
 fn mid(rt: &mut Runtime<Pad>, id: &str, from: usize, to: usize) -> (f32, f32) {
     let info = rt.frame().selectables.into_iter().find(|s| s.id == id).unwrap();
+    let _font = rt.text_scope();
     let (a, b) = (info.caret_point(from), info.caret_point(to));
     ((a.0 + b.0) / 2.0, a.1)
 }

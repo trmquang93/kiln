@@ -4,7 +4,7 @@ use crate::a11y::{Live, Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
 use crate::gesture::{GestureInfo, Kinds};
-use crate::select::{region, SelOp, SelectableInfo, Selection};
+use crate::select::{floor_boundary, region, Caret, SelOp, SelectableInfo, Selection};
 use crate::theme::{with_alpha, Theme};
 use std::collections::HashMap;
 
@@ -61,6 +61,10 @@ pub struct FieldInfo {
     pub id: String,
     pub rect: Rect,
     pub value: String,
+    /// The value as the field shows it, for turning touch points into byte offsets and back (`point_index`,
+    /// `caret_point`): one line, the visible tail or window of the value. With `App::caret_editing` it also
+    /// carries the highlight, handles and bubble drawn for a selection in the field.
+    pub view: SelectableInfo,
 }
 
 /// Which way a scroll area moves.
@@ -234,6 +238,10 @@ pub struct Ui<A> {
     pub selection: Option<Selection>,
     /// A finger is moving the selection (long press hold or handle): the bubble is not drawn meanwhile.
     pub sel_dragging: bool,
+    /// The app edits its fields at a caret (`App::caret_editing`): fields draw the caret model.
+    pub caret_edits: bool,
+    /// The caret of the focused field (the runtime hands it in; only used when `caret_edits`).
+    pub caret: Option<Caret>,
     /// Selectable texts built this frame (`selectable_paragraph`, `selectable_label`).
     pub selectables: Vec<SelectableInfo>,
     /// Counts hits and gesture regions as they are registered (their stacking order).
@@ -271,6 +279,8 @@ impl<A: Clone + PartialEq> Ui<A> {
             gestures: Vec::new(),
             selection: None,
             sel_dragging: false,
+            caret_edits: false,
+            caret: None,
             selectables: Vec::new(),
             order: 0,
             clips: Vec::new(),
@@ -383,13 +393,14 @@ impl<A: Clone + PartialEq> Ui<A> {
         // The runtime's own long press region (never reaches the app): it starts a selection at the touch.
         self.gesture(&format!("{}{id}", region::TEXT), union, Kinds::LONG_PRESS);
         let mut info = SelectableInfo { id: id.to_string(), text: s.to_string(), rect: union, lines, visible: true, sel_rects, bubble: None, boxes, size, bold, handles: Vec::new() };
-        if sel.is_some() {
-            info.handles = self.selection_handles(&info);
-        }
-        if let Some(sel) = &sel {
+        if let (Some(first), Some(last)) = (info.sel_rects.first().copied(), info.sel_rects.last().copied()) {
+            let ends = [(region::START, first.x, first), (region::END, last.right(), last)];
+            info.handles = self.selection_handles(&info.id, &ends);
             // While a finger drags the selection the bubble stays out of the way.
             if !self.sel_dragging {
-                info.bubble = self.selection_bubble(&info, sel.len() < s.len());
+                let all = sel.as_ref().is_some_and(|r| r.len() < s.len());
+                let ops = if all { vec![SelOp::Copy, SelOp::SelectAll] } else { vec![SelOp::Copy] };
+                info.bubble = self.selection_bubble(first, last, &ops);
             }
         }
         self.selectables.push(info);
@@ -398,26 +409,24 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// Draws the two handles of a selection (a knob on a stem below the start and the end of the highlight)
     /// and registers a `GRAB` region of `HANDLE_HIT` points on each, so a touch on one moves that end and
     /// no scroll area under it can take the touch. Returns the knobs' rectangles (start, end).
-    fn selection_handles(&mut self, info: &SelectableInfo) -> Vec<Rect> {
-        let (Some(first), Some(last)) = (info.sel_rects.first(), info.sel_rects.last()) else { return Vec::new() };
+    fn selection_handles(&mut self, id: &str, ends: &[(&str, f32, Rect)]) -> Vec<Rect> {
         let accent = self.theme.accent;
         let mut knobs = Vec::new();
-        for (name, x, line) in [(region::START, first.x, first), (region::END, last.right(), last)] {
+        for &(name, x, line) in ends {
             let knob = Rect::new(x - HANDLE_R, line.bottom() + 1.0, HANDLE_R * 2.0, HANDLE_R * 2.0);
             self.fill(Rect::new(x - 1.0, line.y, 2.0, line.h + 2.0), 1.0, accent);
             self.fill(knob, HANDLE_R, accent);
             let c = knob.center();
-            self.gesture(&format!("{name}{}", info.id), Rect::new(c.0 - HANDLE_HIT / 2.0, line.bottom() - 4.0, HANDLE_HIT, HANDLE_HIT), Kinds::GRAB);
+            self.gesture(&format!("{name}{id}"), Rect::new(c.0 - HANDLE_HIT / 2.0, line.bottom() - 4.0, HANDLE_HIT, HANDLE_HIT), Kinds::GRAB);
             knobs.push(knob);
         }
         knobs
     }
 
-    /// Draws the Copy / Select All bubble for a selection and registers its two buttons. It sits above the
-    /// first selected line (below the last one when there is no room), inside the safe area.
-    fn selection_bubble(&mut self, info: &SelectableInfo, can_select_all: bool) -> Option<Rect> {
-        let (first, last) = (info.sel_rects.first()?, info.sel_rects.last()?);
-        let ops: Vec<SelOp> = if can_select_all { vec![SelOp::Copy, SelOp::SelectAll] } else { vec![SelOp::Copy] };
+    /// Draws the bubble for a selection (`first` and `last` are its first and last highlight rectangles, or the
+    /// caret's) and registers one button per op. It sits above the first line (below the last one when there
+    /// is no room), inside the safe area.
+    fn selection_bubble(&mut self, first: Rect, last: Rect, ops: &[SelOp]) -> Option<Rect> {
         let widths: Vec<f32> = ops.iter().map(|o| crate::text::measure(o.label(), 15.0, true) + 28.0).collect();
         let (w, h) = (widths.iter().sum::<f32>(), 36.0);
         // Inside the safe area and every scroll area the text sits in, or it would be clipped away.
@@ -573,7 +582,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         let nodes: Vec<Node<A>> = self.nodes.drain(m.nodes..).collect();
         self.nodes.extend(nodes.into_iter().filter_map(|mut n| place(&mut n.rect).then_some(n)));
         let fields: Vec<FieldInfo> = self.fields.drain(m.fields..).collect();
-        self.fields.extend(fields.into_iter().filter_map(|mut f| place(&mut f.rect).then_some(f)));
+        self.fields.extend(fields.into_iter().filter_map(|mut f| {
+            f.view.shift(dx);
+            place(&mut f.rect).then_some(f)
+        }));
         for s in &mut self.scrolls[m.scrolls..] {
             s.rect.x += dx;
         }
@@ -652,9 +664,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.nodes.push(n);
     }
 
-    /// A single-line text field. The app owns `value` and edits it in `App::on_input`; the runtime
-    /// owns focus. Tapping the field focuses it (and the host shows the keyboard). The caret is
-    /// always at the end. `id` must be stable and unique on screen: it is the agent's handle too.
+    /// A single-line text field. The app owns `value` and edits it in `App::on_input` (or `on_edit` with
+    /// `App::caret_editing`); the runtime owns focus. Tapping the field focuses it (and the host shows the
+    /// keyboard). The caret is at the end, or wherever the user put it when the app edits at the caret.
+    /// `id` must be stable and unique on screen: it is the agent's handle too.
     pub fn text_field(&mut self, id: &str, r: Rect, value: &str, placeholder: &str) {
         let focused = self.focus.as_deref() == Some(id);
         let t = &self.theme;
@@ -668,24 +681,111 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         let size = 17.0;
         let inner = Rect::new(r.x + 14.0, r.y, (r.w - 28.0).max(0.0), r.h);
-        // Show the tail when the value is wider than the field.
-        let shown = crate::text::tail_that_fits(value, inner.w, size, false);
-        if value.is_empty() {
-            self.text(placeholder, inner, size, false, muted, TextAlign::Left);
-        } else {
-            self.text(shown.clone(), inner, size, false, text, TextAlign::Left);
+        let caret = self.caret.clone().filter(|c| c.id == id && focused && self.caret_edits);
+        let mut view = SelectableInfo { id: id.to_string(), text: value.to_string(), rect: inner, lines: Vec::new(), visible: true, sel_rects: Vec::new(), bubble: None, boxes: vec![inner], size, bold: false, handles: Vec::new() };
+        let mut bar = None;
+        let mut selection = None;
+        match &caret {
+            // Without a caret model: show the tail when the value is wider than the field, caret at the end.
+            None => {
+                let shown = crate::text::tail_that_fits(value, inner.w, size, false);
+                view.lines.push(value.len() - shown.len()..value.len());
+                if value.is_empty() {
+                    self.text(placeholder, inner, size, false, muted, TextAlign::Left);
+                } else {
+                    self.text(shown.clone(), inner, size, false, text, TextAlign::Left);
+                }
+                if focused {
+                    let cx = (inner.x + crate::text::measure(&shown, size, false) + 1.0).min(inner.right());
+                    self.fill(Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
+                }
+            }
+            Some(c) => {
+                let (anchor, focus) = (floor_boundary(value, c.anchor), floor_boundary(value, c.focus));
+                let (lo, hi) = (anchor.min(focus), anchor.max(focus));
+                // The visible window keeps the caret in view and never scrolls further than the end needs.
+                let room = (inner.w - 2.0).max(0.0);
+                let tail_from = value.len() - crate::text::tail_that_fits(value, room, size, false).len();
+                let mut from = floor_boundary(value, c.from).min(tail_from);
+                if focus < from {
+                    from = focus;
+                } else if crate::text::measure(&value[from..focus], size, false) > room {
+                    from = focus - crate::text::tail_that_fits(&value[..focus], room, size, false).len();
+                }
+                view.lines.push(from..value.len());
+                let line = &value[from..];
+                let clip = Rect::new(inner.x, r.y, inner.w, r.h);
+                self.cmds.push(DrawCmd::PushClip { x: clip.x, y: clip.y, w: clip.w, h: clip.h });
+                let lh = size * LINE_HEIGHT;
+                let band = Rect::new(inner.x, r.y + (r.h - lh) / 2.0, inner.w, lh);
+                if lo < hi {
+                    let tint = with_alpha(accent, 0.35);
+                    for (x0, x1) in crate::text::spans(line, lo.max(from) - from, hi.max(from) - from, size, false) {
+                        if let Some(rect) = Rect::new(inner.x + x0, band.y, x1 - x0, lh).intersect(&clip) {
+                            self.fill(rect, 3.0, tint);
+                            view.sel_rects.push(rect);
+                        }
+                    }
+                }
+                if value.is_empty() {
+                    self.text(placeholder, inner, size, false, muted, TextAlign::Left);
+                } else {
+                    self.text(line, inner, size, false, text, TextAlign::Left);
+                }
+                let at = inner.x + crate::text::caret_x(line, focus - from, size, false);
+                if lo == hi {
+                    self.fill(Rect::new((at + 1.0).min(inner.right() - 1.0), r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
+                    bar = Some(Rect::new(at, band.y, 0.0, lh));
+                }
+                self.cmds.push(DrawCmd::PopClip);
+                selection = Some((lo, hi, from, c.menu));
+            }
         }
-        if focused {
-            let cx = (inner.x + crate::text::measure(&shown, size, false) + 1.0).min(inner.right());
-            self.fill(Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
-        }
-        self.fields.push(FieldInfo { id: id.to_string(), rect: r, value: value.to_string() });
+        self.fields.push(FieldInfo { id: id.to_string(), rect: r, value: value.to_string(), view: view.clone() });
         let mut n = Node::new(Role::TextField, r);
         n.label = Some(if placeholder.is_empty() { id } else { placeholder }.to_string());
         n.value = Some(value.to_string());
         n.focused = focused;
         n.id = Some(id.to_string());
+        if let Some((lo, hi, _, _)) = selection.filter(|(lo, hi, _, _)| lo < hi) {
+            n.selected_text = Some(value[lo..hi].to_string());
+        }
         self.interactive(n, Target::Focus(id.to_string()));
+        // A long press selects a word (or shows the menu on an empty spot), also in a field that has no focus yet.
+        if self.caret_edits {
+            self.gesture(&format!("{}{id}", region::FIELD_TEXT), r, Kinds::LONG_PRESS);
+        }
+        if let Some((lo, hi, from, menu)) = selection {
+            // Handles and bubble come after the field's own hit so they are on top of it.
+            let mut info = view;
+            if let (Some(first), Some(last)) = (info.sel_rects.first().copied(), info.sel_rects.last().copied()) {
+                let mut ends = Vec::new();
+                if lo >= from {
+                    ends.push((region::FIELD_START, first.x, first));
+                }
+                if last.right() < inner.right() - 0.5 {
+                    ends.push((region::FIELD_END, last.right(), last));
+                }
+                info.handles = self.selection_handles(id, &ends);
+            }
+            if !self.sel_dragging && (lo < hi || menu) {
+                let mut ops = Vec::new();
+                if lo < hi {
+                    ops.extend([SelOp::Cut, SelOp::Copy]);
+                }
+                ops.push(SelOp::Paste);
+                if !value.is_empty() && !(lo == 0 && hi == value.len()) {
+                    ops.push(SelOp::SelectAll);
+                }
+                let (first, last) = (info.sel_rects.first().copied().or(bar), info.sel_rects.last().copied().or(bar));
+                if let (Some(first), Some(last)) = (first, last) {
+                    info.bubble = self.selection_bubble(first, last, &ops);
+                }
+            }
+            if let Some(f) = self.fields.last_mut() {
+                f.view = info;
+            }
+        }
     }
 
     /// A vertically scrolling, clipped area. Lay content out inside the rect handed to `content`
