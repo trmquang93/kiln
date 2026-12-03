@@ -18,11 +18,14 @@ A worked example is `examples/plugin-battery`.
 ## 1. Write a plugin
 
 ```bash
-kiln plugin new battery --group com.acme      # creates ./kiln-plugin-battery
+kiln plugin new battery --owner <github-user> --group com.acme   # creates ./kiln-plugin-battery
 cd kiln-plugin-battery
 cargo test                                    # flow tests on the fake native half: no device needed
 kiln plugin check                             # manifest, Cargo.toml, Swift and Kotlin sources agree
 ```
+
+`--owner` is required: it becomes the `repository` in `kiln-plugin.toml` and `Cargo.toml`, which is where SwiftPM fetches the
+Swift package from. There is no default, because a guessed URL looks real and 404s.
 
 What you get:
 
@@ -87,6 +90,12 @@ Running it again changes nothing.
 project replaces them (SwiftPM identity override; a Gradle dependency substitution that `add` writes), so there is exactly
 one kit and no version to keep in step.
 
+**The kit is not published yet.** `KilnPluginKit` (`https://github.com/trmquang93/kiln.git`, the monorepo) and
+`dev.kiln:kiln-plugin-kit` have no release, so a plugin built *outside* an app cannot resolve its Swift or Kotlin half yet.
+Inside an app this never matters: the app's own `ios/KilnPluginKit` and `android/kiln-plugin-kit` replace the coordinates.
+`kiln plugin new` and `kiln plugin publish` say so, and `publish` reports it as a missing prerequisite naming the maintainer
+action in One-time setup.
+
 ### Security
 
 **A plugin's Swift and Kotlin code runs inside your app with the app's full rights** (files, network, every permission the app
@@ -125,6 +134,8 @@ fetches the git tag.
 | a git remote you can push to, and a real `repository` URL in `kiln-plugin.toml` | the Swift package is fetched from it |
 | a Maven target: **Central** (`--maven central`), **GitHub Packages** (`--maven github`) or a local folder (`--maven local`, for trying it) | |
 | for Central: a verified namespace (`io.github.<user>` or a domain you own), a Portal user token, a GPG key | proving you own a namespace and creating keys is done by you, on their sites |
+| the kit published: tag `v0.1.0` at `https://github.com/trmquang93/kiln.git` with the kit's `Package.swift` resolvable, and `dev.kiln:kiln-plugin-kit:0.1.0` on Maven Central | `kiln plugin publish` refuses until it exists; the plugin's own Swift and Kotlin halves resolve the kit by these coordinates |
+| the name `kiln` on crates.io | it belongs to an **unrelated 2019 crate** (a relational database), so `cargo publish` of the kiln framework — and therefore of any plugin that depends on it — fails under that name. A naming decision, not a yank to wait out |
 
 Credentials are read **only from environment variables**, checked for presence, and never printed or written to a file
 (logs show the variable names):
