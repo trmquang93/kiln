@@ -50,7 +50,7 @@ mv "$DEST/gitignore" "$DEST/.gitignore"
 # canvas: the app is a kiln app. Nothing about the framework is stored in this skill; the starter app,
 # its flow tests, the reflex CLI and the host views are copied from the kiln repo at scaffold time.
 if [ "$UI" = canvas ]; then
-  # kiln checkout: $KILN, else the repo this skill ships in (<kiln>/skills/rust-core-mobile)
+  # kiln checkout: $KILN, else the repo this skill ships in (<kiln>/skills/kiln)
   if [ -z "${KILN:-}" ]; then
     SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
     KILN="$(cd "$(dirname "$SELF")/../../.." 2>/dev/null && pwd)"
@@ -87,7 +87,7 @@ name = "reflex"
 path = "src/bin/reflex.rs"
 
 [features]
-# `screenshot` in the reflex CLI (headless PNG renderer). The build scripts pass --no-default-features so the app does not carry it.
+# the screenshot command in the reflex CLI (headless PNG renderer). The build scripts pass --no-default-features so the app does not carry it.
 default = ["render"]
 render = ["kiln/render"]
 

@@ -40,7 +40,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let root = kiln_root(a.value("kiln"))?;
 
     let mut c = cmd("bash");
-    c.arg(root.join("skills/rust-core-mobile/scripts/scaffold.sh"))
+    c.arg(root.join("skills/kiln/scripts/scaffold.sh"))
         .args([
             "--ui",
             "canvas",
@@ -132,7 +132,7 @@ pub fn names(name: &str) -> Result<(String, String), Fail> {
 }
 
 fn is_kiln_root(p: &Path) -> bool {
-    p.join("skills/rust-core-mobile/scripts/scaffold.sh")
+    p.join("skills/kiln/scripts/scaffold.sh")
         .is_file()
         && p.join("kiln/Cargo.toml").is_file()
 }
@@ -145,7 +145,7 @@ fn kiln_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
             Ok(p.canonicalize()?)
         } else {
             Err(Fail::new(format!(
-                "--kiln {}: not a kiln checkout (no skills/rust-core-mobile/scripts/scaffold.sh)",
+                "--kiln {}: not a kiln checkout (no skills/kiln/scripts/scaffold.sh)",
                 p.display()
             )))
         };
@@ -162,7 +162,7 @@ fn kiln_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
         .into_iter()
         .find(|p| is_kiln_root(p))
         .and_then(|p| p.canonicalize().ok())
-        .ok_or_else(|| Fail::new("kiln checkout not found: pass --kiln <path> or set KILN=<path> (it must contain skills/rust-core-mobile)"))
+        .ok_or_else(|| Fail::new("kiln checkout not found: pass --kiln <path> or set KILN=<path> (it must contain skills/kiln)"))
 }
 
 #[cfg(test)]

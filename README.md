@@ -93,22 +93,19 @@ colors and what is on screen; do not compare text pixels with a device screensho
 
 ## Adopt it in your project
 
-or your project's `.claude/skills/`): it teaches the agent the App trait, widgets, action ids, the `describe` / `perform`
-loop, the reflex CLI and flow tests. For a new app, copy an example crate (`examples/counter` is the smallest), point its
-`Cargo.toml` at `kiln`, and copy the host views from `hosts/` into an Xcode / Gradle project.
-
-To scaffold the whole iOS + Android project instead, `skills/rust-core-mobile/` is an agent skill (starter app, flow
-tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust; the `kiln new` command runs it). It reads everything
-from this repo, so there is nothing to keep in sync. Without the skill:
+Copy `skills/kiln/` into your agent's skills directory (e.g. `~/.claude/skills/kiln` or your project's `.claude/skills/`): it
+teaches the agent the App trait, widgets, action ids, the `describe` / `perform` loop, the reflex CLI and flow tests, and how
+to scaffold the iOS + Android project (`skills/kiln/scaffold.md`; the `kiln new` command runs the script). It reads everything
+from a kiln checkout (`KILN=<path>`), so there is nothing to keep in sync. Without the CLI:
 
 ```bash
-KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
+KILN=/path/to/kiln skills/kiln/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
 ```
 
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `wheel`, `set_density`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
-`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
+`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `kiln` skill ships the same ones) work with any `kiln` app:
 copy an example crate, point its `Cargo.toml` at `kiln`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:

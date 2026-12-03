@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Builds the kiln host project (iOS + Android) for one example crate, outside the repo.
-#   make-kiln-host.sh <todo|game2048> [dest-root]      (default dest-root: /tmp/kiln-bench)
+#   make-kiln-host.sh <todo|game2048|counter> [dest-root]      (default dest-root: /tmp/kiln-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
-# repo's reference hosts (hosts/ios, hosts/android) and the native project shell in bench/host-template/.
+# repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/kiln/templates/ (shared with the scaffold).
 set -euo pipefail
-CRATE="${1:?usage: make-kiln-host.sh <todo|game2048> [dest-root]}"
+CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter> [dest-root]}"
 ROOT="${2:-/tmp/kiln-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-TEMPLATE="$REPO/bench/host-template"
+TEMPLATE="$REPO/skills/kiln/templates"
 case "$CRATE" in
   todo) NAME=KilnTodo ;;
   game2048) NAME=KilnGame ;;
+  counter) NAME=KilnCounter ;;
   *) echo "unknown example: $CRATE" >&2; exit 2 ;;
 esac
 BUNDLE="dev.kiln.bench.$CRATE"
@@ -109,7 +110,14 @@ sub("        if app.pointer(phase: phase, x: Float(p.x), y: Float(p.y)) { frame 
 open(p, "w").write(s)
 PY
 
-# Gradle wrapper (the template has none): needs any Gradle install or cached distribution, like the skill's scaffold.sh.
+# Project font (hosts draw with the bundled font; the scaffold copies the same files). Examples without assets/fonts keep the system font.
+if ls "$REPO/examples/$CRATE/assets/fonts/"*.otf >/dev/null 2>&1; then
+  mkdir -p "$DEST/ios/$NAME/Fonts" "$DEST/android/app/src/main/assets/fonts"
+  cp "$REPO/examples/$CRATE/assets/fonts/"*.otf "$DEST/ios/$NAME/Fonts/"
+  cp "$REPO/examples/$CRATE/assets/fonts/"*.otf "$DEST/android/app/src/main/assets/fonts/"
+fi
+
+# Gradle wrapper (the template has none): needs any Gradle install or cached distribution, like skills/kiln/scripts/scaffold.sh.
 GRADLE="$(command -v gradle || ls -d "$HOME"/.gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle 2>/dev/null | tail -1 || true)"
 if [ -n "$GRADLE" ]; then
   JAVA_HOME="$(/usr/libexec/java_home -v 21)" "$GRADLE" -p "$DEST/android" wrapper --gradle-version 8.13 --quiet >/dev/null 2>&1 || echo "gradle wrapper: failed" >&2
