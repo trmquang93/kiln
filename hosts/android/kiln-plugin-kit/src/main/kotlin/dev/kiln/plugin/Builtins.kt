@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.HapticFeedbackConstants
 
 /**
@@ -62,7 +63,10 @@ class ClipboardPlugin : KilnPlugin {
     }
 }
 
-/** `announce {text}`: TalkBack speaks it. */
+/**
+ * `announce {text, priority}`: TalkBack speaks it (`priority` is `polite` or `assertive`). Dropped when no
+ * screen reader runs. Debug aid: `--ez kilnA11y true` treats it as on; every call is logged under tag `kiln.a11y`.
+ */
 class A11yPlugin : KilnPlugin {
     override val ns = "a11y"
     private lateinit var env: KilnEnv
@@ -72,8 +76,18 @@ class A11yPlugin : KilnPlugin {
     @Suppress("DEPRECATION")
     override fun call(call: KilnCall) {
         if (call.op != "announce") return env.ctx.fail(call.token, "unknown op '${call.op}'")
-        env.activity.window.decorView.announceForAccessibility(call.args.optString("text"))
+        val text = call.args.optString("text")
+        val priority = call.args.optString("priority", "polite")
+        val am = env.activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as android.view.accessibility.AccessibilityManager
+        if (!am.isEnabled && !env.activity.intent.getBooleanExtra("kilnA11y", false)) {
+            Log.i(TAG, "announce dropped (screen reader off) $priority: $text")
+            return
+        }
+        Log.i(TAG, "announce $priority: $text")
+        env.activity.window.decorView.announceForAccessibility(text)
     }
+
+    private companion object { const val TAG = "kiln.a11y" }
 }
 
 /** `open {url}`. */

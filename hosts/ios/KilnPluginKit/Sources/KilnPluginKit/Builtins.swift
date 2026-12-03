@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import Foundation
 import UIKit
+import os
 
 /// The native halves of the built-in plugins (`haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`).
 /// Ops and json are defined by the Rust halves in `kiln/src/plugin.rs`.
@@ -48,16 +49,28 @@ final class ClipboardPlugin: KilnPlugin {
     }
 }
 
-/// `announce {text}`: VoiceOver speaks it.
+/// `announce {text, priority}`: VoiceOver speaks it (`priority` is `polite` or `assertive`, which interrupts).
+/// Dropped when VoiceOver is off. Debug aid: launch with `-kilnA11y` to treat it as on (the simulator has no
+/// VoiceOver); every call is logged under subsystem `dev.kiln`, category `a11y`.
 final class A11yPlugin: KilnPlugin {
     let ns = "a11y"
     private var ctx: KilnContext?
+    private let log = Logger(subsystem: "dev.kiln", category: "a11y")
 
     func start(_ ctx: KilnContext) { self.ctx = ctx }
 
     func call(_ c: KilnCall) {
         guard c.op == "announce", let text = c.args["text"] as? String else { return ctx?.fail(c.token, "bad a11y call '\(c.op)'") ?? () }
-        UIAccessibility.post(notification: .announcement, argument: text)
+        let assertive = (c.args["priority"] as? String) == "assertive"
+        guard UIAccessibility.isVoiceOverRunning || ProcessInfo.processInfo.arguments.contains("-kilnA11y") else {
+            return log.info("announce dropped (VoiceOver off) \(assertive ? "assertive" : "polite", privacy: .public): \(text, privacy: .public)")
+        }
+        log.info("announce \(assertive ? "assertive" : "polite", privacy: .public): \(text, privacy: .public)")
+        if assertive, #available(iOS 17.0, *) {
+            UIAccessibility.post(notification: .announcement, argument: NSAttributedString(string: text, attributes: [.accessibilitySpeechAnnouncementPriority: UIAccessibilityPriority.high]))
+        } else {
+            UIAccessibility.post(notification: .announcement, argument: text)
+        }
     }
 }
 

@@ -68,7 +68,7 @@ struct ContentView: View {
                 )
                 // VoiceOver: Rust's accessibility nodes as invisible native elements over the canvas.
                 .overlay(alignment: .topLeading) {
-                    if voiceOver { accessibilityLayer }
+                    if voiceOver || ProcessInfo.processInfo.arguments.contains("-kilnA11y") { accessibilityLayer }  // `-kilnA11y`: debug aid, the simulator has no VoiceOver
                 }
                 // Edge swipe from the left = Rust's system back (the Android back press does the same);
                 // pointer / trackpad scrolling = Rust's wheel.
@@ -128,8 +128,10 @@ struct ContentView: View {
         .allowsHitTesting(false)
     }
 
-    /// One Rust accessibility node as an invisible element at its rect. Only nodes with an action
-    /// get one (an action makes VoiceOver call the element a button).
+    /// One Rust accessibility node as an invisible element at its rect. A paragraph is one element with
+    /// the whole text as its label (Rust already merged its lines). Only nodes with an action get an
+    /// action (an action makes VoiceOver call the element a button). Live regions are spoken through the
+    /// `a11y` plugin (`announce`), so nothing extra is set here.
     @ViewBuilder private func element(_ n: A11yNode) -> some View {
         let base = Color.clear
             .frame(width: CGFloat(n.w), height: CGFloat(n.h))

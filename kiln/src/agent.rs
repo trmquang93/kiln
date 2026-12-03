@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -74,7 +74,7 @@ pub(crate) fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
 impl<A: App> Runtime<A> {
     /// JSON: `screen`, `dark`, visible `texts`, available `actions` (id, label, rect), `fields`
     /// (text fields: id, value, focused), `scrolls` (areas: axis, offset, max_offset, content/viewport size),
-    /// `nodes` (the accessibility tree, see `a11y`), `keyboard`, `text_metrics` (`font` when text is
+    /// `nodes` (the accessibility tree, see `a11y`), `announcements` (what Rust asked the screen reader to say), `keyboard`, `text_metrics` (`font` when text is
     /// measured with the project's font, `approximate` otherwise) and `state`.
     pub fn describe(&mut self) -> String {
         self.settle();
@@ -159,6 +159,7 @@ impl<A: App> Runtime<A> {
             "gestures": gestures,
             "nodes": nodes,
             "plugins": self.describe_plugins(),
+            "announcements": self.describe_announcements(),
             "keyboard": focus.is_some(),
             "text_metrics": self.text.metrics_name(),
             "state": self.app.state(),
@@ -259,6 +260,10 @@ impl<A: App> Runtime<A> {
             "wheel" => self.wheel_command(&args),
             "back" => self.back_command(),
             "host" => self.host_command(rest),
+            "announcements" => {
+                self.frame();
+                json!({ "ok": true, "announcements": self.describe_announcements() }).to_string()
+            }
             "plugin" => self.plugin_command(rest),
             #[cfg(feature = "render")]
             "screenshot" => self.screenshot_command(&args),

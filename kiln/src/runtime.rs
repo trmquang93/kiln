@@ -7,7 +7,7 @@ use crate::geom::{Insets, Rect};
 use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
 use crate::plugin::{Haptic, Host};
 use crate::theme::Theme;
-use crate::a11y::Node;
+use crate::a11y::{Live, Node};
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
 use std::collections::HashMap;
 
@@ -287,6 +287,8 @@ pub struct Runtime<A: App> {
     pub(crate) host: Host,
     /// Long presses fired so far (agents and tests read it).
     pub(crate) long_presses: u32,
+    /// The text each live region (`Ui::live_region`) had in the last frame, by id.
+    live: HashMap<String, String>,
 }
 
 impl<A: App> Runtime<A> {
@@ -308,6 +310,7 @@ impl<A: App> Runtime<A> {
             lists: HashMap::new(),
             density: 1.0,
             long_presses: 0,
+            live: HashMap::new(),
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
         }
     }
@@ -545,7 +548,28 @@ impl<A: App> Runtime<A> {
         if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
             self.focus = None;
         }
+        self.announce_live(&ui.nodes);
         (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures }, again)
+    }
+
+    /// Live regions: announces each one whose text changed since the last frame (once per change, same
+    /// on every host). A region seen for the first time, or with empty text, only records its text.
+    fn announce_live(&mut self, nodes: &[Node<A::Action>]) {
+        let mut next = HashMap::new();
+        let mut cx = self.cx();
+        for n in nodes {
+            let (Some(level), Some(id)) = (n.live, n.id.as_ref()) else { continue };
+            let text = n.label.clone().unwrap_or_default();
+            if !text.is_empty() && self.live.get(id).is_some_and(|before| *before != text) {
+                match level {
+                    Live::Polite => cx.announce(&text),
+                    Live::Assertive => cx.announce_assertive(&text),
+                }
+            }
+            next.insert(id.clone(), text);
+        }
+        self.live = next;
+        self.end_cx(cx);
     }
 
     /// Moves an area's remembered position by `by` (see `Ui::scroll_shifts`).

@@ -55,6 +55,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import dev.kiln.plugin.KilnPluginHost
+import uniffi.__CRATE__.A11yLive
 import uniffi.__CRATE__.A11yRole
 import uniffi.__CRATE__.HostKey
 import uniffi.__CRATE__.UiApp
@@ -219,11 +220,14 @@ fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
         for (cmd in app.scene()) draw(cmd, d, images, textPaint, fonts)
     }
     // TalkBack: Rust's accessibility nodes as invisible semantic boxes over the canvas (Rust works in dp).
-    val touchExploration = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
+    // `--ez kilnA11y true` forces it for screenshots and dumps (debug aid).
+    val touchExploration = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled ||
+        (context as Activity).intent.getBooleanExtra("kilnA11y", false)
     if (touchExploration) {
         for (n in remember(frame) { app.accessibility() }) {
             Box(Modifier.offset(n.x.dp, n.y.dp).size(n.w.dp, n.h.dp).semantics(mergeDescendants = true) {
-                contentDescription = n.label
+                contentDescription = n.label  // a paragraph is one node: the whole text
+                n.live?.let { liveRegion = if (it == A11yLive.ASSERTIVE) LiveRegionMode.Assertive else LiveRegionMode.Polite }
                 n.value?.let { stateDescription = it }
                 n.checked?.let { toggleableState = if (it) ToggleableState.On else ToggleableState.Off }
                 n.selected?.let { selected = it }
