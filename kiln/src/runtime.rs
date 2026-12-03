@@ -2,14 +2,14 @@
 //! animation state. Hosts talk to this (through the `host!` bindings) and nothing else.
 use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
-use crate::draw::{Dir, DrawCmd, Input, Key, Phase};
+use crate::draw::{Dir, DrawCmd, Edit, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
 use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
 use crate::plugin::{Haptic, Host};
 use crate::theme::Theme;
 use crate::a11y::{Live, Node};
 use std::ops::Range;
-use crate::select::{region, SelOp, SelectableInfo, Selection};
+use crate::select::{floor_boundary, region, Caret, SelOp, SelectableInfo, Selection};
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
 use std::collections::HashMap;
 
@@ -298,6 +298,12 @@ pub struct Runtime<A: App> {
     sel_drag: Option<SelDrag>,
     /// The selected widget as the last frame built it: what a drag turns touch points into offsets with.
     sel_cache: Option<SelectableInfo>,
+    /// The caret or range of the focused field (only for apps with `App::caret_editing`).
+    pub(crate) caret: Option<Caret>,
+    /// The caret field's value as the last frame showed it (what a paste reply edits).
+    caret_value: String,
+    /// The clipboard read a field asked for: its token and the field.
+    pub(crate) paste_for: Option<(crate::plugin::Token, String)>,
 }
 
 /// What a finger that owns a selection gesture is doing (the runtime's own gesture regions, `select::region`).
@@ -331,6 +337,9 @@ impl<A: App> Runtime<A> {
             long_presses: 0,
             live: HashMap::new(),
             selection: None,
+            caret: None,
+            caret_value: String::new(),
+            paste_for: None,
             sel_drag: None,
             sel_cache: None,
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
@@ -517,6 +526,8 @@ impl<A: App> Runtime<A> {
         ui.focus = self.focus.clone();
         ui.selection = self.selection.clone();
         ui.sel_dragging = self.sel_drag.is_some();
+        ui.caret_edits = A::caret_editing();
+        ui.caret = self.caret.clone();
         ui.lists = std::mem::take(&mut self.lists);
         for id in self.scrolls.keys() {
             ui.scroll_offsets.insert(id.clone(), self.scroll_offset(id));
@@ -575,13 +586,50 @@ impl<A: App> Runtime<A> {
         if self.selection.as_ref().is_some_and(|s| !ui.selectables.iter().any(|x| x.id == s.id && x.text == s.text)) {
             self.selection = None;
         }
-        if self.selection.is_none() {
+        // The caret follows the focused field (only for apps that edit at the caret). A change that the frame
+        // did not draw yet (a caret just created, a clamp) asks for one more pass.
+        let mut again = again;
+        if A::caret_editing() {
+            let before = self.caret.clone();
+            self.check_caret(&ui.fields);
+            again |= self.caret != before;
+        } else {
+            self.caret = None;
+        }
+        if self.selection.is_none() && self.caret.is_none() {
             self.sel_drag = None;
         }
         // While a selection exists, remember its widget as drawn: handle and hold drags map points with it.
-        self.sel_cache = self.selection.as_ref().and_then(|s| ui.selectables.iter().find(|x| x.id == s.id)).cloned();
+        self.sel_cache = self
+            .selection
+            .as_ref()
+            .and_then(|s| ui.selectables.iter().find(|x| x.id == s.id))
+            .cloned()
+            .or_else(|| self.caret.as_ref().and_then(|c| ui.fields.iter().find(|f| f.id == c.id)).map(|f| f.view.clone()));
         self.announce_live(&ui.nodes);
         (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables }, again)
+    }
+
+    /// Keeps the caret on the focused field: created at the end of the value when the field gets focus,
+    /// clamped to the value, following the end when it sat there and the app changed the value.
+    fn check_caret(&mut self, fields: &[FieldInfo]) {
+        let Some(field) = self.focus.as_ref().and_then(|f| fields.iter().find(|x| &x.id == f)) else {
+            self.caret = None;
+            return;
+        };
+        let len = field.value.len();
+        if self.caret.as_ref().is_none_or(|c| c.id != field.id) {
+            self.caret = Some(Caret::at(&field.id, len, len));
+        }
+        let Some(c) = self.caret.as_mut() else { return };
+        if c.is_collapsed() && c.focus == c.len && len != c.len {
+            (c.anchor, c.focus) = (len, len);
+        }
+        c.len = len;
+        c.anchor = floor_boundary(&field.value, c.anchor);
+        c.focus = floor_boundary(&field.value, c.focus);
+        c.from = field.view.lines.first().map_or(0, |l| l.start);
+        self.caret_value = field.value.clone();
     }
 
     /// Live regions: announces each one whose text changed since the last frame (once per change, same
@@ -792,12 +840,18 @@ impl<A: App> Runtime<A> {
                         // A tap anywhere but on the bubble ends the selection (the tap still happens).
                         if !matches!(hit.target, Target::Selection(_)) {
                             self.selection = None;
+                            if let Some(c) = &mut self.caret {
+                                (c.anchor, c.menu) = (c.focus, false);
+                            }
                         }
                         match hit.target {
                             Target::Action(a) => {
                                 self.dispatch(a);
                             }
-                            Target::Focus(id) => self.focus = Some(id),
+                            Target::Focus(id) => {
+                                self.focus = Some(id.clone());
+                                self.place_caret(&id, x, y);
+                            }
                             Target::Selection(op) => {
                                 self.selection_op(op);
                             }
@@ -858,7 +912,7 @@ impl<A: App> Runtime<A> {
         cx.haptic(Haptic::Medium);
         match what {
             LongWhat::Action(a) => self.app.update(a, &mut cx),
-            LongWhat::Region(id) if id.starts_with(region::PREFIX) => {
+            LongWhat::Region(id) if region::is_own(&id) => {
                 self.end_cx(cx);
                 self.selection_gesture(&id, GestureEvent::LongPress { x, y });
                 return;
@@ -873,7 +927,7 @@ impl<A: App> Runtime<A> {
     /// Delivers a gesture event to the app. True if the app changed something.
     fn gesture(&mut self, id: &str, event: GestureEvent) -> bool {
         // The runtime's own regions (selectable text, its handles) never reach the app.
-        if id.starts_with(region::PREFIX) {
+        if region::is_own(id) {
             return self.selection_gesture(id, event);
         }
         let mut cx = self.cx();
@@ -960,6 +1014,9 @@ impl<A: App> Runtime<A> {
 
     fn input(&mut self, input: Input) -> bool {
         let Some(field) = self.focus.clone() else { return false };
+        if A::caret_editing() && !matches!(input, Input::Submit) {
+            return self.caret_input(&field, input);
+        }
         let mut cx = self.cx();
         let did = self.app.on_input(&field, input, &mut cx);
         self.end_cx(cx);
@@ -967,6 +1024,144 @@ impl<A: App> Runtime<A> {
     }
 
     // ---- selection ----------------------------------------------------------------------------
+
+    // ---- text field caret ---------------------------------------------------------------------
+
+    /// The field `id` as the last frame drew it.
+    fn field_view(&mut self, id: &str) -> Option<FieldInfo> {
+        self.frame().fields.into_iter().find(|f| f.id.eq_ignore_ascii_case(id))
+    }
+
+    /// The focused field and its caret, as the frame shows them (None when the app does not edit at the caret).
+    fn caret_state(&mut self) -> Option<(FieldInfo, Caret)> {
+        if !A::caret_editing() {
+            return None;
+        }
+        let focus = self.focus.clone()?;
+        let field = self.field_view(&focus)?;
+        let caret = self.caret.clone().filter(|c| c.id == field.id)?;
+        Some((field, caret))
+    }
+
+    /// A tap on field `id` at (x, y): the caret goes where the finger is.
+    fn place_caret(&mut self, id: &str, x: f32, y: f32) {
+        if !A::caret_editing() {
+            return;
+        }
+        let Some(field) = self.field_view(id) else { return };
+        let at = field.view.point_index(x, y);
+        self.caret = Some(Caret { from: field.view.lines.first().map_or(0, |l| l.start), ..Caret::at(&field.id, at, field.value.len()) });
+    }
+
+    /// Typed or deleted text in an app that edits at the caret: it replaces the range the caret covers.
+    fn caret_input(&mut self, field: &str, input: Input) -> bool {
+        let Some((info, caret)) = self.caret_state() else { return false };
+        let range = caret.range();
+        let edit = match input {
+            Input::Text(t) => {
+                let text: String = t.chars().filter(|c| !c.is_control()).collect();
+                if text.is_empty() {
+                    return false;
+                }
+                Edit { range, text }
+            }
+            Input::Backspace if !range.is_empty() => Edit { range, text: String::new() },
+            Input::Backspace => {
+                let Some(prev) = crate::text::boundaries(&info.value).into_iter().rev().find(|b| *b < caret.focus) else { return false };
+                Edit { range: prev..caret.focus, text: String::new() }
+            }
+            Input::Submit => return false,
+        };
+        self.apply_edit(field, edit, info.value.len())
+    }
+
+    /// Hands an edit to the app; if it took it the caret goes after the new text.
+    fn apply_edit(&mut self, field: &str, edit: Edit, len: usize) -> bool {
+        let after = edit.range.start + edit.text.len();
+        let new_len = len - edit.range.len() + edit.text.len();
+        let mut cx = self.cx();
+        let did = self.app.on_edit(field, edit, &mut cx);
+        self.end_cx(cx);
+        if did {
+            if let Some(c) = self.caret.as_mut().filter(|c| c.id == field) {
+                (c.anchor, c.focus, c.len, c.menu) = (after, after, new_len, false);
+            }
+        }
+        did
+    }
+
+    /// The text of the system clipboard has arrived for a paste the runtime asked for: it replaces the range.
+    pub(crate) fn paste_arrived(&mut self, field: &str, text: &str) {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        let Some(c) = self.caret.clone().filter(|c| c.id == field && !text.is_empty()) else { return };
+        let len = self.caret_value.len();
+        self.apply_edit(field, Edit { range: c.range(), text }, len);
+    }
+
+    /// Pastes the system clipboard into the focused field (asks the clipboard plugin; the text arrives with
+    /// the reply and goes where the caret is then). False if no field of an app that edits at the caret is focused.
+    pub fn paste(&mut self) -> bool {
+        self.field_op(SelOp::Paste)
+    }
+
+    /// Selects bytes `start..end` of the text field `id` (a plain caret when equal) and focuses it.
+    fn select_field(&mut self, id: &str, start: usize, end: usize) -> Result<(), String> {
+        if !A::caret_editing() {
+            return Err(format!("the app does not edit '{id}' at a caret (App::caret_editing is false)"));
+        }
+        let field = self.field_view(id).ok_or_else(|| format!("no text field '{id}' on the {} screen right now", self.app.screen()))?;
+        let bounds = crate::text::boundaries(&field.value);
+        for (name, at) in [("start", start), ("end", end)] {
+            if !bounds.contains(&at) {
+                return Err(format!("{name} {at} is not a character boundary of '{}' ({} bytes)", field.id, field.value.len()));
+            }
+        }
+        self.focus = Some(field.id.clone());
+        self.selection = None;
+        let from = field.view.lines.first().map_or(0, |l| l.start);
+        self.caret = Some(Caret { id: field.id.clone(), anchor: start, focus: end, from, menu: false, len: field.value.len() });
+        Ok(())
+    }
+
+    /// What the field's bubble buttons do.
+    fn field_op(&mut self, op: SelOp) -> bool {
+        let Some((info, caret)) = self.caret_state() else { return false };
+        let range = caret.range();
+        let mut cx = self.cx();
+        let did = match op {
+            SelOp::Copy if !range.is_empty() => {
+                cx.copy(&info.value[range.clone()]);
+                cx.announce("Copied");
+                if let Some(c) = self.caret.as_mut() {
+                    (c.anchor, c.focus, c.menu) = (range.end, range.end, false);
+                }
+                true
+            }
+            SelOp::Cut if !range.is_empty() => {
+                cx.copy(&info.value[range.clone()]);
+                cx.announce("Cut");
+                self.end_cx(cx);
+                return self.apply_edit(&info.id, Edit { range, text: String::new() }, info.value.len());
+            }
+            SelOp::Paste => {
+                let token = cx.paste();
+                self.paste_for = Some((token, info.id.clone()));
+                if let Some(c) = self.caret.as_mut() {
+                    c.menu = false;
+                }
+                true
+            }
+            SelOp::SelectAll if !info.value.is_empty() => {
+                if let Some(c) = self.caret.as_mut() {
+                    (c.anchor, c.focus, c.menu) = (0, info.value.len(), false);
+                }
+                true
+            }
+            _ => false,
+        };
+        self.end_cx(cx);
+        did
+    }
 
     /// The current selection, if any.
     pub fn selection(&self) -> Option<&Selection> {
@@ -976,6 +1171,9 @@ impl<A: App> Runtime<A> {
     /// Selects bytes `start..end` of the selectable text `id` (it must be on screen, on character
     /// boundaries, not empty). `start > end` selects backwards. Err says why not.
     pub fn select(&mut self, id: &str, start: usize, end: usize) -> Result<(), String> {
+        if self.is_field_only(id) {
+            return self.select_field(id, start, end);
+        }
         let info = self.selectable(id)?;
         let bounds = crate::text::boundaries(&info.text);
         for (name, at) in [("start", start), ("end", end)] {
@@ -987,18 +1185,38 @@ impl<A: App> Runtime<A> {
             return Err("an empty range selects nothing (use `deselect` to clear)".to_string());
         }
         self.selection = Some(Selection { id: info.id, text: info.text, anchor: start, focus: end });
+        self.collapse_caret();
         Ok(())
     }
 
     /// Selects all of the selectable text `id`.
     pub fn select_all(&mut self, id: &str) -> Result<(), String> {
+        if self.is_field_only(id) {
+            let len = self.field_view(id).map_or(0, |f| f.value.len());
+            return self.select_field(id, 0, len);
+        }
         let len = self.selectable(id)?.text.len();
         self.select(id, 0, len)
     }
 
-    /// Clears the selection. True if there was one.
+    /// Clears the selection (a field's range becomes a plain caret). True if there was one.
     pub fn deselect(&mut self) -> bool {
-        self.selection.take().is_some()
+        let range = self.caret.as_ref().is_some_and(|c| !c.is_collapsed() || c.menu);
+        self.collapse_caret();
+        self.selection.take().is_some() | range
+    }
+
+    /// Is `id` a text field of an app that edits at the caret, and no selectable text?
+    fn is_field_only(&mut self, id: &str) -> bool {
+        let frame = self.frame();
+        A::caret_editing() && !frame.selectables.iter().any(|s| s.id.eq_ignore_ascii_case(id)) && frame.fields.iter().any(|f| f.id.eq_ignore_ascii_case(id))
+    }
+
+    /// A field's range becomes a plain caret at its moving end and its bubble goes away.
+    fn collapse_caret(&mut self) {
+        if let Some(c) = &mut self.caret {
+            (c.anchor, c.menu) = (c.focus, false);
+        }
     }
 
     /// The selectable text `id` that is on screen now (ids match case-insensitively).
@@ -1013,6 +1231,9 @@ impl<A: App> Runtime<A> {
 
     /// The whole text of the selectable widget `id` (see `select`).
     pub(crate) fn selectable_text(&mut self, id: &str) -> Result<String, String> {
+        if self.is_field_only(id) {
+            return self.field_view(id).map(|f| f.value).ok_or_else(|| format!("no text field '{id}'"));
+        }
         self.selectable(id).map(|s| s.text)
     }
 
@@ -1020,7 +1241,7 @@ impl<A: App> Runtime<A> {
     fn selectable_cached(&mut self, id: &str) -> Option<SelectableInfo> {
         match self.sel_cache.as_ref().filter(|c| c.id == id) {
             Some(c) => Some(c.clone()),
-            None => self.selectable(id).ok(),
+            None => self.selectable(id).ok().or_else(|| self.field_view(id).map(|f| f.view)),
         }
     }
 
@@ -1031,6 +1252,7 @@ impl<A: App> Runtime<A> {
             Some((k, id)) => (k, id.to_string()),
             None => return false,
         };
+        let field = kind.starts_with(region::FIELD_PREFIX.trim_end_matches('.'));
         match (kind, event) {
             ("kiln.sel.text", GestureEvent::LongPress { x, y }) => {
                 let Some(info) = self.selectable(&id).ok() else { return false };
@@ -1039,12 +1261,29 @@ impl<A: App> Runtime<A> {
                     return false;
                 }
                 self.selection = Some(Selection { id, text: info.text.clone(), anchor: word.start, focus: word.end });
+                self.collapse_caret();
                 self.sel_cache = Some(info);
                 self.sel_drag = Some(SelDrag::Hold(word));
                 true
             }
-            ("kiln.sel.text", GestureEvent::HoldMove { x, y }) => {
+            ("kiln.fld.text", GestureEvent::LongPress { x, y }) => {
+                let Some(info) = self.field_view(&id) else { return false };
+                // A long press focuses the field; on a word it selects it, elsewhere it puts the caret there and shows the menu.
+                let at = info.view.point_index(x, y);
+                let word = crate::text::word_at(&info.value, at);
+                let (anchor, focus, menu) = if word.is_empty() { (at, at, true) } else { (word.start, word.end, false) };
+                self.focus = Some(info.id.clone());
+                self.selection = None;
+                self.caret = Some(Caret { id: info.id.clone(), anchor, focus, from: info.view.lines.first().map_or(0, |l| l.start), menu, len: info.value.len() });
+                self.sel_cache = Some(info.view);
+                self.sel_drag = Some(SelDrag::Hold(word));
+                true
+            }
+            ("kiln.sel.text" | "kiln.fld.text", GestureEvent::HoldMove { x, y }) => {
                 let (Some(SelDrag::Hold(word)), Some(info)) = (self.sel_drag.clone(), self.selectable_cached(&id)) else { return false };
+                if word.is_empty() {
+                    return false;
+                }
                 let at = info.point_index(x, y);
                 let (anchor, focus) = if at < word.start {
                     (word.end, at)
@@ -1055,16 +1294,15 @@ impl<A: App> Runtime<A> {
                 };
                 self.move_selection(&id, anchor, focus)
             }
-            ("kiln.sel.text", GestureEvent::HoldEnd { .. }) | (_, GestureEvent::DragEnd { .. }) => self.sel_drag.take().is_some(),
-            ("kiln.sel.start" | "kiln.sel.end", GestureEvent::DragStart { x, y }) => {
-                let (Some(sel), Some(info)) = (self.selection.clone().filter(|s| s.id == id), self.selectable_cached(&id)) else { return false };
-                let range = sel.range();
-                let (fixed, moving) = if kind == "kiln.sel.start" { (range.end, range.start) } else { (range.start, range.end) };
+            ("kiln.sel.text" | "kiln.fld.text", GestureEvent::HoldEnd { .. }) | (_, GestureEvent::DragEnd { .. }) => self.sel_drag.take().is_some(),
+            ("kiln.sel.start" | "kiln.sel.end" | "kiln.fld.start" | "kiln.fld.end", GestureEvent::DragStart { x, y }) => {
+                let (Some(range), Some(info)) = (self.current_range(&id, field), self.selectable_cached(&id)) else { return false };
+                let (fixed, moving) = if kind.ends_with("start") { (range.end, range.start) } else { (range.start, range.end) };
                 let caret = info.caret_point(moving);
                 self.sel_drag = Some(SelDrag::Handle { fixed, off: (caret.0 - x, caret.1 - y) });
                 true
             }
-            ("kiln.sel.start" | "kiln.sel.end", GestureEvent::DragMove { x, y, .. }) => {
+            ("kiln.sel.start" | "kiln.sel.end" | "kiln.fld.start" | "kiln.fld.end", GestureEvent::DragMove { x, y, .. }) => {
                 let (Some(SelDrag::Handle { fixed, off }), Some(info)) = (self.sel_drag.clone(), self.selectable_cached(&id)) else { return false };
                 let at = info.point_index(x + off.0, y + off.1);
                 self.move_selection(&id, fixed, at)
@@ -1073,8 +1311,24 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    /// Sets the selection of widget `id` to `anchor..focus` unless that is empty (a selection never shrinks to nothing).
+    /// The selected bytes of widget `id`: a selectable text's selection, or (`field`) a field's range.
+    fn current_range(&self, id: &str, field: bool) -> Option<Range<usize>> {
+        if field {
+            self.caret.as_ref().filter(|c| c.id == id && !c.is_collapsed()).map(Caret::range)
+        } else {
+            self.selection.as_ref().filter(|s| s.id == id).map(Selection::range)
+        }
+    }
+
+    /// Sets the selection (or a field's range) of widget `id` to `anchor..focus` unless that is empty (a selection never shrinks to nothing).
     fn move_selection(&mut self, id: &str, anchor: usize, focus: usize) -> bool {
+        if let Some(c) = self.caret.as_mut().filter(|c| c.id == id && self.selection.is_none()) {
+            if anchor == focus || (c.anchor, c.focus) == (anchor, focus) {
+                return false;
+            }
+            (c.anchor, c.focus, c.menu) = (anchor, focus, false);
+            return true;
+        }
         match &mut self.selection {
             Some(sel) if sel.id == id && anchor != focus && (sel.anchor, sel.focus) != (anchor, focus) => {
                 (sel.anchor, sel.focus) = (anchor, focus);
@@ -1086,6 +1340,9 @@ impl<A: App> Runtime<A> {
 
     /// What the bubble's buttons do (also `perform Selection:Copy` / `Selection:SelectAll`).
     pub(crate) fn selection_op(&mut self, op: SelOp) -> bool {
+        if self.selection.is_none() && self.caret.is_some() {
+            return self.field_op(op);
+        }
         match op {
             SelOp::Copy => {
                 let Some(sel) = self.selection.take() else { return false };
@@ -1102,6 +1359,7 @@ impl<A: App> Runtime<A> {
                 }
                 None => false,
             },
+            SelOp::Cut | SelOp::Paste => false,
         }
     }
 

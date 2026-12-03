@@ -5,6 +5,10 @@
 //! The runtime owns the one selection there can be (per widget, never across widgets) and checks it
 //! against every frame: the widget gone, or its text changed, clears it. Offsets are byte offsets into
 //! the widget's text on character (grapheme cluster) boundaries.
+//!
+//! A text field edited at the caret (`App::caret_editing`) reuses the same pieces: its range is a `Caret`,
+//! the geometry it reports each frame is a `SelectableInfo` (`FieldInfo::view`), its bubble and handles are
+//! drawn by the same code, and the bubble's actions are `SelOp`s (Cut and Paste only exist there).
 use crate::geom::Rect;
 use std::ops::Range;
 
@@ -15,6 +19,10 @@ pub enum SelOp {
     Copy,
     /// Select the whole text of the widget.
     SelectAll,
+    /// Text field only: copy the selected text and delete it.
+    Cut,
+    /// Text field only: replace the selected text (or insert at the caret) with the system clipboard's text.
+    Paste,
 }
 
 impl SelOp {
@@ -23,17 +31,21 @@ impl SelOp {
         match self {
             SelOp::Copy => "Selection:Copy",
             SelOp::SelectAll => "Selection:SelectAll",
+            SelOp::Cut => "Selection:Cut",
+            SelOp::Paste => "Selection:Paste",
         }
     }
 
     pub fn parse(id: &str) -> Option<SelOp> {
-        [SelOp::Copy, SelOp::SelectAll].into_iter().find(|o| o.id().eq_ignore_ascii_case(id.trim()))
+        [SelOp::Copy, SelOp::SelectAll, SelOp::Cut, SelOp::Paste].into_iter().find(|o| o.id().eq_ignore_ascii_case(id.trim()))
     }
 
     pub fn label(self) -> &'static str {
         match self {
             SelOp::Copy => "Copy",
             SelOp::SelectAll => "Select All",
+            SelOp::Cut => "Cut",
+            SelOp::Paste => "Paste",
         }
     }
 }
@@ -60,6 +72,46 @@ impl Selection {
     pub fn selected(&self) -> &str {
         &self.text[self.range()]
     }
+}
+
+/// The caret (or range) of the focused text field of an app that edits at the caret. Byte offsets into the
+/// field's value; `anchor == focus` is a plain caret. The runtime keeps it between frames and re-checks it
+/// every frame: the field gone clears it, a shorter value clamps it, a caret that sat at the end of the
+/// value follows the end when the app changes the value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caret {
+    pub id: String,
+    pub anchor: usize,
+    pub focus: usize,
+    /// Where the visible part of the value starts (the field scrolls sideways to keep the caret in view).
+    pub from: usize,
+    /// The bubble is up although nothing is selected (a long press on an empty spot).
+    pub menu: bool,
+    /// The value's length when the caret was last checked.
+    pub len: usize,
+}
+
+impl Caret {
+    pub fn at(id: &str, at: usize, len: usize) -> Caret {
+        Caret { id: id.to_string(), anchor: at, focus: at, from: 0, menu: false, len }
+    }
+
+    pub fn range(&self) -> Range<usize> {
+        self.anchor.min(self.focus)..self.anchor.max(self.focus)
+    }
+
+    pub fn is_collapsed(&self) -> bool {
+        self.anchor == self.focus
+    }
+}
+
+/// The largest character boundary of `text` that is at most `i`.
+pub(crate) fn floor_boundary(text: &str, i: usize) -> usize {
+    let mut i = i.min(text.len());
+    while !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 /// A selectable text that was built this frame (`Ui::selectables`), with what it drew for the selection.
@@ -142,4 +194,14 @@ pub(crate) mod region {
     pub const TEXT: &str = "kiln.sel.text:";
     pub const START: &str = "kiln.sel.start:";
     pub const END: &str = "kiln.sel.end:";
+    /// The same three for a text field edited at the caret.
+    pub const FIELD_PREFIX: &str = "kiln.fld.";
+    pub const FIELD_TEXT: &str = "kiln.fld.text:";
+    pub const FIELD_START: &str = "kiln.fld.start:";
+    pub const FIELD_END: &str = "kiln.fld.end:";
+
+    /// Is this one of the runtime's own regions (never delivered to the app)?
+    pub fn is_own(id: &str) -> bool {
+        id.starts_with(PREFIX) || id.starts_with(FIELD_PREFIX)
+    }
 }

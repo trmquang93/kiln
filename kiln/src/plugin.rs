@@ -596,6 +596,14 @@ impl<A: App> Runtime<A> {
             if let Some(p) = self.host.plugins.find(&ev.ns) {
                 p.on_event(&ev);
             }
+            // The answer to a paste the runtime asked for on behalf of a field: it edits the field, the app never sees it.
+            if let Some((_, field)) = self.paste_for.clone().filter(|(t, _)| ev.ns == "clipboard" && matches!(ev.name.as_str(), "reply" | "fail") && ev.token() == Some(*t)) {
+                self.paste_for = None;
+                if let Some(text) = ev.str("text") {
+                    self.paste_arrived(&field, &text);
+                }
+                continue;
+            }
             let mut cx = self.cx();
             self.app.on_host(ev, &mut cx);
             self.end_cx(cx);

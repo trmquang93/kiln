@@ -29,13 +29,13 @@ pub mod ui;
 
 pub use a11y::{A11yNode, Live, Role};
 pub use app::{App, Cx, Env};
-pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
+pub use draw::{Argb, Dir, DrawCmd, Edit, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
 pub use gesture::{GestureEvent, Kinds};
 pub use nav::Nav;
 pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};
 pub use runtime::Runtime;
-pub use select::{SelOp, SelectableInfo, Selection};
+pub use select::{Caret, SelOp, SelectableInfo, Selection};
 pub use text::{FontSource, TextEngine};
 pub use ui::{Axis, ButtonKind, Target, Ui};
 

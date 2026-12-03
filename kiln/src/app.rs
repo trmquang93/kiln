@@ -1,6 +1,6 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
-use crate::draw::{Dir, ImageAsset, Input};
+use crate::draw::{Dir, Edit, ImageAsset, Input};
 use crate::gesture::GestureEvent;
 use crate::plugin::{PluginCall, PluginEvent, Plugins, Token};
 use crate::text::FontSource;
@@ -57,6 +57,22 @@ pub trait App: Send + Sized + 'static {
     /// The app owns the text: apply it with `input.apply(&mut self.text)`, react to `Input::Submit`.
     /// Return true if anything changed.
     fn on_input(&mut self, _field: &str, _input: Input, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// Does this app edit its text fields at a caret? If true the runtime keeps a caret (or range) in the
+    /// focused field: a tap moves it, a long press selects a word and shows Cut / Copy / Paste / Select All,
+    /// and typed, deleted or pasted text arrives in `on_edit` with the range it replaces instead of
+    /// `on_input`'s "append at the end" (`Input::Submit` still goes to `on_input`). If false (the default)
+    /// the caret is always at the end and nothing below changes.
+    fn caret_editing() -> bool {
+        false
+    }
+
+    /// With `caret_editing`: replace `edit.range` of the focused field `field`'s value with `edit.text`
+    /// (`edit.apply(&mut self.text)` does it). Return true if the value changed; the caret then moves
+    /// after the new text.
+    fn on_edit(&mut self, _field: &str, _edit: Edit, _cx: &mut Cx) -> bool {
         false
     }
 
