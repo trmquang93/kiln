@@ -1,0 +1,139 @@
+{
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W6",
+ "run": 3,
+ "touch": {
+  "median_ms": -7.3,
+  "mean_ms": -6.5,
+  "p90_ms": 0.0,
+  "min_ms": -17.1,
+  "max_ms": 16.0,
+  "n": 30,
+  "misses": 0,
+  "taps": [
+   {
+    "chip": "active",
+    "latency_ms": -14.6
+   },
+   {
+    "chip": "all",
+    "latency_ms": -15.6
+   },
+   {
+    "chip": "active",
+    "latency_ms": -15.7
+   },
+   {
+    "chip": "all",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": -16.6
+   },
+   {
+    "chip": "active",
+    "latency_ms": -15.8
+   },
+   {
+    "chip": "all",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": -16.5
+   },
+   {
+    "chip": "active",
+    "latency_ms": -17.1
+   },
+   {
+    "chip": "all",
+    "latency_ms": -15.4
+   },
+   {
+    "chip": "active",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": 16.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": -16.4
+   },
+   {
+    "chip": "all",
+    "latency_ms": -16.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": -16.5
+   },
+   {
+    "chip": "all",
+    "latency_ms": -17.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": -16.3
+   },
+   {
+    "chip": "all",
+    "latency_ms": 15.3
+   },
+   {
+    "chip": "active",
+    "latency_ms": -15.5
+   },
+   {
+    "chip": "all",
+    "latency_ms": 12.6
+   },
+   {
+    "chip": "active",
+    "latency_ms": -15.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "active",
+    "latency_ms": 0.0
+   },
+   {
+    "chip": "all",
+    "latency_ms": 0.0
+   }
+  ]
+ }
+}

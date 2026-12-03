@@ -64,6 +64,41 @@ for dev in devices:
             out.append(f"| {app} | {w} | {k} | {fmt(a, d)} | {fmt(b, d)} | {ratio(a, b)} |")
     out.append("")
 
+# Touch-to-pixel latency (W6): rounds are interleaved kiln/native, so each round is a pair.
+FRAME_MS = 1000 / 60
+def touch_rounds(dev, app, impl):
+    """{round: [per-tap latency ms]} of the W6 records of one device, app and implementation."""
+    return {r["run"]: [t["latency_ms"] for t in r["touch"]["taps"] if "latency_ms" in t] for r in cells.get((dev, app, "W6", impl), [])}
+
+def pct(v, q):
+    v = sorted(v)
+    return v[int(round(q * (len(v) - 1)))]
+
+touch_keys = sorted({(k[0], k[1]) for k in cells if k[2] == "W6"})
+if touch_keys:
+    out += ["", "## Touch-to-pixel latency (todo: tap on a filter chip; game2048: tap on New game)", "",
+            "Per round: mean over the taps of that round (about 30 taps, ms; Android values are relative to the system pointer overlay, iOS values are touch-up to commit). Rounds are interleaved kiln/native, so the",
+            "kiln - native difference is taken per round (paired) and summarised as median (min-max) over rounds.",
+            "Limit: kiln <= native + 1 frame (16.7 ms at 60 Hz). Method and error bar: `bench/PLAN.md`, `bench/scripts/touch_android.py`, `bench/native-ios/Sources/TouchProbe.swift`.", "",
+            "| device | app | what is timed | kiln rounds (mean ms) | native rounds (mean ms) | kiln pooled p50 / p90 | native pooled p50 / p90 | kiln - native (paired, ms) | in frames | limit |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
+    for dev, app in touch_keys:
+        k, n = touch_rounds(dev, app, "kiln"), touch_rounds(dev, app, "native")
+        rounds = sorted(set(k) & set(n))
+        km = {r: st.mean(k[r]) for r in rounds if k[r]}; nm = {r: st.mean(n[r]) for r in rounds if n[r]}
+        rounds = sorted(set(km) & set(nm))
+        if not rounds: continue
+        diff = [km[r] - nm[r] for r in rounds]
+        kp = [x for r in rounds for x in k[r]]; npl = [x for r in rounds for x in n[r]]
+        what = f"touch-up to the {'tapped chip' if app == 'todo' else 'new board'} on screen, relative to the system pointer overlay (screen recording)" if dev.startswith("SM-") or "emulator" in dev \
+            else "touch-up event to end of the Core Animation commit that has the change (in-app probe)"
+        verdict = "pass" if max(diff) <= FRAME_MS else ("pass (median)" if st.median(diff) <= FRAME_MS else "not met")
+        if not dev.endswith("-device"): verdict += ", relative only"
+        out.append(f"| {dev} | {app} | {what} | " + " ".join(f"{km[r]:.1f}" for r in rounds) + " | " + " ".join(f"{nm[r]:.1f}" for r in rounds)
+                   + f" | {st.median(kp):.1f} / {pct(kp, .9):.1f} | {st.median(npl):.1f} / {pct(npl, .9):.1f} | {st.median(diff):+.1f} ({min(diff):+.1f} to {max(diff):+.1f})"
+                   + f" | {st.median(diff) / FRAME_MS:+.2f} | {verdict} |")
+    out.append("")
+
 out += ["", "## Headless Rust frame build", ""]
 hl = json.load(open(os.path.join(ROOT, "headless.json")))
 out += ["| app | workload | p50 us | p99 us | max us |", "|---|---|---|---|---|"]

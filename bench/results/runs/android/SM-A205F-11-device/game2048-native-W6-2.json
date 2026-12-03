@@ -1,0 +1,109 @@
+{
+ "app": "game2048",
+ "impl": "native",
+ "platform": "android",
+ "device": "SM-A205F-11-device",
+ "workload": "W6",
+ "run": 2,
+ "touch": {
+  "median_ms": 0.0,
+  "mean_ms": 4.1,
+  "p90_ms": 15.9,
+  "min_ms": -16.8,
+  "max_ms": 32.3,
+  "n": 30,
+  "misses": 0,
+  "taps": [
+   {
+    "latency_ms": 16.4
+   },
+   {
+    "latency_ms": 15.9
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 12.4
+   },
+   {
+    "latency_ms": 15.1
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 32.3
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": -16.8
+   },
+   {
+    "latency_ms": 15.7
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": 0.0
+   },
+   {
+    "latency_ms": -16.6
+   },
+   {
+    "latency_ms": 13.7
+   },
+   {
+    "latency_ms": 15.9
+   },
+   {
+    "latency_ms": 17.6
+   }
+  ]
+ }
+}

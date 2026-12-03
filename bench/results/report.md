@@ -145,6 +145,37 @@ relative only; `*-device` sections are real hardware. Raw runs: `bench/results/r
 | todo | W5 | launch | 1735.07 (1732.74-1743.94) | 1776.40 (1750.95-1785.52) | 0.98x |
 | game2048 | W5 | launch | 1728.27 (1704.90-1735.11) | 1715.17 (1712.47-1731.20) | 1.01x |
 
+## sim-pool-ephemeral-ad037f76-simulator
+
+| app | workload | metric | kiln | native | kiln/native |
+|---|---|---|---|---|---|
+| todo | W1 | cputime | - | - | - |
+| todo | W1 | mem | - | - | - |
+| todo | W2 | clock | - | - | - |
+| todo | W2 | cputime | - | - | - |
+| todo | W2 | mem | - | - | - |
+| todo | W3 | clock | - | - | - |
+| todo | W3 | cputime | - | - | - |
+| todo | W3 | mem | - | - | - |
+| game2048 | W4 | clock | - | - | - |
+| game2048 | W4 | cputime | - | - | - |
+| game2048 | W4 | mem | - | - | - |
+| todo | W5 | launch | - | - | - |
+| game2048 | W5 | launch | - | - | - |
+
+
+## Touch-to-pixel latency (todo: tap on a filter chip; game2048: tap on New game)
+
+Per round: mean over the taps of that round (about 30 taps, ms; Android values are relative to the system pointer overlay, iOS values are touch-up to commit). Rounds are interleaved kiln/native, so the
+kiln - native difference is taken per round (paired) and summarised as median (min-max) over rounds.
+Limit: kiln <= native + 1 frame (16.7 ms at 60 Hz). Method and error bar: `bench/PLAN.md`, `bench/scripts/touch_android.py`, `bench/native-ios/Sources/TouchProbe.swift`.
+
+| device | app | what is timed | kiln rounds (mean ms) | native rounds (mean ms) | kiln pooled p50 / p90 | native pooled p50 / p90 | kiln - native (paired, ms) | in frames | limit |
+|---|---|---|---|---|---|---|---|---|---|
+| SM-A205F-11-device | game2048 | touch-up to the new board on screen, relative to the system pointer overlay (screen recording) | -17.7 -12.4 -14.1 -11.1 -12.4 | -1.1 4.1 -0.1 2.0 -0.3 | -16.1 / 0.0 | 0.0 / 15.7 | -14.1 (-16.6 to -12.0) | -0.84 | pass |
+| SM-A205F-11-device | todo | touch-up to the tapped chip on screen, relative to the system pointer overlay (screen recording) | -6.9 -8.7 -6.5 -11.4 -11.7 | 1.9 -1.5 -0.1 1.0 3.6 | -15.6 / 0.0 | 0.0 / 16.0 | -8.7 (-15.3 to -6.4) | -0.52 | pass |
+| sim-pool-ephemeral-ad037f76-simulator | todo | touch-up event to end of the Core Animation commit that has the change (in-app probe) | 25.7 | 15.7 | 25.6 / 31.2 | 15.7 / 21.2 | +10.0 (+10.0 to +10.0) | +0.60 | pass, relative only |
+
 
 ## Headless Rust frame build
 
