@@ -50,7 +50,7 @@ mv "$DEST/gitignore" "$DEST/.gitignore"
 # canvas: the app is a kiln app. Nothing about the framework is stored in this skill; the starter app,
 # its flow tests, the reflex CLI and the host views are copied from the kiln repo at scaffold time.
 if [ "$UI" = canvas ]; then
-  # kiln checkout: $KILN, else the repo this skill ships in (<kiln>/skills/rust-core-mobile)
+  # kiln checkout: $KILN, else the repo this skill ships in (<kiln>/skills/kiln)
   if [ -z "${KILN:-}" ]; then
     SELF="$(readlink -f "$0" 2>/dev/null || echo "$0")"
     KILN="$(cd "$(dirname "$SELF")/../../.." 2>/dev/null && pwd)"
