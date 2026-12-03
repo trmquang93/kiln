@@ -1,9 +1,21 @@
 ---
-name: kiln-app
-description: Build, drive and test an app with kiln (the Rust UI framework in this repo: the whole UI is Rust, each iOS/Android host is one canvas view). Use when writing or changing a kiln app or example (App trait, Ui widgets, actions, animations, scroll, text fields), when driving an app headless with the reflex CLI or describe/perform, or when writing flow tests. Teaches the agent loop (ls, do, verify) so no simulator is needed.
+name: kiln
+description: Write, test and scaffold apps with kiln, a Rust UI framework where the whole UI is Rust and each iOS/Android host is one canvas view. Use when the user wants to write or change a kiln app (App trait, Ui widgets, actions, animations, scroll, text fields), drive or test an app headless (reflex CLI, describe/perform, flow tests, no simulator), or create, scaffold or start a new iOS + Android mobile project with kiln (`kiln new`, scaffold.sh, "UI in Rust", "agent drives the UI").
 ---
 
 # Build a kiln app
+
+## Start here
+
+1. Clone kiln (hosts, examples, CLI live there; this skill is only the guide) and point `KILN` at it:
+   ```bash
+   git clone <kiln repo url> ~/kiln && export KILN=~/kiln
+   ```
+2. New iOS + Android project: `cd $KILN && cargo run -q -p kiln-cli --bin kiln -- new <name> [--dest DIR]`, or
+   `$KILN/skills/kiln/scripts/scaffold.sh --ui canvas --name MyApp --bundle-id com.acme.myapp --crate my_app --dest DIR`.
+   Prerequisites, flags and what it produces: [scaffold.md](scaffold.md).
+3. In the new crate: `cargo test` and `cargo run -q --bin reflex -- -c "ls"`; then the sections below.
+
 
 kiln: state, layout, input, animation and drawing are Rust; hosts only paint. An agent builds and verifies the app through text: `describe()` JSON in, action ids out, flow tests in `cargo test`. No simulator, no screenshots, no sleeps. Design and roadmap: `README.md`. Rules: `CLAUDE.md`.
 

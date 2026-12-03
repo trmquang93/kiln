@@ -87,7 +87,7 @@ name = "reflex"
 path = "src/bin/reflex.rs"
 
 [features]
-# `screenshot` in the reflex CLI (headless PNG renderer). The build scripts pass --no-default-features so the app does not carry it.
+# the screenshot command in the reflex CLI (headless PNG renderer). The build scripts pass --no-default-features so the app does not carry it.
 default = ["render"]
 render = ["kiln/render"]
 
