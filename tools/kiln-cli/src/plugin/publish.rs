@@ -391,6 +391,7 @@ impl Plan {
             json!({ "id": "git", "what": "clean git tree, remote reachable", "command": format!("git status --porcelain; git ls-remote {}", self.remote) }),
             json!({ "id": "names", "what": "this version is not published yet, the tag is free", "command": format!("GET {}/{}; git ls-remote --tags {} refs/tags/{tag}", hook("KILN_CRATES_INDEX").unwrap_or_else(|| "https://index.crates.io".into()), index_path(&self.m.name), self.remote) }),
             json!({ "id": "credentials", "what": "credentials are set (names only, values are never read)", "env": self.env_names() }),
+            json!({ "id": "kit", "what": format!("the plugin kit the native halves depend on is published ({}, {}:{})", super::KIT_SWIFT_URL, super::KIT_MAVEN, super::KIT_VERSION), "command": format!("git ls-remote --tags {} refs/tags/v{}", super::KIT_SWIFT_URL, super::KIT_VERSION) }),
         ];
         if self.bump.is_some() {
             v.push(json!({ "id": "bump", "what": format!("write {} into {} and commit", self.version, self.files_to_bump().iter().map(|(p, _)| p.strip_prefix(&self.dir).unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(", ")), "command": format!("git commit -m \"release {tag}\"") }));
@@ -426,7 +427,7 @@ impl Missing {
 }
 
 fn placeholder(s: &str) -> bool {
-    s.contains("your-name") || s.contains("your name") || s.is_empty()
+    super::placeholder_owner(s).is_some()
 }
 
 /// Read-only checks shared by `--dry-run` and the real run. Pushes one result per listed step into `results`.
@@ -604,6 +605,24 @@ fn preflight(plan: &Plan, results: &mut Vec<Value>, missing: &mut Vec<Missing>, 
         },
         results,
     );
+    // The kit the native halves depend on. This is a fact about the project, not about this plugin's owner: it is
+    // reported like any other missing prerequisite, with what is missing and who acts, instead of letting
+    // `cargo publish` succeed and the Swift / Kotlin halves fail later on a URL that does not resolve.
+    match super::unpublished() {
+        None => step("kit", true, "the plugin kit is published".into(), results),
+        Some(what) => {
+            step("kit", false, what.clone(), results);
+            missing.push(Missing {
+                step: "kit",
+                what,
+                fix: format!(
+                    "the kiln maintainer publishes the kit ({} and {}): until then the Swift and Kotlin halves of this plugin resolve only inside an app",
+                    super::KIT_SWIFT_URL,
+                    super::KIT_MAVEN
+                ),
+            });
+        }
+    }
 }
 
 pub fn run(tokens: &[String]) -> Result<Done, Fail> {

@@ -285,7 +285,7 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
     let dest = parent.join("kiln-plugin-thing");
     let n = ok(&kiln(
         &parent,
-        &["plugin", "new", "thing", "--group", "com.acme", "--json"],
+        &["plugin", "new", "thing", "--owner", "acme", "--group", "com.acme", "--json"],
     ));
     assert_eq!(
         (
@@ -366,7 +366,7 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
     // an Android-only plugin has no Swift half
     let a = ok(&kiln(
         &parent,
-        &["plugin", "new", "solo", "--no-ios", "--json"],
+        &["plugin", "new", "solo", "--owner", "acme", "--no-ios", "--json"],
     ));
     assert!(a["ios"].is_null());
     let solo = parent.join("kiln-plugin-solo");
@@ -381,13 +381,99 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
     let _ = std::fs::remove_dir_all(&parent);
 }
 
-/// A plugin that asks for an Info.plist key and an Android permission: printed, never merged without a yes.
+/// The owner in the manifest and Cargo.toml is the repository the Swift package is fetched from by tag. There is no
+/// default, and a placeholder is refused: an unedited `your-name` writes a URL that looks plausible and 404s, which is
+/// worse than being asked one question up front.
 #[test]
-fn plugin_add_prints_permissions_and_merges_them_only_with_a_yes() {
-    let parent = tmp("perm");
+fn plugin_new_needs_a_real_owner_and_never_writes_a_placeholder_one() {
+    let parent = tmp("owner");
+    // no --owner at all: refused, and nothing is created
+    let o = kiln(&parent, &["plugin", "new", "thing", "--json"]);
+    assert_eq!(o.status.code(), Some(2), "{}", all_output(&o));
+    assert!(
+        all_output(&o).contains("--owner"),
+        "the error must name the flag: {}",
+        all_output(&o)
+    );
+    assert!(!parent.join("kiln-plugin-thing").exists());
+    // an owner that is a placeholder: refused too
+    for bad in ["your-name", "your name", "__NAME__", ""] {
+        let o = kiln(
+            &parent,
+            &["plugin", "new", "thing", "--owner", bad, "--json"],
+        );
+        assert_eq!(o.status.code(), Some(2), "--owner {bad:?}: {}", all_output(&o));
+        assert!(!parent.join("kiln-plugin-thing").exists());
+    }
+    // a real owner goes into the three files that name the repository, and only there
     ok(&kiln(
         &parent,
-        &["plugin", "new", "motion", "--group", "com.acme", "--json"],
+        &["plugin", "new", "thing", "--owner", "trmquang93", "--json"],
+    ));
+    let dest = parent.join("kiln-plugin-thing");
+    for f in ["kiln-plugin.toml", "Cargo.toml", "android/build.gradle.kts"] {
+        let text = read(dest.join(f));
+        assert!(
+            text.contains("https://github.com/trmquang93/kiln-plugin-thing"),
+            "{f} does not name the owner's repository:\n{text}"
+        );
+        assert!(!text.contains("your-name"), "{f}:\n{text}");
+    }
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+/// The kit (`KilnPluginKit`, `dev.kiln:kiln-plugin-kit`) is what the Swift and Kotlin halves depend on. It is not
+/// published yet, so the coordinates must be the real ones *and* the commands must say the dependency is missing
+/// instead of handing back a URL that does not resolve. This is the regression guard for that pair.
+#[test]
+fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
+    let parent = tmp("kit");
+    let n = ok(&kiln(
+        &parent,
+        &["plugin", "new", "thing", "--owner", "acme", "--json"],
+    ));
+    let dest = parent.join("kiln-plugin-thing");
+    let swift = read(dest.join("Package.swift"));
+    let gradle = read(dest.join("android/build.gradle.kts"));
+    // the coordinates a plugin resolves the kit by, as the CLI hands them to the template
+    assert!(
+        swift.contains("https://github.com/trmquang93/kiln.git"),
+        "Package.swift does not name the kit's repository:\n{swift}"
+    );
+    assert!(
+        gradle.contains("\"dev.kiln:kiln-plugin-kit:0.1.0\""),
+        "build.gradle.kts does not name the kit's Maven coordinate:\n{gradle}"
+    );
+    for (what, text) in [("Package.swift", &swift), ("build.gradle.kts", &gradle)] {
+        assert!(
+            !text.contains("your-name") && !text.contains("kiln-rs"),
+            "{what} still points at a placeholder owner:\n{text}"
+        );
+    }
+    // SwiftPM names a package after the last part of its URL, so an app's own copy has to match this one
+    assert!(
+        swift.contains(".package(url: \"https://github.com/trmquang93/kiln.git\", from: \"0.1.0\")"),
+        "the Swift dependency line changed shape:\n{swift}"
+    );
+    // the machine-readable half says the same thing: real coordinates, and `unpublished` naming what is missing
+    assert_eq!(n["kit"]["url"], "https://github.com/trmquang93/kiln.git");
+    assert_eq!(n["kit"]["maven"], "dev.kiln:kiln-plugin-kit");
+    assert_eq!(n["kit"]["version"], "0.1.0");
+    let unpublished = n["kit"]["unpublished"].as_str().unwrap_or_else(|| {
+        panic!("kit.unpublished is gone: the kit is not on any registry yet, so this must not be null")
+    });
+    for needle in ["not published", "trmquang93/kiln.git", "dev.kiln:kiln-plugin-kit"] {
+        assert!(unpublished.contains(needle), "{unpublished:?} lacks {needle}");
+    }
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+/// A plugin that asks for an Info.plist key and an Android permission: printed, never merged without a yes.
+#[test]
+fn plugin_add_prints_permissions_and_merges_them_only_with_a_yes() {    let parent = tmp("perm");
+    ok(&kiln(
+        &parent,
+        &["plugin", "new", "motion", "--owner", "acme", "--group", "com.acme", "--json"],
     ));
     let plugin = parent.join("kiln-plugin-motion");
     let m = plugin.join("kiln-plugin.toml");
@@ -461,7 +547,7 @@ fn plugin_add_from_a_git_url_clones_into_the_project() {
     let parent = tmp("git");
     ok(&kiln(
         &parent,
-        &["plugin", "new", "remote", "--group", "com.acme", "--json"],
+        &["plugin", "new", "remote", "--owner", "acme", "--group", "com.acme", "--json"],
     ));
     let origin = parent.join("kiln-plugin-remote");
     git(&origin, &["init", "-q", "-b", "main"]);
@@ -513,15 +599,19 @@ fn publish_setup(name: &str) -> Pub {
     let root = tmp(name);
     ok(&kiln(
         &root,
-        &["plugin", "new", "thing", "--group", "com.acme", "--json"],
+        &["plugin", "new", "thing", "--owner", "acme", "--group", "com.acme", "--json"],
     ));
     let plugin = root.join("kiln-plugin-thing");
-    for f in ["kiln-plugin.toml", "Cargo.toml"] {
+    // `plugin new` writes the owner the author named; nothing is a placeholder to scrub out afterwards.
+    for f in ["kiln-plugin.toml", "Cargo.toml", "android/build.gradle.kts"] {
         let p = plugin.join(f);
-        std::fs::write(&p, read(&p).replace("your-name", "acme")).unwrap();
+        let text = read(&p);
+        assert!(
+            !text.contains("your-name") && !text.contains("__"),
+            "{f} came out of `plugin new` with a placeholder:\n{text}"
+        );
+        assert!(text.contains("acme"), "{f} does not name the owner:\n{text}");
     }
-    let gradle = plugin.join("android/build.gradle.kts");
-    std::fs::write(&gradle, read(&gradle).replace("your-name", "acme")).unwrap();
     let remote = root.join("remote.git");
     git(&root, &["init", "-q", "--bare", "remote.git"]);
     git(&plugin, &["init", "-q", "-b", "main"]);
@@ -600,6 +690,23 @@ impl Pub {
             ("GIT_COMMITTER_NAME", "t"),
             ("GIT_COMMITTER_EMAIL", "t@example.com"),
         ];
+        // The kit really is not published (that is the honest state of this project), so the local stub plays the
+        // released one. A test about the kit being *unavailable* passes ("kit", "0.0.0") instead; one that omits
+        // this entry altogether would fail with the real message, which is the point.
+        let kit = match extra.iter().find(|(k, _)| *k == "KILN_KIT_RELEASED") {
+            Some((_, "0")) => "0.0.0".to_string(),
+            Some((_, v)) => (*v).to_string(),
+            None => {
+                let v = read(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/plugin/mod.rs"));
+                v.split("pub const KIT_VERSION: &str = \"")
+                    .nth(1)
+                    .and_then(|s| s.split('"').next())
+                    .unwrap_or("0.1.0")
+                    .to_string()
+            }
+        };
+        let tag = format!("refs/tags/v{kit}\trefs/tags/v{kit}");
+        envs.push(("KILN_KIT_TAGS", Box::leak(tag.into_boxed_str())));
         envs.extend_from_slice(extra);
         let mut a = vec!["plugin", "publish"];
         a.extend_from_slice(args);
@@ -677,6 +784,7 @@ fn publish_dry_run_lists_every_step_and_changes_nothing() {
             "git",
             "names",
             "credentials",
+            "kit",
             "bump",
             "cargo",
             "maven",
@@ -701,7 +809,15 @@ fn publish_dry_run_lists_every_step_and_changes_nothing() {
     assert!(diff
         .iter()
         .all(|d| d["from"] == "0.1.0" && d["to"] == "0.1.1"));
-    assert_eq!(v["ready"], true, "{v}");
+    assert_eq!(v["ready"], true, "with the kit's tag stubbed as released: {v}");
+    assert!(
+        v["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["id"] == "kit" && s["status"] == "ok"),
+        "the kit's own step is listed and green: {v}"
+    );
     let text = all_output(&o);
     assert!(!text.contains(CANARY), "the secret never appears in output");
     assert!(
@@ -975,10 +1091,32 @@ fn publish_refuses_to_start_when_something_is_not_ready() {
     .unwrap();
     git(&p.plugin, &["commit", "-qam", "placeholder"]);
     let before = p.fingerprint();
-    let o = p.publish(&["--bump", "patch"], &[]);
+    let o = p.publish(&["--bump", "patch"], &[("KILN_KIT_RELEASED", "0")]);
     assert_eq!(o.status.code(), Some(1));
     let v = json(&o);
     assert_eq!(v["partial"], false);
+    let kit = v["missing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["step"] == "kit")
+        .unwrap_or_else(|| panic!("the unpublished kit is not reported: {v}"));
+    let what = kit["missing"].as_str().unwrap();
+    assert!(
+        what.contains("not published") && what.contains("KilnPluginKit"),
+        "the kit's missing prerequisite must name what is missing: {what}"
+    );
+    assert!(
+        kit["fix"].as_str().unwrap().contains("maintainer"),
+        "and who has to publish it: {}",
+        kit["fix"]
+    );
+    assert!(
+        kit["doc"].as_str().unwrap().contains("docs/plugins.md"),
+        "every missing prerequisite links its doc: {}",
+        kit["doc"]
+    );
+    // the crate and Maven details are placeholders, and the kit the native halves need is not published
     assert!(
         v["missing"]
             .as_array()
@@ -987,8 +1125,22 @@ fn publish_refuses_to_start_when_something_is_not_ready() {
             .any(|m| m["missing"].as_str().unwrap().contains("repository")),
         "{v}"
     );
+    for step in ["check", "kit"] {
+        assert!(
+            v["missing"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["step"] == step),
+            "the '{step}' prerequisite is not reported: {v}"
+        );
+    }
     assert_eq!(p.fingerprint(), before, "nothing happened");
-    assert!(p.calls().is_empty(), "no tool was run: {}", p.calls());
+    assert!(
+        p.calls().lines().all(|l| l.contains("--dry-run")),
+        "only read-only probes ran: {}",
+        p.calls()
+    );
     // no credentials at all
     let q = publish_setup("nocreds");
     let o = kiln_in(

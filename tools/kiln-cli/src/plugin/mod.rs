@@ -14,22 +14,108 @@ use crate::project::Project;
 use std::io::IsTerminal;
 use std::path::{Component, Path, PathBuf};
 
-/// Where a plugin's Swift package finds the plugin kit. kiln does not publish the kit yet: these are the coordinates it
-/// will have. Inside an app the app's own copy (`ios/KilnPluginKit`, `android/kiln-plugin-kit`) replaces them.
-/// SwiftPM names a package by the last part of its URL, so this must end in `KilnPluginKit`: the app's own copy replaces it.
-pub const KIT_SWIFT_URL: &str = "https://github.com/kiln-rs/KilnPluginKit.git";
+// ---- the plugin kit's published coordinates (decision, 2025-12-03) ----------------------------------------------
+//
+// The kit is the Swift package `KilnPluginKit` (hosts/ios/KilnPluginKit) and the Gradle module `kiln-plugin-kit`
+// (hosts/android/kiln-plugin-kit). Neither is published yet, so a plugin scaffolded today cannot resolve it. The
+// coordinates below are the real ones it will be published under; `unpublished()` keeps that failure honest instead of
+// handing an author a URL that looks real and 404s. Nothing here is reachable until the release below is made, and no
+// placeholder is ever written into a scaffolded plugin: `plugin new` refuses until the author names their repository.
+
+/// The owner of the old placeholder coordinates. `github.com/kiln-rs/kiln` now redirects to an unrelated repository
+/// (`CodeTether/TetherScript`) and `kiln-rs/KilnPluginKit` is free, so the placeholder did not merely 404: it handed a
+/// plugin author someone else's repository. The tests assert no coordinate comes back to it.
+#[cfg(test)]
+pub const OLD_PLACEHOLDER_OWNER: &str = "kiln-rs";
+
+/// Owner of every kiln repository and namespace (`github.com/trmquang93/kiln`). Used by the tests; the coordinates
+/// below carry it literally so that a wrong owner is visible in the constant itself.
+#[cfg(test)]
+pub const KILN_OWNER: &str = "trmquang93";
+
+/// The Swift half takes KilnPluginKit from here. It is the kiln repository itself, not a separate
+/// `KilnPluginKit` repository: the kit lives in the monorepo at `hosts/ios/KilnPluginKit`, so `git push`ing it as its
+/// own repository would fork the source of truth. SwiftPM takes the package from a tag of this URL, whose checkout
+/// holds `Package.swift` at the root (a `KilnPluginKit` split repository is the alternative if a root manifest is
+/// preferred). SwiftPM names a package by the last part of the URL: it must end in `kiln`, and the plugin's
+/// `Package.swift` depends on the product `KilnPluginKit` by that package name. Inside an app the app's own copy
+/// (`ios/KilnPluginKit`, `android/kiln-plugin-kit`) replaces both, so this URL never has to be reached there.
+pub const KIT_SWIFT_URL: &str = "https://github.com/trmquang93/kiln.git";
+
+/// The Maven coordinate of the Android half, owned by `github.com/trmquang93`. It is `dev.kiln`, not
+/// `io.github.trmquang93`, for two reasons: the kit's namespace is already `dev.kiln.plugin` (so the group matches the
+/// code), and `io.github.trmquang93` would be one namespace per maintainer, which breaks the moment the project has a
+/// second one. Portaling a `dev.kiln` group is a personal domain decision, not a repository one.
 pub const KIT_MAVEN: &str = "dev.kiln:kiln-plugin-kit";
+
+/// The kit's first published version. Kept in step with `kiln/Cargo.toml`: the kit speaks a plugin API version, so the
+/// two are released together.
 pub const KIT_VERSION: &str = "0.1.0";
 
+/// What is missing before a plugin can resolve the kit, or `None` once it is published. The kit is not on any registry
+/// yet, so a plugin's `Package.swift` / `build.gradle.kts` cannot fetch it: `plugin new` and `plugin publish` say so.
+/// Reported once the project publishes it (that day both halves resolve and this returns `None`).
+///
+/// The Swift half is confirmed with a read-only `git ls-remote`; the Maven half cannot be checked without uploading,
+/// so a released tag is taken as the release having happened, and Maven Central is named in the message rather than
+/// probed (a POM can 404 for minutes after an accepted upload).
+pub fn unpublished() -> Option<String> {
+    // Test hook (documented in docs/plugins.md for the tests of kiln itself): play the released tag in an offline test.
+    let released = match std::env::var("KILN_KIT_TAGS") {
+        Ok(tags) if !tags.is_empty() => tags.contains(&format!("refs/tags/v{KIT_VERSION}")),
+        _ => kit_tag_exists(),
+    };
+    if released {
+        return None;
+    }
+    Some(format!(
+        "the plugin kit is not published: {} is not tagged with a {KIT_VERSION} release of KilnPluginKit and {KIT_MAVEN}:{KIT_VERSION} is not on Maven Central. Until then this plugin does not resolve the kit outside an app (inside an app the app's own ios/KilnPluginKit and android/kiln-plugin-kit replace it). Who publishes it: the kiln maintainer, by tagging the kit's version in {} and publishing {}:{}",
+        KIT_SWIFT_URL, KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION
+    ))
+}
+
+/// Whether the kit's release tag is on the remote, read-only: `git ls-remote --tags` prints nothing when it is not.
+/// An unreachable remote (offline, no git) counts as unpublished, so the honest message is what a plugin author sees.
+fn kit_tag_exists() -> bool {
+    std::process::Command::new("git")
+        .args([
+            "ls-remote",
+            "--tags",
+            KIT_SWIFT_URL,
+            &format!("refs/tags/v{KIT_VERSION}"),
+        ])
+        .output()
+        .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
+}
+
+/// The owner of a repository or Maven coordinate still left at a placeholder, or `None` when it names someone real.
+/// `your-name` is what the template ships with: it must never become the silent default of a published artifact, since
+/// the URL it produces looks plausible and 404s. `plugin new` uses this to refuse an unedited owner, and
+/// `plugin publish` to refuse to publish one.
+pub fn placeholder_owner(s: &str) -> Option<&'static str> {
+    let low = s.to_ascii_lowercase();
+    if low.contains("your-name") || low.contains("your name") || low.contains("yourname") {
+        return Some("your-name");
+    }
+    if s.contains("__") {
+        return Some("an unreplaced __PLACEHOLDER__");
+    }
+    if s.trim().is_empty() || s.trim() == "/" {
+        return Some("an empty owner");
+    }
+    None
+}
+
 pub const USAGE: &str = "\
-kiln plugin new <name> [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--kiln DIR]
+kiln plugin new <name> --owner USER [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--kiln DIR]
 kiln plugin add <path|crate[@version]|git-url> [--yes] [--no-permissions] [--rev REF] [--project DIR]
 kiln plugin list [--project DIR]
 kiln plugin check [--project DIR | --dir PLUGIN_DIR]
 kiln plugin publish [--bump patch|minor|major|X.Y.Z] [--maven central|github|local] [--dry-run] [--resume] [--dir PLUGIN_DIR]
 
   A plugin is one Rust crate plus an optional Swift package and Gradle module that share one version. See docs/plugins.md.
-  new      scaffold a plugin (kiln-plugin.toml, src/lib.rs with a fake native half, Package.swift + ios/, android/, CI, README)
+  new      scaffold a plugin (kiln-plugin.toml, src/lib.rs with a fake native half, Package.swift + ios/, android/, CI, README).
+           --owner <github user or org> is required: it is the repository the Swift package is fetched from by tag
   add      wire a plugin into the app: Cargo dependency, SwiftPM package, Gradle module, Info.plist keys and Android
            permissions (printed first; merged with --yes or after a y/N answer on a terminal), the `.with(..)` line under
            `// kiln:plugins`, kiln-plugins.toml, and the generated KilnPlugins.swift / .kt
@@ -39,7 +125,10 @@ kiln plugin publish [--bump patch|minor|major|X.Y.Z] [--maven central|github|loc
   publish  from a plugin folder: check, test, bump, `cargo publish`, Maven, git tag. --dry-run changes nothing and lists
            every step and every missing prerequisite. A failure never rolls back: it stops with a report of what is out;
            --resume finishes the rest at the same version. Credentials only from environment variables (names in docs/plugins.md).
-  Native code in a plugin runs with the app's full rights: read it before adding a plugin.";
+  Native code in a plugin runs with the app's full rights: read it before adding a plugin.
+  The plugin kit (KilnPluginKit, dev.kiln:kiln-plugin-kit) is not published yet: a plugin resolves it only inside an app,
+  where the app's own ios/KilnPluginKit and android/kiln-plugin-kit replace it. `new` and `publish` say so; nothing pretends
+  a URL exists.";
 
 pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let Some((sub, rest)) = tokens.split_first() else {
@@ -183,5 +272,68 @@ mod tests {
         assert_eq!(r("/p/app", "/p/app/plugins/x"), "plugins/x");
         assert_eq!(r("/p/app", "/p/app"), ".");
         assert_eq!(r("/a/b", "/c"), "../../c");
+    }
+
+    /// A regression guard for the thing this module exists to get right: if someone puts a placeholder back into a
+    /// coordinate, every plugin authored afterwards points at a repository that does not exist, and nothing says so.
+    #[test]
+    fn kit_coordinates_are_real_and_the_kit_is_honestly_reported_as_unpublished() {
+        for (what, value) in [
+            ("KIT_SWIFT_URL", KIT_SWIFT_URL),
+            ("KIT_MAVEN", KIT_MAVEN),
+            ("KIT_VERSION", KIT_VERSION),
+        ] {
+            assert_eq!(placeholder_owner(value), None, "{what} = {value:?}");
+            assert!(
+                !value.contains("kiln-rs") && !value.contains("example.com"),
+                "{what} = {value:?} is not a real kiln coordinate"
+            );
+        }
+        for value in [KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION] {
+            assert!(
+                !value.contains(OLD_PLACEHOLDER_OWNER),
+                "{value:?} is back on the old placeholder owner {OLD_PLACEHOLDER_OWNER}"
+            );
+        }
+        assert_eq!(
+            KIT_SWIFT_URL,
+            format!("https://github.com/{KILN_OWNER}/kiln.git"),
+            "the kit's Swift package is fetched from the kiln repository"
+        );
+        assert!(
+            KIT_SWIFT_URL.ends_with("/kiln.git"),
+            "SwiftPM names the package after the URL: an app-side identity override has to match it"
+        );
+        assert_eq!(KIT_MAVEN, format!("dev.kiln:kiln-plugin-kit"));
+        assert!(KIT_VERSION.starts_with(char::is_numeric), "{KIT_VERSION}");
+        // Honest while it is unpublished, and the message says what is missing and who has to do it.
+        let missing = unpublished().expect("the kit is not published yet");
+        for needle in [
+            KIT_SWIFT_URL,
+            KIT_MAVEN,
+            KIT_VERSION,
+            "not published",
+            "kiln maintainer",
+        ] {
+            assert!(missing.contains(needle), "{missing:?} does not name {needle}");
+        }
+    }
+
+    #[test]
+    fn a_placeholder_owner_is_recognised_in_a_repository_or_a_maven_group() {
+        assert_eq!(
+            placeholder_owner("https://github.com/your-name/kiln-plugin-battery"),
+            Some("your-name")
+        );
+        assert_eq!(placeholder_owner("your name/kiln-thing"), Some("your-name"));
+        assert_eq!(placeholder_owner("__NAME__"), Some("an unreplaced __PLACEHOLDER__"));
+        assert_eq!(placeholder_owner(""), Some("an empty owner"));
+        for real in [
+            "https://github.com/trmquang93/kiln-plugin-battery",
+            "dev.kiln:kiln-plugin-kit",
+            "io.github.trmquang93:kiln-battery",
+        ] {
+            assert_eq!(placeholder_owner(real), None, "{real}");
+        }
     }
 }

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "__NS__ plugin for kiln"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/your-name/__NAME__"
+repository = "https://github.com/__OWNER__/__NAME__"
 readme = "README.md"
 keywords = ["kiln", "plugin"]
 # Keep the Swift and Kotlin halves in the crate: `kiln plugin add <crate>` reads kiln-plugin.toml from the published package.
