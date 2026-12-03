@@ -266,13 +266,23 @@ rect plus `pad_top` / `pad_bottom` (the insets): content scrolls under the bars 
 Every widget registers an accessibility node in the same call that draws and hit-tests it (`Ui.nodes`), and visible
 text becomes `text` nodes, so what is drawn = tappable = described = accessible. Roles: `button`, `checkbox`,
 `switch`, `text`, `textfield`, `scrollarea`; each node has `label`, `rect`, `enabled`, `focused`, and where it
-applies `checked`, `selected`, `value`, `action` (the id to `perform`), `long_action` (what a long press runs: a custom action for VoiceOver / TalkBack; the hosts do not map it yet), `id`, `offset` / `max_offset`. Nodes come in reading
+applies `checked`, `selected`, `value`, `action` (the id to `perform`), `long_action` (what a long press runs: a custom action for VoiceOver / TalkBack; the hosts do not map it yet), `id`, `offset` / `max_offset`, `lines` (paragraphs) and `live` (live regions). Nodes come in reading
 order; clipped or scrolled-out content is left out. Raw `ui.hit` takes its label from the text drawn inside it;
 `ui.hit_labeled` / `ui.hit_checkbox` say more ("Delete Buy milk"). Agents: `describe()["nodes"]` or `reflex -c a11y`.
+**Paragraphs:** `ui.paragraph` draws one text command per wrapped line but registers ONE `text` node: label = the whole
+text, rect = the union of the lines, `lines` = how many it wrapped to (so a screen reader reads it as one element, and the
+count of nodes does not depend on the width). A paragraph inside a button, switch, check box or field is dropped (its text
+stays in that label); `describe()["texts"]` stays per drawn line. **Announcements:** `cx.announce(text)` (polite: waits for
+the reader, at most 3 queued, a repeat of a waiting one is ignored) and `cx.announce_assertive(text)` (interrupts) go
+through the built-in `a11y` plugin; `ui.live_region(id, rect, text, Live::Polite | Live::Assertive)` draws the text and the
+runtime announces it once per change (the first frame it appears, and an empty text, only record it), the same on both
+platforms. Hosts speak them only while VoiceOver / TalkBack is on (iOS `AccessibilityNotification.Announcement`, Android
+`announceForAccessibility`, and `liveRegion` on the overlay node). Agents: `describe()["announcements"]` (last 20 with the
+Rust clock) or `reflex -c announcements`.
 Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views lay invisible native elements over the
-canvas from it, only while VoiceOver / TalkBack is on. A plain struct, not `accesskit`: it is a large dependency with
-no iOS adapter, and hosts only need a flat list. Not built: selectable text, merging wrapped lines into one paragraph
-element, live-region announcements.
+canvas from it, only while VoiceOver / TalkBack is on (debug aid for the simulator and emulator, which have neither: iOS
+launch argument `-kilnA11y`, Android `--ez kilnA11y true`). A plain struct, not `accesskit`: it is a large dependency with
+no iOS adapter, and hosts only need a flat list. Not built: selectable text (long press, handles, copy).
 
 ## Navigation
 
@@ -373,7 +383,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
 1. **One copy of the font.** The hosts bundle the font file, hand it to `UiApp::set_fonts` and paint with it (see Text), so
    the font is in the app twice if an app also embeds it with `App::fonts()`. Left: a way for the host to take the bytes from
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
-2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
-   see Accessibility).
+2. Selectable text (long press, handles, copy, text-field selection). Paragraph-level accessibility elements and
+   announcements are done (see Accessibility).
 3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
