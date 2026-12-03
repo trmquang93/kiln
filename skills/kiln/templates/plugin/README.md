@@ -1,6 +1,6 @@
 # __NAME__
 
-__NS__ plugin for [kiln](https://github.com/your-name/kiln) apps: a Rust half, a Swift package (iOS) and a Gradle module (Android), versioned together.
+__NS__ plugin for [kiln](https://github.com/trmquang93/kiln) apps: a Rust half, a Swift package (iOS) and a Gradle module (Android), versioned together.
 
 ## Use it
 

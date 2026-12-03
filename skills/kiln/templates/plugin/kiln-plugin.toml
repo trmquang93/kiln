@@ -9,7 +9,7 @@ version = "0.1.0"                  # crate = Swift package tag (v<version>) = Ma
 requires_kiln_api = 1              # the lowest kiln PLUGIN_API this plugin works with
 description = "__NS__ plugin for kiln"        # edit
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/your-name/__NAME__"   # edit: the Swift package is fetched from here by tag
+repository = "https://github.com/__OWNER__/__NAME__"   # the Swift package is fetched from here by tag
 
 [rust]
 constructor = "__CRATE_IDENT__::__TYPE__::new()"   # what `kiln plugin add` puts in `.with(..)`
@@ -25,4 +25,4 @@ artifact = "__ARTIFACT__"
 module = "android"                 # folder of the Gradle library module
 class = "__KOTLIN_PKG__.__KOTLIN_CLASS__"
 # permissions = ["android.permission.EXAMPLE"]                   # merged into AndroidManifest.xml by `plugin add` after asking
-# repository = "https://maven.pkg.github.com/your-name/__NAME__"  # only for --maven github: the consumer's repo line
+# repository = "https://maven.pkg.github.com/__OWNER__/__NAME__"  # only for --maven github: the consumer's repo line

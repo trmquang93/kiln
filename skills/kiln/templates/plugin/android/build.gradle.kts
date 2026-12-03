@@ -38,10 +38,10 @@ afterEvaluate {
                 pom {
                     name.set("__ARTIFACT__")
                     description.set("__NS__ plugin for kiln")
-                    url.set("https://github.com/your-name/__NAME__")
+                    url.set("https://github.com/__OWNER__/__NAME__")
                     licenses { license { name.set("MIT OR Apache-2.0") } }
                     developers { developer { name.set("your name") } }
-                    scm { url.set("https://github.com/your-name/__NAME__") }
+                    scm { url.set("https://github.com/__OWNER__/__NAME__") }
                 }
             }
         }
@@ -56,7 +56,7 @@ afterEvaluate {
                     }
                 }
                 "github" -> maven {
-                    url = uri("https://maven.pkg.github.com/" + (System.getenv("GITHUB_REPOSITORY") ?: "your-name/__NAME__"))
+                    url = uri("https://maven.pkg.github.com/" + (System.getenv("GITHUB_REPOSITORY") ?: "__OWNER__/__NAME__"))
                     credentials {
                         username = System.getenv("GITHUB_ACTOR") ?: "token"
                         password = System.getenv("GITHUB_TOKEN")
