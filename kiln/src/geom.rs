@@ -25,6 +25,12 @@ impl Rect {
         px >= self.x && px <= self.right() && py >= self.y && py <= self.bottom()
     }
     /// The overlap of two rects, or None when they do not overlap.
+    /// The smallest rect that holds both.
+    pub fn union(&self, o: &Rect) -> Rect {
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        Rect::new(x, y, self.right().max(o.right()) - x, self.bottom().max(o.bottom()) - y)
+    }
+
     pub fn intersect(&self, o: &Rect) -> Option<Rect> {
         let (x, y) = (self.x.max(o.x), self.y.max(o.y));
         let (r, b) = (self.right().min(o.right()), self.bottom().min(o.bottom()));

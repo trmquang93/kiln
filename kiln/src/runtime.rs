@@ -8,6 +8,7 @@ use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
 use crate::plugin::{Haptic, Host};
 use crate::theme::Theme;
 use crate::a11y::{Live, Node};
+use crate::select::{SelOp, SelectableInfo, Selection};
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
 use std::collections::HashMap;
 
@@ -37,6 +38,7 @@ pub struct Frame<A> {
     pub fields: Vec<FieldInfo>,
     pub scrolls: Vec<ScrollInfo>,
     pub gestures: Vec<GestureInfo>,
+    pub selectables: Vec<SelectableInfo>,
 }
 
 /// A scroll gesture that has started (the touch moved past the slop along an area's axis).
@@ -289,6 +291,8 @@ pub struct Runtime<A: App> {
     pub(crate) long_presses: u32,
     /// The text each live region (`Ui::live_region`) had in the last frame, by id.
     live: HashMap<String, String>,
+    /// The selected text, if any (validated every frame: its widget must still be there with the same text).
+    pub(crate) selection: Option<Selection>,
 }
 
 impl<A: App> Runtime<A> {
@@ -311,6 +315,7 @@ impl<A: App> Runtime<A> {
             density: 1.0,
             long_presses: 0,
             live: HashMap::new(),
+            selection: None,
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
         }
     }
@@ -493,6 +498,7 @@ impl<A: App> Runtime<A> {
         let pressed = self.pressed();
         let mut ui = Ui::new(self.width, self.height, self.insets, Theme::new(self.app.dark()), now, pressed);
         ui.focus = self.focus.clone();
+        ui.selection = self.selection.clone();
         ui.lists = std::mem::take(&mut self.lists);
         for id in self.scrolls.keys() {
             ui.scroll_offsets.insert(id.clone(), self.scroll_offset(id));
@@ -548,8 +554,11 @@ impl<A: App> Runtime<A> {
         if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
             self.focus = None;
         }
+        if self.selection.as_ref().is_some_and(|s| !ui.selectables.iter().any(|x| x.id == s.id && x.text == s.text)) {
+            self.selection = None;
+        }
         self.announce_live(&ui.nodes);
-        (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures }, again)
+        (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables }, again)
     }
 
     /// Live regions: announces each one whose text changed since the last frame (once per change, same
@@ -757,11 +766,18 @@ impl<A: App> Runtime<A> {
                 if let Some(hit) = d.tap {
                     // A tap fires only if the finger is still on the widget it went down on.
                     if hit.rect.contains(x, y) {
+                        // A tap anywhere but on the bubble ends the selection (the tap still happens).
+                        if !matches!(hit.target, Target::Selection(_)) {
+                            self.selection = None;
+                        }
                         match hit.target {
                             Target::Action(a) => {
                                 self.dispatch(a);
                             }
                             Target::Focus(id) => self.focus = Some(id),
+                            Target::Selection(op) => {
+                                self.selection_op(op);
+                            }
                         }
                     }
                     return true;
@@ -773,8 +789,8 @@ impl<A: App> Runtime<A> {
                         self.end_cx(cx);
                         did
                     }
-                    // A tap on empty space dismisses the keyboard.
-                    None => self.focus.take().is_some(),
+                    // A tap on empty space dismisses the keyboard and the selection.
+                    None => self.focus.take().is_some() | self.selection.take().is_some(),
                 }
             }
             Phase::Cancel => {
@@ -916,6 +932,77 @@ impl<A: App> Runtime<A> {
         let did = self.app.on_input(&field, input, &mut cx);
         self.end_cx(cx);
         did
+    }
+
+    // ---- selection ----------------------------------------------------------------------------
+
+    /// The current selection, if any.
+    pub fn selection(&self) -> Option<&Selection> {
+        self.selection.as_ref()
+    }
+
+    /// Selects bytes `start..end` of the selectable text `id` (it must be on screen, on character
+    /// boundaries, not empty). `start > end` selects backwards. Err says why not.
+    pub fn select(&mut self, id: &str, start: usize, end: usize) -> Result<(), String> {
+        let info = self.selectable(id)?;
+        let bounds = crate::text::boundaries(&info.text);
+        for (name, at) in [("start", start), ("end", end)] {
+            if !bounds.contains(&at) {
+                return Err(format!("{name} {at} is not a character boundary of '{id}' ({} bytes)", info.text.len()));
+            }
+        }
+        if start == end {
+            return Err("an empty range selects nothing (use `deselect` to clear)".to_string());
+        }
+        self.selection = Some(Selection { id: info.id, text: info.text, anchor: start, focus: end });
+        Ok(())
+    }
+
+    /// Selects all of the selectable text `id`.
+    pub fn select_all(&mut self, id: &str) -> Result<(), String> {
+        let len = self.selectable(id)?.text.len();
+        self.select(id, 0, len)
+    }
+
+    /// Clears the selection. True if there was one.
+    pub fn deselect(&mut self) -> bool {
+        self.selection.take().is_some()
+    }
+
+    /// The selectable text `id` that is on screen now (ids match case-insensitively).
+    fn selectable(&mut self, id: &str) -> Result<SelectableInfo, String> {
+        let frame = self.frame();
+        let visible: Vec<&SelectableInfo> = frame.selectables.iter().filter(|s| s.visible).collect();
+        visible.iter().find(|s| s.id.eq_ignore_ascii_case(id)).map(|s| (*s).clone()).ok_or_else(|| {
+            let ids: Vec<&str> = visible.iter().map(|s| s.id.as_str()).collect();
+            format!("no selectable text '{id}' on the {} screen right now (selectable: {})", self.app.screen(), ids.join(", "))
+        })
+    }
+
+    /// The whole text of the selectable widget `id` (see `select`).
+    pub(crate) fn selectable_text(&mut self, id: &str) -> Result<String, String> {
+        self.selectable(id).map(|s| s.text)
+    }
+
+    /// What the bubble's buttons do (also `perform Selection:Copy` / `Selection:SelectAll`).
+    pub(crate) fn selection_op(&mut self, op: SelOp) -> bool {
+        match op {
+            SelOp::Copy => {
+                let Some(sel) = self.selection.take() else { return false };
+                let mut cx = self.cx();
+                cx.copy(sel.selected());
+                cx.announce("Copied");
+                self.end_cx(cx);
+                true
+            }
+            SelOp::SelectAll => match &mut self.selection {
+                Some(sel) => {
+                    (sel.anchor, sel.focus) = (0, sel.text.len());
+                    true
+                }
+                None => false,
+            },
+        }
     }
 
     pub fn viewport(&self) -> Rect {
