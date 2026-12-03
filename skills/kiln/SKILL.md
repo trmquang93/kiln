@@ -9,7 +9,7 @@ description: Write, test and scaffold apps with kiln, a Rust UI framework where 
 
 1. Clone kiln (hosts, examples, CLI live there; this skill is only the guide) and point `KILN` at it:
    ```bash
-   git clone <kiln repo url> ~/kiln && export KILN=~/kiln
+   git clone https://github.com/trmquang93/kiln ~/kiln && export KILN=~/kiln
    ```
 2. New iOS + Android project: `cd $KILN && cargo run -q -p kiln-cli --bin kiln -- new <name> [--dest DIR]`, or
    `$KILN/skills/kiln/scripts/scaffold.sh --ui canvas --name MyApp --bundle-id com.acme.myapp --crate my_app --dest DIR`.
