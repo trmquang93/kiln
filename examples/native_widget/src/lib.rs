@@ -161,8 +161,11 @@ impl App for NativeDemo {
         false
     }
 
+    /// The plugins this app uses. The marker is where `kiln plugin add` appends `.with(..)` lines
+    /// (and it tells `add-plugin-kit.sh` this app already has its registration point).
     fn plugins() -> Plugins {
         Plugins::none().with(Maps::default())
+        // kiln:plugins
     }
 
     fn action_id(a: &Action) -> String {
