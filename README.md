@@ -16,7 +16,7 @@ Make kiln the best place for an agent to build, test and prove an app, so a huma
 - **The agent can prove it to a human.** `screenshot out.png` renders the frame to a PNG headlessly, to attach to each change (text comes from the same engine that laid the screen out, see Text).
 - **Small, consistent API.** Easy for an agent to hold in context and to document in a skill.
 
-Not a goal: matching Flutter's ecosystem (maps, payments, video, plugins). Use a native-widget escape hatch for those.
+Not a goal: matching Flutter's ecosystem (maps, payments, video). Platform features (haptics, clipboard, share) are plugins (see Plugins); use a native-widget escape hatch for big native views.
 
 ## Agent-friendly by design
 
@@ -135,6 +135,27 @@ state matched the screenshot on both, and a real touch on Android changed the fi
 - **Immediate mode.** `view()` rebuilds the frame; a widget draws and registers its hit region in one call, so what is drawn and what is tappable cannot disagree.
 - **Rust owns time.** `Cx::animate(ms)` / `Ui::animate_until`; hosts loop frames only while `is_animating()`. Agents' `describe`/`perform` fast-forward the clock, so tests never sleep.
 - **Actions are the API.** Every action has a stable string id; `describe()` lists only actions that are really on screen. This is the agent interface, and humans use the same actions with their fingers.
+
+## Plugins
+
+Platform features reach the app through one envelope, so hosts stay free of app logic and a plugin is an ordinary Rust
+crate. An app **calls** during an event (`cx.haptic(Haptic::Success)`, `cx.copy(text)`, `cx.paste()`,
+`cx.announce(text)`, `cx.open_url(url)`, `cx.share(text)`, or `cx.plugin("ns").call(op, json)`) and **hears back** in
+`App::on_host(PluginEvent, cx)`: a `reply` / `fail` carrying the call's token, or an event the platform sends on its own
+(`lifecycle`: `Foreground`, `Background`, `Url`). Replies are delivered at the next `frame()`, like a real host's.
+Register plugins with the static hook `fn plugins() -> Plugins { Plugins::builtin().with(my_crate::Battery::new()) }`
+(headless runs and tests see what a device sees). Built in: `haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`.
+
+- **Two transports.** *Headless* (`Runtime::new`: tests, reflex): each plugin's `fake` plays the native half in process.
+  *Queue* (`Runtime::set_transport`): calls wait in `take_calls()`, the host runs them and answers with `deliver(events)`.
+  The same app and flow work on both (`kiln/tests/plugin_flows.rs`).
+- **For agents.** `describe()["plugins"]` lists each plugin's `ns`, `api`, `status` (`fake` or `native`), `state`, pending tokens
+  and its last 20 calls. Reflex: `host` (the log, pending calls), `plugin <ns> <op> [json]` (play the platform: `plugin
+  lifecycle Background`, `plugin clipboard set {"text":".."}`), `host hold on|off`, `host reply|fail <token>`.
+- **Private values.** `Plugin::redact` hides them from `describe()` and logs (the clipboard shows `<10 chars>`);
+  `rt.plugin::<Clipboard>()` gives raw access in tests.
+- **Status.** The Rust core is built and tested headless. Not yet: the host side (`host!` surface, `KilnPluginKit`, native
+  halves on iOS and Android), so on a device these calls still run their fakes; see the Roadmap.
 
 ## Text
 
@@ -333,5 +354,5 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining), haptics, system APIs via a plugin trait.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining). System APIs via plugins: the Rust core, the headless transport and the built-in fakes are done (see Plugins); left: the host glue and native halves (`host!` calls, Swift package, Gradle module), startup handshake and the `kiln plugin` CLI.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
