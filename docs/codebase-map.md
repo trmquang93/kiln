@@ -7,8 +7,8 @@ Where things live and which test guards them. Code and tests are the source of t
 | --- | --- |
 | `app.rs` | `App` trait (incl. `back`, the system-back action), `Cx` (animation requests), `Env` |
 | `nav.rs` | `Nav<S>` navigation stack: push / pop / replace, slide and fade transitions from the Rust clock, `Nav::show` |
-| `ui.rs` | immediate-mode `Ui`: draw commands + hit regions, widgets, scroll areas, lists, safe-area helpers, `snapshot` / `shift_since` / `inert_since` (used by `Nav`) |
-| `runtime.rs` | `Runtime<A>`: frame build, pointer/swipe/scroll/keyboard handling, system `back`, clock, `describe`/`perform` |
+| `ui.rs` | immediate-mode `Ui`: draw commands + hit regions, widgets, scroll areas, lists (fixed `list` and variable-height `list_var` with its `ListMeasure` row-height cache), safe-area helpers, `snapshot` / `shift_since` / `inert_since` (used by `Nav`) |
+| `runtime.rs` | `Runtime<A>`: frame build, the gesture arena (`Drag`/`Claim`: tap, scroll, swipe), scroll motion (fling, bounce), `list_var` offset corrections, keyboard, system `back`, clock, `describe`/`perform` |
 | `agent.rs` | agent command parser, JSON replies, inbox-file pump (`agent-in.txt` / `agent-out.txt`) |
 | `render.rs` | headless PNG renderer (`render` cargo feature: `tiny-skia` + `fontdue`; fonts come from the project's `assets/fonts/`, test font in `kiln/testdata/fonts/`); `Runtime::screenshot`, the `screenshot` agent command |
 | `cli.rs` | headless `reflex` driver, `cli::run::<App>()` |
@@ -29,7 +29,8 @@ Where things live and which test guards them. Code and tests are the source of t
 | Area | Test |
 | --- | --- |
 | widgets, text wrapping | `#[cfg(test)]` in `kiln/src/ui.rs` |
-| pointer, scroll, runtime | `#[cfg(test)]` in `kiln/src/runtime.rs` |
+| pointer, gesture arena (slop, claims, nested axes, swipes), scroll, runtime | `#[cfg(test)]` in `kiln/src/runtime.rs` |
+| variable-height lists: measuring, offset stability, rotation, describe/a11y/hit-test agreement at small and landscape sizes | `kiln/tests/var_list.rs`; unit checks in `kiln/src/ui.rs` |
 | renderer: pixels of round rects, clips, text, tinted images | `#[cfg(test)]` in `kiln/src/render.rs` |
 | `screenshot` against `describe()`, small/landscape sizes | `screenshot_*` tests in `examples/<app>/tests/flows.rs` |
 | navigation stack, transitions, hit-tests mid-transition | `#[cfg(test)]` in `kiln/src/nav.rs`; the `examples/counter/tests/flows.rs` navigation tests (Settings > Details, three sizes) |

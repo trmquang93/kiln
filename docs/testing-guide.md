@@ -13,13 +13,14 @@ How to run and test kiln apps without getting stuck. Code and tests are the sour
 - `ls` returns JSON: `screen`, `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `keyboard`, `dark`, `state`. Assert on it, not on pictures.
 - `back` is the system back press (Android back, iOS edge swipe): `ok:false` at the root. `do Back` is the on-screen button, and is also allowed without one when `ls` shows `"back"`.
 - Pick tap points from an action's `rect` in `ls`; `do <id>` is the same action without hit-testing, `tap x y` exercises hit-testing.
-- Text: `focus <field>`, `type <text>`, `key Enter|Backspace`. Scroll: `scroll <area> top|bottom|by dy|<offset>` (area ids are in `scrolls`).
+- Text: `focus <field>`, `type <text>`, `key Enter|Backspace`. Scroll: `scroll <area> top|bottom|by dy|<offset>` (area ids are in `scrolls`; `bottom` on a variable-height list repeats until the real end is known).
 - Picture: `screenshot <out.png> [scale]` writes a PNG of the settled frame (scale = pixels per point, default 2; size follows `--size`) and replies `{ok, path, width_px, height_px}`. View it with the Read tool (it shows images) or attach it to a PR. e.g. `cargo run -q -p todo --bin todo-reflex -- -c "do Toggle:1; screenshot /tmp/todo.png"`.
 - Landscape / small check: `--size 852x393 --insets 0,59,21,59` or `--size 320x568 --insets 20,0,0,0`.
 
 ## 3. Automated tests
 - `cargo test` runs everything; `cargo test -p todo` one app; add a test name to run one.
-- Flow tests use only `describe` / `perform` / pointer events (`examples/*/tests/flows.rs`); copy their `app()`, `ls()`, `ok()` helpers.
+- Flow tests use only `describe` / `perform` / pointer events (`examples/*/tests/flows.rs`); copy their `app()`, `ls()`, `ok()` helpers. `kiln/tests/var_list.rs` is the model for a variable-height list (`ui.list_var`): a chat app whose rows are as tall as their text, tested at portrait, small and landscape sizes.
+- Gestures: drive them with `rt.pointer(Phase::Down/Move/Up, x, y)` and pin the clock with `rt.clock.set(ms)` between events; a fling's speed is distance / elapsed ms between the first and last move. Pick the start point from a rect in `describe()`, not from layout maths. Who wins a touch (tap, scroll, swipe) is the arena in `runtime.rs`; its tests are the `arena` block at the end of that file. A `list_var` list only knows its range once rows are built, so assert on positions of rows in view (their rects in `describe()`) across a scroll step, not on `max_offset`, which is marked `"estimated": true`.
 - Pixel checks: `Runtime::screenshot(scale)` returns an image with `width()`, `height()`, `pixel(x, y)` (px = pt x scale); see the `screenshot_*` tests. Renderer unit tests are in `kiln/src/render.rs` (`cargo test -p kiln` includes them).
 - Confirm nothing was skipped: read the `test result` lines (one ignored doctest in `kiln/src/lib.rs` is expected).
 

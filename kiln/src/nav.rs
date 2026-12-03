@@ -364,4 +364,105 @@ mod tests {
         };
         assert_eq!(at(1), at(16));
     }
+
+    /// Two screens that are each a scrolling list of 40 rows (ids "la" / "lb"), rows tappable.
+    struct Lists {
+        nav: Nav<Screen>,
+        taps: Vec<(char, u32)>,
+    }
+
+    impl App for Lists {
+        type Action = (char, u32);
+        fn new(_: &Env) -> Self {
+            Lists { nav: Nav::new(Screen::A), taps: vec![] }
+        }
+        fn view(&self, ui: &mut Ui<(char, u32)>) {
+            self.nav.show(ui, |ui, s| {
+                let (c, id) = if *s == Screen::A { ('a', "la") } else { ('b', "lb") };
+                ui.list(id, Rect::new(0.0, 100.0, 300.0, 400.0), 50.0, 40, |ui, i, r| {
+                    ui.button(r.inset(2.0), &format!("{c}{i}"), ButtonKind::Secondary, (c, i as u32));
+                });
+            });
+        }
+        fn update(&mut self, a: (char, u32), cx: &mut Cx) {
+            match a {
+                ('a', 0) => self.nav.push(Screen::B, cx),
+                ('b', 0) => {
+                    self.nav.pop(cx);
+                }
+                _ => self.taps.push(a),
+            }
+        }
+        fn back(&self) -> Option<(char, u32)> {
+            self.nav.can_pop().then_some(('b', 0))
+        }
+        fn action_id(a: &(char, u32)) -> String {
+            format!("{}{}", a.0, a.1)
+        }
+        fn parse_action(id: &str) -> Option<(char, u32)> {
+            Some((id.chars().next()?, id[1..].parse().ok()?))
+        }
+    }
+
+    fn lists() -> Runtime<Lists> {
+        let mut r = Runtime::<Lists>::new("");
+        r.resize(300.0, 600.0, Insets::default());
+        r.clock.set(T0);
+        r
+    }
+
+    #[test]
+    fn a_drag_during_a_push_scrolls_only_the_incoming_list_and_never_taps() {
+        let mut r = lists();
+        r.dispatch(('a', 0));
+        r.clock.set(T0 + 140); // the incoming list is 37.5 pt from rest, still sliding
+        let f = r.frame();
+        assert_eq!(f.scrolls.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["lb"], "the outgoing list is not an arena candidate");
+        // Down on a row of the incoming list, then a vertical drag past the slop: the list claims it.
+        r.pointer(Phase::Down, 150.0, 300.0);
+        r.pointer(Phase::Move, 150.0, 280.0);
+        r.pointer(Phase::Move, 150.0, 200.0);
+        r.pointer(Phase::Up, 150.0, 200.0);
+        assert_eq!(r.scroll_offset("lb"), 100.0);
+        assert_eq!(r.scroll_offset("la"), 0.0);
+        assert!(r.app.taps.is_empty(), "a claimed sequence is not also a tap");
+        // The strip left of the sliding screen shows the old list, but touching it grabs nothing.
+        r.pointer(Phase::Down, 10.0, 300.0);
+        r.pointer(Phase::Move, 10.0, 200.0);
+        r.pointer(Phase::Up, 10.0, 200.0);
+        assert_eq!(r.scroll_offset("la"), 0.0, "the screen on its way out cannot be scrolled");
+        assert!(r.app.taps.is_empty());
+    }
+
+    #[test]
+    fn a_tap_inside_the_slop_on_a_moving_row_still_taps_once() {
+        let mut r = lists();
+        r.dispatch(('a', 0));
+        r.clock.set(T0 + 140);
+        let row = r.frame().hits.iter().find(|h| h.action() == Some(&('b', 3))).unwrap().rect;
+        let (x, y) = row.center();
+        r.pointer(Phase::Down, x, y);
+        r.pointer(Phase::Move, x + 3.0, y + 4.0);
+        r.pointer(Phase::Up, x + 3.0, y + 4.0);
+        assert_eq!(r.app.taps, vec![('b', 3)]);
+    }
+
+    #[test]
+    fn a_scroll_claimed_before_a_pop_ends_cleanly_and_the_next_sequence_is_fresh() {
+        let mut r = lists();
+        r.perform("a0");
+        r.pointer(Phase::Down, 150.0, 300.0);
+        r.pointer(Phase::Move, 150.0, 200.0); // "lb" claims the sequence
+        assert_eq!(r.scroll_offset("lb"), 100.0);
+        assert!(r.back(), "system back while the finger is down");
+        assert!(r.pointer(Phase::Up, 150.0, 200.0), "the release is still the scroll's");
+        assert!(r.app.taps.is_empty());
+        r.clock.skip(1000);
+        // The popped screen is gone; the next touch belongs to the screen below and taps normally.
+        let row = r.frame().hits.iter().find(|h| h.action() == Some(&('a', 2))).unwrap().rect;
+        let (x, y) = row.center();
+        r.pointer(Phase::Down, x, y);
+        r.pointer(Phase::Up, x, y);
+        assert_eq!(r.app.taps, vec![('a', 2)]);
+    }
 }

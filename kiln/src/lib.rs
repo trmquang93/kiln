@@ -196,6 +196,12 @@ macro_rules! host {
                 self.rt.lock().unwrap().back()
             }
 
+            /// Optional: the screen's device pixels per point (`UIScreen.scale`, Android `density`). The touch
+            /// slop is then rounded up to whole device pixels; without it, it is 10 points.
+            pub fn set_density(&self, pixels_per_point: f32) {
+                self.rt.lock().unwrap().set_density(pixels_per_point);
+            }
+
             /// Mouse wheel / trackpad scroll at a point, in points toward the content's end (positive
             /// `dy` scrolls down, positive `dx` right). True if something scrolled.
             pub fn wheel(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
