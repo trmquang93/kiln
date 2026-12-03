@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the kiln host project (iOS + Android) for one example crate, outside the repo.
-#   make-kiln-host.sh <todo|game2048|counter|plugin_demo> [dest-root]      (default dest-root: /tmp/kiln-bench)
+#   make-kiln-host.sh <todo|game2048|counter|plugin_demo|native_widget> [dest-root]   (default: /tmp/kiln-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
 # repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/kiln/templates/ (shared with the scaffold).
 set -euo pipefail
-CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter|plugin_demo> [dest-root]}"
+CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter|plugin_demo|native_widget> [dest-root]}"
 ROOT="${2:-/tmp/kiln-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TEMPLATE="$REPO/skills/kiln/templates"
@@ -13,6 +13,7 @@ case "$CRATE" in
   game2048) NAME=KilnGame ;;
   counter) NAME=KilnCounter ;;
   plugin_demo) NAME=KilnPluginDemo ;;
+  native_widget) NAME=KilnNativeWidget ;;
   *) echo "unknown example: $CRATE" >&2; exit 2 ;;
 esac
 BUNDLE="dev.kiln.bench.${CRATE//_/}"

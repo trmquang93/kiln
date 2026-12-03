@@ -16,7 +16,7 @@ Make kiln the best place for an agent to build, test and prove an app, so a huma
 - **The agent can prove it to a human.** `screenshot out.png` renders the frame to a PNG headlessly, to attach to each change (text comes from the same engine that laid the screen out, see Text).
 - **Small, consistent API.** Easy for an agent to hold in context and to document in a skill.
 
-Not a goal: matching Flutter's ecosystem (maps, payments, video). Platform features (haptics, clipboard, share) are plugins (see Plugins); use a native-widget escape hatch for big native views.
+Not a goal: matching Flutter's ecosystem (maps, payments, video). Platform features (haptics, clipboard, share) are plugins (see Plugins); a big native view is a plugin that provides a view kind, placed with `ui.native(..)` (see Native widgets).
 
 ## Agent-friendly by design
 
@@ -130,7 +130,9 @@ state matched the screenshot on both, and a real touch on Android changed the fi
 
 ## Design
 
-- **Canvas, not native widgets.** Rust emits `RoundRect | Text | Image` commands in points; hosts only scale and paint.
+- **Canvas, not native widgets.** Rust emits `RoundRect | Text | Image` commands in points; hosts only scale and paint. The
+  one exception is deliberate: a plugin may provide a **view kind**, and `ui.native(..)` then registers a slot the host fills
+  with a real view above the canvas (see Native widgets). Rust still decides where it goes, and draws a placeholder there.
   Wrapping is done in Rust from shaped glyph metrics of the project's font (approximate without one), so hosts never measure.
 - **Immediate mode.** `view()` rebuilds the frame; a widget draws and registers its hit region in one call, so what is drawn and what is tappable cannot disagree.
 - **Rust owns time.** `Cx::animate(ms)` / `Ui::animate_until`; hosts loop frames only while `is_animating()`. Agents' `describe`/`perform` fast-forward the clock, so tests never sleep.
@@ -166,6 +168,39 @@ Register plugins with the static hook `fn plugins() -> Plugins { Plugins::builti
 - **Status.** Rust core, headless transport, host glue and the built-in native halves are done (iOS simulator and Android
   emulator run the `plugin_demo` app end to end).
 - **Third-party plugins.** A plugin is one Rust crate plus an optional Swift package and Gradle module at one version. `kiln plugin new <name>` scaffolds one (with a fake native half), `kiln plugin add <path|crate|git>` wires it into an app (Cargo, SwiftPM, Gradle, permissions after asking, the `.with(..)` line, `kiln-plugins.toml`), `kiln plugin check` fails when the halves disagree, `kiln plugin publish` releases crate, Maven artifact and tag (`--dry-run` lists every step; no rollback, `--resume` finishes). Guide: [docs/plugins.md](docs/plugins.md); example: `examples/plugin-battery`. Native plugin code runs with the app's full rights.
+
+## Native widgets
+
+Some things Rust should not draw: a map, a video surface, a web view. A plugin can also provide a **view kind**, and the app
+places it with one call:
+
+```rust
+ui.native("m", "maps", "map", rect, json!({ "center": [16.05, 108.2] }), "Da Nang", kiln::Touch::Native);
+// typed sugar, from the plugin crate: ui.widget(&Map::new("m").center(16.05, 108.2), rect)
+```
+
+Rust draws a **placeholder** there (a round rect plus the label) and registers one slot in the frame; the host puts the real
+view at that rectangle, above the canvas. The same call registers the `Role::Native` node and the
+`describe()["natives"]` entry, so pixels, accessibility tree and description cannot disagree. `examples/native_widget` is the
+worked example.
+
+- **One rectangle, three consumers.** `NativeSlot` carries the layout rect and the visible sub-rect (the scroll clips it
+  sits in, intersected), plus `radius`, `alpha`, `live` and `interactive`. Inside a scroll area the slot is clipped like a
+  hit and moves with the content; during a navigation push/pop the incoming view slides with its screen and the outgoing one
+  goes `live: false` (the placeholder shows).
+- **Props and lifecycle are ordinary plugin calls**, never a second channel: `native.props` when a view appears or its props
+  change (unchanged props cost nothing), `native.cmd` for an imperative command, and `native.destroy` 500 ms of Rust clock
+  after a view stopped being drawn (drawing it again in the window cancels it). The view speaks back with
+  `native.event`, which the plugin's Rust half parses into its own type for `App::on_host`.
+- **A widget plugin** is a plugin that declares its kinds: `fn widgets(&self) -> &'static [&'static str] { &["map"] }`. Its
+  `fake` plays the native half headless (`fx.native_ready`, `fx.emit_native`, `fx.native_failed`), so the flow is testable
+  with no device. A view whose plugin or kind is missing is marked `"unknown"` in `describe()`; a required plugin with no
+  native half still shows the error screen.
+- **Touches.** `Touch::Native` (the default) means the view keeps them, so kiln does not list a hit fully inside a live slot
+  (it could never be tapped). `Touch::Pass` leaves the touch to the canvas. Kiln drawing inside a live slot is reported in
+  `describe()["native_warnings"]` as overdrawn (warned, never auto-hidden).
+- **Status.** Headless model and the call/event plumbing are done (`kiln/tests/native.rs`,
+  `examples/native_widget/tests/flows.rs`); the `NativeLayer` host views (a real map / web view) are the next phase.
 
 ## Text
 
@@ -419,4 +454,9 @@ Ordered by how much each helps "agent builds, human verifies the result".
 2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; text-field selection (caret, range, Cut / Copy / Paste / Select All, runtime-owned paste) is done (see Text input); left: autoscroll at the edges, a drop handle for the plain caret, marked-text underline. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
 3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
-4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
+4. A native-widget escape hatch for things Rust should not draw (maps, video, payments): the headless model (`ui.native`,
+   slots in the frame, `Role::Native`, `natives` in `describe`, scroll / navigation / overdraw rules, placeholder PNG) and
+   the widget channel (`native.*` calls and events, `Plugin::widgets()`, the destroy timer, the widget fake, the error screen)
+   are done (see Native widgets). Left: the host side — a `NativeLayer` that creates and places the real views — and the
+   first-party plugins on top of it (`kiln-webview`, then video, pay and map), plus the `--widget` template for `kiln plugin
+   new`.

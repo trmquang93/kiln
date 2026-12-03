@@ -154,11 +154,56 @@ The generated `release.yml` (run by hand from the Actions tab, with the bump and
 - A bad release is repaired by publishing the next version; `cargo yank` only stops new resolutions.
 - A failure before **cargo** (checks, tests, credentials) has published nothing: fix it and run again.
 
-## 5. Plugins with a native widget (forward note)
+## 5. Plugins with a native widget
 
-A plugin that also ships a native view (a map, a video surface; see the native-widget plan) uses the same package: the
-manifest reserves `[[widget]] kind = "..."` entries, the Swift and Kotlin halves live in the same package and module, and
-`plugin add` / `check` / `publish` treat them as any other native half. Nothing about versions or publishing changes.
+A plugin may also provide a **view kind** (a map, a video surface). Same package, same `ns`, same `api`, same version: a
+widget is a plugin that declares its kinds and answers three more ops.
+
+```rust
+impl Plugin for Maps {
+    fn ns(&self) -> &'static str { "maps" }
+    /// The one line that makes this a widget plugin: the kinds its native half provides.
+    fn widgets(&self) -> &'static [&'static str] { &["map"] }
+    fn fake(&mut self, call: &PluginCall, fx: &mut Fake) {
+        match call.op.as_str() {
+            OP_PROPS => { let id = call.id();
+                          fx.native_ready(call, json!({ "center": call.props()["center"] }));
+                          fx.emit_native(&id, "moved", json!({ "lat": 16.06, "lon": 108.21 })); }
+            OP_CMD => { /* call.cmd() == "fit" */ }
+            OP_DESTROY => {}
+            _ => {}
+        }
+    }
+}
+```
+
+The app places it with one `Ui` call, which draws the placeholder, registers the slot the host fills with the real view, and
+adds the accessibility node and the `describe()` entry:
+
+```rust
+ui.native("m", "maps", "map", rect, json!({ "center": [16.05, 108.2] }), "Da Nang", kiln::Touch::Native);
+ui.widget(&Map::new("m").center(16.05, 108.2), rect);          // the crate's typed builder
+```
+
+| Op / event | Direction | When |
+| --- | --- | --- |
+| `native.props {id, kind, props}` | Rust -> native | the id first appears, then only when its props change (compared by value; unchanged props send nothing) |
+| `native.cmd {id, name, ..}` | Rust -> native | imperative: `cx.plugin("maps").notify(OP_CMD, json!({ "id": "m", "name": "fit" }))` |
+| `native.destroy {id}` | Rust -> native | 500 ms of Rust clock (`NATIVE_DESTROY_MS`) after the view stopped being drawn; drawing it again in the window cancels it |
+| `native.event {id, event, data}` | native -> Rust | the view spoke (moved, tapped, ended); the crate parses it (`Widget::event`) into its own type |
+| `native.error {id, error}` | native -> Rust | the view could not be created; the placeholder stays and `describe()["natives"][i]["error"]` says why |
+
+Rules worth knowing: a view only exists while it is at least partly visible (a host hides one that is scrolled away), a slot
+inside a scroll area is clipped like a hit, a navigation transition moves the incoming view with its screen and sets the
+outgoing one `live: false`, and the runtime reports kiln drawn inside a live slot in
+`describe()["native_warnings"]` (it only warns: the view is on top, but the app may have meant it). `Touch::Native` (the
+default) means the view keeps touches, so a hit fully inside it is not listed as an action; use `Touch::Pass` for a region
+the canvas should own. A slot whose plugin (or kind) is not registered is marked `"unknown"` rather than a call going
+nowhere. Test it all headless: `kiln/tests/native.rs` and `examples/native_widget/tests/flows.rs` are the models.
+
+**Forward note:** the manifest reserves `[[widget]] kind = "..."` entries, the Swift and Kotlin halves live in the same
+package and module, and `plugin add` / `check` / `publish` treat them as any other native half. The host side that creates
+and places the real views (the `NativeLayer`) is the next phase; nothing about versions or publishing changes.
 
 ## Quick reference: `kiln-plugin.toml`
 
