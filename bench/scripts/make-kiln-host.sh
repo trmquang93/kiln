@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds the kiln host project (iOS + Android) for one example crate, outside the repo.
-#   make-kiln-host.sh <todo|game2048|counter> [dest-root]      (default dest-root: /tmp/kiln-bench)
+#   make-kiln-host.sh <todo|game2048|counter|plugin_demo> [dest-root]      (default dest-root: /tmp/kiln-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
 # repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/kiln/templates/ (shared with the scaffold).
 set -euo pipefail
-CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter> [dest-root]}"
+CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter|plugin_demo> [dest-root]}"
 ROOT="${2:-/tmp/kiln-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TEMPLATE="$REPO/skills/kiln/templates"
@@ -12,9 +12,10 @@ case "$CRATE" in
   todo) NAME=KilnTodo ;;
   game2048) NAME=KilnGame ;;
   counter) NAME=KilnCounter ;;
+  plugin_demo) NAME=KilnPluginDemo ;;
   *) echo "unknown example: $CRATE" >&2; exit 2 ;;
 esac
-BUNDLE="dev.kiln.bench.$CRATE"
+BUNDLE="dev.kiln.bench.${CRATE//_/}"
 DEST="$ROOT/$CRATE"
 rm -rf "$DEST"
 # Native project shell (Xcode project.yml, Gradle project, build scripts) with the names filled in.
@@ -69,6 +70,9 @@ sed -i '' '/^\[\[bin\]\]$/{N;N;/reflex/d;}' "$DEST/$CRATE/Cargo.toml"
 cp "$REPO/hosts/ios/ContentView.swift" "$DEST/ios/$NAME/ContentView.swift"
 K="$DEST/android/app/src/main/kotlin/${BUNDLE//.//}"
 sed -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$REPO/hosts/android/MainActivity.kt" > "$K/MainActivity.kt"
+# The plugin channel's native side (KilnPluginKit, kiln-plugin-kit, generated KilnPlugins.*), as in a scaffolded project.
+"$REPO/skills/kiln/scripts/add-plugin-kit.sh" "$REPO" "$DEST" "$NAME" "$BUNDLE" "$CRATE"
+
 # Benchmark-only hooks (not in the reference hosts): a `rows` launch argument / intent extra writes
 # `bench_rows.txt` into the data dir, which the todo example reads to start with that many tasks.
 python3 - "$DEST/ios/$NAME/ContentView.swift" "$K/MainActivity.kt" <<'PY'

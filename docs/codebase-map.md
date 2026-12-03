@@ -6,7 +6,7 @@ Where things live and which test guards them. Code and tests are the source of t
 | Path | Role |
 | --- | --- |
 | `app.rs` | `App` trait (incl. `back`, the system-back action, the `plugins()` and `on_host` plugin hooks), `Cx` (animation requests, plugin calls), `Env` |
-| `plugin.rs` | plugins: `Plugin` trait, `Plugins` registry, `PluginCall` / `PluginEvent` envelope, `Cx` sugar (`haptic`, `copy`, `paste`, ...), headless and queue transports, host log, built-ins (`haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`), reflex `host` / `plugin`, `describe()["plugins"]` |
+| `plugin.rs` | plugins: `Plugin` trait, `Plugins` registry, `PluginCall` / `PluginEvent` envelope, `Cx` sugar (`haptic`, `copy`, `paste`, ...), headless and queue transports, `register_native` handshake + error screen, host log, built-ins (`haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`), reflex `host` / `plugin`, `describe()["plugins"]` |
 | `nav.rs` | `Nav<S>` navigation stack: push / pop / replace, slide and fade transitions from the Rust clock, `Nav::show` |
 | `ui.rs` | immediate-mode `Ui`: draw commands + hit regions, widgets, scroll areas, lists (fixed `list` and variable-height `list_var` with its `ListMeasure` row-height cache), safe-area helpers, `snapshot` / `shift_since` / `inert_since` (used by `Nav`) |
 | `runtime.rs` | `Runtime<A>`: frame build, the gesture arena (`Drag`/`Claim`: tap, scroll, swipe), scroll motion (fling, bounce), `list_var` offset corrections, keyboard, system `back`, clock, `describe`/`perform` |
@@ -15,15 +15,16 @@ Where things live and which test guards them. Code and tests are the source of t
 | `render.rs` | headless PNG renderer (`render` cargo feature: `tiny-skia` + `fontdue`; draws the glyphs `text.rs` shaped; fonts come from `App::fonts()` or the project's `assets/fonts/`, test font in `kiln/testdata/fonts/`); `Runtime::screenshot`, the `screenshot` agent command |
 | `cli.rs` | headless `reflex` driver, `cli::run::<App>()` |
 | `draw.rs`, `geom.rs`, `anim.rs`, `theme.rs` | draw commands and input types; rects, insets, edges; easing; colours |
-| `lib.rs` | re-exports and the `host!` macro that generates the UniFFI `UiApp` surface (`back`, `status`, ...) |
+| `lib.rs` | re-exports and the `host!` macro that generates the UniFFI `UiApp` surface (`back`, `status` incl. `calls`, plugin channel: `register_native`, `take_calls`, `deliver`, ...) |
 
 ## Elsewhere
 | Path | Role |
 | --- | --- |
 | `examples/counter`, `todo`, `game2048` | sample apps; `game2048/src/game.rs` holds the rules separately from the UI |
-| `kiln/examples/plugin_demo` | notes app that uses the built-in plugins; reflex example and the app under test in `kiln/tests/plugin_flows.rs` |
+| `examples/plugin_demo` | notes app (text field) that uses the built-in plugins: the app under test in `kiln/tests/plugin_flows.rs`, the device app for the plugin channel (`make-kiln-host.sh plugin_demo`), `tests/flows.rs` drives the `UiApp` surface |
+| `hosts/ios/KilnPluginKit`, `hosts/android/kiln-plugin-kit` | native side of the plugin channel: `KilnPlugin` protocol / interface, `KilnPluginHost` (pump calls, batch events), native halves of the built-ins; the Swift package has `swift test` tests |
 | `hosts/ios/ContentView.swift`, `hosts/android/MainActivity.kt` | canvas host views (paint with the bundled project font, pointer, wheel, keyboard, `set_density`, system back: iOS edge swipe, Android `BackHandler`) |
-| `skills/kiln/` | the one agent skill: `SKILL.md` (write/test an app), `scaffold.md`, `scripts/` + `templates/` (iOS+Android scaffold; canvas mode copies from `examples/counter` and `hosts/`) |
+| `skills/kiln/` | the one agent skill: `SKILL.md` (write/test an app), `scaffold.md`, `scripts/` + `templates/` (iOS+Android scaffold; canvas mode copies from `examples/counter` and `hosts/`; `add-plugin-kit.sh` + `gen-plugins.py` wire the plugin kit and generate `KilnPlugins.*`) |
 | `bench/src/main.rs` | headless frame-cost benchmark; `bench/ios-perf`, `native-*`, `scripts/` are device harnesses |
 | `tools/kiln-cli` | the `kiln` binary: `new` (shells out to `skills/.../scaffold.sh`), `build`, `dev`, `agent`; `project.rs` reads a scaffolded project, `proc.rs` runs tools, `agent.rs` is the inbox client |
 | `tools/uniffi-bindgen` | bindgen runner for generated Swift/Kotlin |
@@ -38,7 +39,9 @@ Where things live and which test guards them. Code and tests are the source of t
 | renderer: pixels of round rects, clips, text, tinted images | `#[cfg(test)]` in `kiln/src/render.rs` |
 | `screenshot` against `describe()`, small/landscape sizes | `screenshot_*` tests in `examples/<app>/tests/flows.rs` |
 | navigation stack, transitions, hit-tests mid-transition | `#[cfg(test)]` in `kiln/src/nav.rs`; the `examples/counter/tests/flows.rs` navigation tests (Settings > Details, three sizes) |
-| plugins: calls, replies at the next frame, native events, redaction, hold/reply/fail, queue vs headless transport, missing plugin, third-party registration (three sizes) | `kiln/tests/plugin_flows.rs` (`plugin_*`) |
+| plugins: calls, replies at the next frame, native events, redaction, hold/reply/fail, queue vs headless transport, missing plugin, third-party registration, `register_native` problems and the error screen, optional plugins (three sizes) | `kiln/tests/plugin_flows.rs` (`plugin_*`) |
+| plugin channel as a host sees it: `status().calls`, one `take_calls` per burst, `deliver` (any thread), handshake problems | `examples/plugin_demo/tests/flows.rs` (`host_*`) |
+| native side: one take per burst, zero calls into Rust when idle, batching of events, omit | `hosts/ios/KilnPluginKit/Tests` (`swift test`, no simulator) |
 | agent command parsing | `#[cfg(test)]` in `kiln/src/agent.rs` |
 | `kiln` CLI arg parsing, name derivation, project detection | `#[cfg(test)]` in `tools/kiln-cli/src/*.rs` (the build/dev/agent steps need Xcode/Gradle: see testing-guide §7) |
 | each app's flows, small/landscape layout, inbox file | `examples/<app>/tests/flows.rs` |

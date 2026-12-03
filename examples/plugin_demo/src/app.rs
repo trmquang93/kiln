@@ -1,9 +1,10 @@
 //! A tiny notes app that uses the built-in plugins: buzz (haptics), copy / paste (clipboard),
-//! share, open a link and a screen-reader announcement. Shared by the reflex example and
-//! `tests/plugin_flows.rs`.
+//! share, open a link and a screen-reader announcement. The note is a text field, so a paste lands in
+//! something you can see and edit. Runs headless (reflex, `kiln/tests/plugin_flows.rs`) and on the
+//! iOS / Android hosts (`lib.rs` generates the host surface; this is the device test of the plugin channel).
 use kiln::layout::{column, item, row};
 use kiln::plugin::Token;
-use kiln::{App, ButtonKind, Cx, Env, Haptic, PluginEvent, Ui};
+use kiln::{App, ButtonKind, Cx, Env, Haptic, Input, PluginEvent, Ui};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +46,7 @@ impl App for Notes {
             .child(row().h(48.0).gap(10.0).child(btn("open")).child(btn("clear")))
             .solve(ui.safe.inset(16.0));
         ui.label("Notes", l["title"], 26.0, true);
-        ui.label(&self.note, l["note"], 20.0, false);
+        ui.text_field("note", l["note"], &self.note, "Note");
         ui.muted(&self.status, l["status"], 15.0);
         ui.button(l["buzz"], "Buzz", ButtonKind::Secondary, Action::Buzz);
         ui.button(l["copy"], "Copy", ButtonKind::Primary, Action::Copy);
@@ -75,6 +76,10 @@ impl App for Notes {
                 self.status = "Cleared".into();
             }
         }
+    }
+
+    fn on_input(&mut self, field: &str, input: Input, _cx: &mut Cx) -> bool {
+        field == "note" && input.apply(&mut self.note)
     }
 
     fn on_host(&mut self, ev: PluginEvent, cx: &mut Cx) -> bool {

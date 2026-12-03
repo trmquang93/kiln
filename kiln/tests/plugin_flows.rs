@@ -3,13 +3,13 @@
 //! reflex commands, and the same flow on the headless and the queue transport. Everything goes
 //! through `describe` / `perform` / pointer events / `run_command`, at a normal, a small and a
 //! landscape size.
-#[path = "../examples/plugin_demo/app.rs"]
+#[path = "../../examples/plugin_demo/src/app.rs"]
 #[allow(dead_code)]
 mod demo;
 
 use demo::Notes;
 use kiln::plugin::{A11y, Clipboard, Haptics, Lifecycle, LogDir, OpenUrl, Share, Transport};
-use kiln::{App, Cx, Env, Haptic, Insets, Phase, Plugin, PluginCall, PluginEvent, Plugins, Runtime, Ui};
+use kiln::{App, Cx, Env, Haptic, Insets, NativeDecl, Phase, Plugin, PluginCall, PluginEvent, Plugins, Requires, Runtime, Ui};
 use serde_json::{json, Value};
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -441,4 +441,191 @@ fn plugin_an_app_without_plugins_drops_sugar_calls_without_crashing() {
     assert_eq!(d["plugins"], json!([]));
     assert!(rt.host_log().iter().all(|e| e.dropped) && rt.host_log().len() == 2);
     assert!(rt.plugin::<Haptics>().is_none());
+}
+
+// ---- the startup handshake: register_native, error screen, optional plugins -----------------------------
+
+/// A plugin a host may not link: optional, so a missing native half only marks it `missing`.
+struct Gps;
+
+impl Plugin for Gps {
+    fn ns(&self) -> &'static str {
+        "gps"
+    }
+    fn requires(&self) -> Requires {
+        Requires { kiln_api: 1, required: false }
+    }
+    fn as_any(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Needs a newer kiln than this one.
+struct FromTheFuture;
+
+impl Plugin for FromTheFuture {
+    fn ns(&self) -> &'static str {
+        "future"
+    }
+    fn requires(&self) -> Requires {
+        Requires { kiln_api: 99, required: true }
+    }
+    fn as_any(&mut self) -> &mut dyn Any {
+        self
+    }
+}
+
+/// Built-ins, the required `Vault` (api 3) and the optional `Gps`; draws one label so the error screen
+/// visibly replaces it.
+struct Wired {
+    got: Vec<String>,
+}
+
+impl App for Wired {
+    type Action = Probe;
+    fn new(_: &Env) -> Self {
+        Wired { got: vec![] }
+    }
+    fn plugins() -> Plugins {
+        Plugins::builtin().with(Vault { secret: String::new() }).with(Gps)
+    }
+    fn view(&self, ui: &mut Ui<Probe>) {
+        ui.label("app screen", ui.safe, 20.0, false);
+    }
+    fn update(&mut self, a: Probe, cx: &mut Cx) {
+        match a {
+            Probe::Get => {
+                cx.plugin("gps").call("locate", json!({}));
+                cx.haptic(Haptic::Light);
+            }
+            _ => {}
+        }
+    }
+    fn on_host(&mut self, ev: PluginEvent, _: &mut Cx) -> bool {
+        self.got.push(format!("{}.{}:{}", ev.ns, ev.name, ev.error().unwrap_or_default()));
+        true
+    }
+    fn action_id(a: &Probe) -> String {
+        format!("{a:?}")
+    }
+    fn parse_action(_: &str) -> Option<Probe> {
+        None
+    }
+}
+
+/// What a reference host declares: the six built-in native halves, plus `extra`.
+fn natives(extra: &[(&str, u32)]) -> Vec<NativeDecl> {
+    ["haptics", "clipboard", "a11y", "open_url", "share", "lifecycle"]
+        .into_iter()
+        .map(|ns| NativeDecl { ns: ns.into(), api: 1 })
+        .chain(extra.iter().map(|(ns, api)| NativeDecl { ns: (*ns).into(), api: *api }))
+        .collect()
+}
+
+fn wired(size: usize) -> Runtime<Wired> {
+    let (w, h, i) = SIZES[size];
+    let mut rt = Runtime::<Wired>::new("");
+    rt.resize(w, h, i);
+    rt
+}
+
+fn texts(d: &Value) -> String {
+    d["texts"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect::<Vec<_>>().join(" | ")
+}
+
+#[test]
+fn plugin_register_native_with_every_required_half_present_runs_the_app_on_the_queue() {
+    for size in 0..3 {
+        let mut rt = wired(size);
+        assert_eq!(rt.transport(), Transport::Headless, "no handshake yet: the fakes answer");
+        let problems = rt.register_native(natives(&[("vault", 3), ("gps", 1)]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(rt.transport(), Transport::Queue, "a host is present");
+        let d = ls(&mut rt);
+        assert_eq!((d["screen"].as_str(), texts(&d).as_str()), (Some("Main"), "app screen"));
+        assert!(d.get("plugin_problems").is_none());
+        assert!(d["plugins"].as_array().unwrap().iter().all(|p| p["status"] == "native"), "{}", d["plugins"]);
+    }
+}
+
+#[test]
+fn plugin_a_required_plugin_without_a_native_half_shows_the_error_screen_at_every_size() {
+    for size in 0..3 {
+        let mut rt = wired(size);
+        let (w, h, _) = SIZES[size];
+        let problems = rt.register_native(natives(&[("gps", 1)])); // no "vault"
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("plugin 'vault': native half missing."), "{problems:?}");
+        let d = ls(&mut rt);
+        assert_eq!(d["screen"], "PluginError");
+        assert_eq!(d["plugin_problems"], json!(problems));
+        assert_eq!(d["actions"], json!([]), "nothing tappable on the error screen");
+        let shown = texts(&d).replace(" | ", " "); // long lines wrap into several text runs
+        assert!(shown.contains("Plugin setup problem") && shown.contains("vault") && shown.contains("native half missing"), "{shown}");
+        assert!(!shown.contains("app screen"), "the app is replaced, not overdrawn");
+        // Every line of it fits the view (it wraps, in points, like any text).
+        for c in rt.frame().cmds {
+            if let kiln::DrawCmd::Text { x, y, w: tw, h: th, .. } = c {
+                assert!(x >= 0.0 && x + tw <= w + 0.5 && y >= 0.0 && y + th <= h + 0.5, "text outside the view at {w}x{h}: {x} {y} {tw} {th}");
+            }
+        }
+        assert_eq!(ls(&mut rt)["plugins"].as_array().unwrap().iter().find(|p| p["ns"] == "vault").unwrap()["status"], "missing");
+        // The host fixes it and registers again: the app is back.
+        assert!(rt.register_native(natives(&[("vault", 3), ("gps", 1)])).is_empty());
+        assert_eq!(texts(&ls(&mut rt)), "app screen");
+    }
+}
+
+#[test]
+fn plugin_register_native_reports_api_mismatch_and_a_kiln_that_is_too_old() {
+    let mut rt = wired(0);
+    let problems = rt.register_native(natives(&[("vault", 2), ("gps", 1)]));
+    assert_eq!(problems, ["plugin 'vault': api mismatch: rust 3, native 2: update the native half"]);
+    assert_eq!(ls(&mut rt)["screen"], "PluginError");
+
+    // A plugin that needs a newer kiln is a problem even when its native half is linked.
+    struct Newer;
+    impl App for Newer {
+        type Action = Probe;
+        fn new(_: &Env) -> Self {
+            Newer
+        }
+        fn plugins() -> Plugins {
+            Plugins::none().with(FromTheFuture)
+        }
+        fn view(&self, _: &mut Ui<Probe>) {}
+        fn update(&mut self, _: Probe, _: &mut Cx) {}
+        fn action_id(a: &Probe) -> String {
+            format!("{a:?}")
+        }
+        fn parse_action(_: &str) -> Option<Probe> {
+            None
+        }
+    }
+    let mut rt = Runtime::<Newer>::new("");
+    let problems = rt.register_native(vec![NativeDecl { ns: "future".into(), api: 1 }]);
+    assert_eq!(problems, ["plugin 'future': needs kiln plugin api 99, this kiln has 1: upgrade kiln"]);
+}
+
+#[test]
+fn plugin_an_optional_plugin_without_a_native_half_is_marked_missing_and_its_calls_are_dropped() {
+    for size in 0..3 {
+        let mut rt = wired(size);
+        let problems = rt.register_native(natives(&[("vault", 3)])); // no "gps"
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].starts_with("plugin 'gps': native half missing.") && problems[0].ends_with("(optional: its calls are dropped)"), "{problems:?}");
+        let d = ls(&mut rt);
+        assert_eq!((d["screen"].as_str(), texts(&d).as_str()), (Some("Main"), "app screen"), "optional: the app still runs");
+        let gps = d["plugins"].as_array().unwrap().iter().find(|p| p["ns"] == "gps").unwrap().clone();
+        assert_eq!((gps["status"].clone(), gps["required"].clone()), (json!("missing"), json!(false)));
+        // A call that wants an answer is failed at once; a haptic still reaches the queue.
+        rt.dispatch(Probe::Get);
+        assert_eq!(rt.take_calls().iter().map(|c| format!("{}.{}", c.ns, c.op)).collect::<Vec<_>>(), ["haptics.play"]);
+        rt.frame();
+        assert_eq!(rt.app.got.len(), 1);
+        assert!(rt.app.got[0].starts_with("gps.fail:plugin 'gps' is unavailable: native half missing"), "{:?}", rt.app.got);
+        let dropped: Vec<String> = rt.host_log().iter().filter(|e| e.dropped).map(|e| format!("{}.{}", e.ns, e.name)).collect();
+        assert_eq!(dropped, ["gps.locate"]);
+        assert_eq!(cmd(&mut rt, "host")["pending"], json!([]));
+    }
 }

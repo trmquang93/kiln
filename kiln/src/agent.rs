@@ -138,8 +138,9 @@ impl<A: App> Runtime<A> {
             })
             .collect();
         let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
+        let blocked = !self.host.blocking().is_empty();
         let mut out = json!({
-            "screen": self.app.screen(),
+            "screen": if blocked { "PluginError".to_string() } else { self.app.screen() },
             "dark": self.app.dark(),
             "texts": texts,
             "actions": actions,
@@ -151,6 +152,9 @@ impl<A: App> Runtime<A> {
             "text_metrics": self.text.metrics_name(),
             "state": self.app.state(),
         });
+        if blocked {
+            out["plugin_problems"] = json!(self.host.blocking());
+        }
         // The system back action (what a back press does), so agents know `back` / `do <id>` works here.
         if let Some(b) = self.app.back() {
             out["back"] = json!(A::action_id(&b));

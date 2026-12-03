@@ -133,6 +133,11 @@ find "$DEST" -depth -name '*__*__*' | while read -r p; do
   [ "$base" = "$new" ] || mv "$p" "$(dirname "$p")/$new"
 done
 
+# 3b) canvas: the plugin channel's native side (KilnPluginKit + kiln-plugin-kit, kiln-plugins.toml, generated KilnPlugins.*)
+if [ "$UI" = canvas ]; then
+  "$KILN/skills/kiln/scripts/add-plugin-kit.sh" "$KILN" "$DEST" "$NAME" "$BUNDLE" "$CRATE"
+fi
+
 # 4) Gradle wrapper (best effort): needs any Gradle install or cached distribution
 if [ "$ANDROID" = 1 ]; then
   GRADLE="$(command -v gradle || ls -d "$HOME"/.gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle 2>/dev/null | tail -1 || true)"

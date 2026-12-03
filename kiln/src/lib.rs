@@ -30,7 +30,7 @@ pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
 pub use nav::Nav;
-pub use plugin::{Haptic, Plugin, PluginCall, PluginEvent, Plugins};
+pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};
 pub use runtime::Runtime;
 pub use text::{FontSource, TextEngine};
 pub use ui::{Axis, ButtonKind, Target, Ui};
@@ -67,6 +67,36 @@ macro_rules! host {
             pub dark: bool,
             /// The app can go back: intercept the system back press (`UiApp::back`).
             pub back: bool,
+            /// Plugin calls wait for the host: call `UiApp::take_calls` once. Zero on idle frames, so
+            /// the plugin channel costs no extra foreign call.
+            pub calls: u32,
+        }
+
+        /// A plugin call, app to platform (see `kiln::plugin`). `json` holds the arguments; `token` is
+        /// non-zero when the app waits for a `reply` / `fail` event carrying it.
+        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+        pub struct PluginCall {
+            pub ns: String,
+            pub op: String,
+            pub token: u64,
+            pub json: String,
+            pub bytes: Vec<u8>,
+        }
+
+        /// A plugin event, platform to app: an answer to a call or something that happened on its own.
+        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+        pub struct PluginEvent {
+            pub ns: String,
+            pub name: String,
+            pub json: String,
+            pub bytes: Vec<u8>,
+        }
+
+        /// A native half the host has linked (`UiApp::register_native`).
+        #[derive(Clone, Debug, PartialEq, Eq, ::uniffi::Record)]
+        pub struct NativeDecl {
+            pub ns: String,
+            pub api: u32,
         }
 
         #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
@@ -298,7 +328,28 @@ macro_rules! host {
                 let mut rt = self.rt.lock().unwrap();
                 let animating = rt.is_animating();
                 let keyboard = rt.wants_keyboard();
-                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app), back: $crate::App::back(&rt.app).is_some() }
+                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app), back: $crate::App::back(&rt.app).is_some(), calls: rt.pending_calls() as u32 }
+            }
+
+            /// The startup handshake of the plugin channel: the native halves this host linked. Call it
+            /// once, before the first `scene()`. It switches the runtime to the queue transport (calls wait
+            /// for `take_calls` instead of a headless fake answering). Returns one sentence per problem
+            /// (missing native half, `api` mismatch, kiln too old) for the host log; the error screen for
+            /// a required plugin is drawn by Rust. A host that never calls it keeps the fakes.
+            pub fn register_native(&self, decls: Vec<NativeDecl>) -> Vec<String> {
+                self.rt.lock().unwrap().register_native(decls.into_iter().map(|d| $crate::NativeDecl { ns: d.ns, api: d.api }).collect())
+            }
+
+            /// Every plugin call made since the last take, oldest first. Call it once per burst, only when
+            /// `HostStatus.calls` is non-zero.
+            pub fn take_calls(&self) -> Vec<PluginCall> {
+                self.rt.lock().unwrap().take_calls().into_iter().map(|c| PluginCall { ns: c.ns, op: c.op, token: c.token, json: c.json, bytes: c.bytes }).collect()
+            }
+
+            /// Answers and spontaneous events from the native side, once per burst; any thread may call
+            /// it. They reach the app at the next frame, so the host repaints after calling it.
+            pub fn deliver(&self, events: Vec<PluginEvent>) {
+                self.rt.lock().unwrap().deliver(events.into_iter().map(|e| $crate::PluginEvent { ns: e.ns, name: e.name, json: e.json, bytes: e.bytes }).collect());
             }
 
             /// Debug aid for screenshots (`-autoplay N`).
