@@ -30,7 +30,7 @@ const DESCRIBE_CALLS: usize = 20;
 const HOST_SHOWN: usize = 50;
 
 /// Appended to a "native half missing" problem.
-const ADD_HINT: &str = "Add it to kiln-plugins.toml, regenerate KilnPlugins and rebuild the app";
+const ADD_HINT: &str = "Run `kiln plugin add <path|crate|git>` (it wires both halves and regenerates KilnPlugins), then rebuild the app";
 
 /// Pairs a call with its answer. 0 = no answer expected.
 pub type Token = u64;

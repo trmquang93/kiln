@@ -164,7 +164,8 @@ Register plugins with the static hook `fn plugins() -> Plugins { Plugins::builti
   newer kiln) replaces the app with one Rust-drawn error screen, readable in `describe()` (`screen: "PluginError"`,
   `plugin_problems`); an optional plugin (`Plugin::requires`) is marked `missing` and its calls are dropped and logged.
 - **Status.** Rust core, headless transport, host glue and the built-in native halves are done (iOS simulator and Android
-  emulator run the `plugin_demo` app end to end). Not yet: the `kiln plugin` CLI and third-party plugin packaging.
+  emulator run the `plugin_demo` app end to end).
+- **Third-party plugins.** A plugin is one Rust crate plus an optional Swift package and Gradle module at one version. `kiln plugin new <name>` scaffolds one (with a fake native half), `kiln plugin add <path|crate|git>` wires it into an app (Cargo, SwiftPM, Gradle, permissions after asking, the `.with(..)` line, `kiln-plugins.toml`), `kiln plugin check` fails when the halves disagree, `kiln plugin publish` releases crate, Maven artifact and tag (`--dry-run` lists every step; no rollback, `--resume` finishes). Guide: [docs/plugins.md](docs/plugins.md); example: `examples/plugin-battery`. Native plugin code runs with the app's full rights.
 
 ## Text
 
@@ -374,5 +375,5 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); left: the `kiln plugin` CLI and third-party packaging.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
