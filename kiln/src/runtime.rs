@@ -454,7 +454,11 @@ impl<A: App> Runtime<A> {
         }
         ui.background();
         let _text = crate::text::enter(&self.text);
-        self.app.view(&mut ui);
+        if self.host.blocking().is_empty() {
+            self.app.view(&mut ui);
+        } else {
+            crate::plugin::draw_error_screen(&mut ui, self.host.blocking());
+        }
         self.busy_until = self.busy_until.max(ui.busy_until);
         self.lists = std::mem::take(&mut ui.lists);
         // A variable-height list that measured rows above its top edge moved its offset to keep the

@@ -15,6 +15,7 @@
 //! values (the clipboard shows lengths, not text); typed access (`Runtime::plugin::<T>()`) is raw.
 use crate::app::{App, Cx, Env};
 use crate::runtime::Runtime;
+use crate::ui::Ui;
 use serde_json::{json, Map, Value};
 use std::any::Any;
 use std::collections::BTreeMap;
@@ -27,6 +28,9 @@ const LOG_CAP: usize = 200;
 const DESCRIBE_CALLS: usize = 20;
 /// Entries shown by the reflex `host` command.
 const HOST_SHOWN: usize = 50;
+
+/// Appended to a "native half missing" problem.
+const ADD_HINT: &str = "Add it to kiln-plugins.toml, regenerate KilnPlugins and rebuild the app";
 
 /// Pairs a call with its answer. 0 = no answer expected.
 pub type Token = u64;
@@ -106,6 +110,29 @@ impl PluginEvent {
     }
 }
 
+/// A native half the host has linked: its namespace and wire version (`Runtime::register_native`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NativeDecl {
+    pub ns: String,
+    pub api: u32,
+}
+
+/// What a plugin needs from the platform, checked by `Runtime::register_native`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Requires {
+    /// The lowest kiln `PLUGIN_API` this plugin works with.
+    pub kiln_api: u32,
+    /// A required plugin without a matching native half stops the app on an error screen; an optional one
+    /// is only marked `missing` (its calls are dropped and logged).
+    pub required: bool,
+}
+
+impl Default for Requires {
+    fn default() -> Self {
+        Requires { kiln_api: 1, required: true }
+    }
+}
+
 /// What a plugin's `fake` and `agent` hooks produce: answers and events for the app.
 pub struct Fake {
     ns: String,
@@ -152,6 +179,11 @@ pub trait Plugin: Send + 'static {
     /// Wire version, equal on the Rust and the native half. Bump it when ops or json change.
     fn api(&self) -> u32 {
         1
+    }
+
+    /// Version and presence rules, checked at the host's startup handshake. Default: any kiln, required.
+    fn requires(&self) -> Requires {
+        Requires::default()
     }
 
     /// Runs once when the runtime is created.
@@ -381,6 +413,12 @@ pub(crate) struct Host {
     held: Vec<PluginCall>,
     hold: bool,
     pub(crate) next_token: Token,
+    /// The native halves the host declared (`register_native`); `None` until it does.
+    native: Option<BTreeMap<String, u32>>,
+    /// Plugins whose native half is unusable (missing, wrong `api`, kiln too old), with the reason.
+    disabled: BTreeMap<String, String>,
+    /// Problems with required plugins: when any, the runtime draws the error screen instead of the app.
+    blocking: Vec<String>,
 }
 
 impl Host {
@@ -389,12 +427,17 @@ impl Host {
         for p in plugins.list.iter_mut() {
             p.start(env);
         }
-        Host { plugins, transport: Transport::Headless, log: Vec::new(), seq: 0, inbox: Vec::new(), outbox: Vec::new(), pending: BTreeMap::new(), held: Vec::new(), hold: false, next_token: 0 }
+        Host { plugins, transport: Transport::Headless, log: Vec::new(), seq: 0, inbox: Vec::new(), outbox: Vec::new(), pending: BTreeMap::new(), held: Vec::new(), hold: false, next_token: 0, native: None, disabled: BTreeMap::new(), blocking: Vec::new() }
     }
 
-    /// Events are waiting for the next frame.
+    /// The host has work: events wait for the next frame, or (queue transport) calls wait for `take_calls`.
     pub(crate) fn has_events(&self) -> bool {
-        !self.inbox.is_empty()
+        !self.inbox.is_empty() || (self.transport == Transport::Queue && !self.outbox.is_empty())
+    }
+
+    /// The problems that replace the app with the error screen (empty = run the app).
+    pub(crate) fn blocking(&self) -> &[String] {
+        &self.blocking
     }
 
     fn record(&mut self, at: u64, dir: LogDir, ns: &str, name: &str, token: Token, json: Value, dropped: bool) {
@@ -463,6 +506,17 @@ impl<A: App> Runtime<A> {
             }
             return;
         }
+        if let Some(why) = self.host.disabled.get(&call.ns) {
+            // The native half is unusable: log the call as dropped and fail it, so an app that waits is not left hanging.
+            if let Some(last) = self.host.log.last_mut() {
+                last.dropped = true;
+            }
+            if call.token != 0 {
+                let error = format!("plugin '{}' is unavailable: {why}", call.ns);
+                self.host.inbox.push(PluginEvent::fail(&call.ns, call.token, &error));
+            }
+            return;
+        }
         if call.token != 0 {
             self.host.pending.insert(call.token, (call.ns.clone(), call.op.clone()));
         }
@@ -512,6 +566,45 @@ impl<A: App> Runtime<A> {
         self.host.transport = transport;
     }
 
+    /// The startup handshake of a real host: the native halves it linked. Switches to the queue transport (a
+    /// host is present), then checks each registered plugin: kiln's `PLUGIN_API` against its `requires`,
+    /// the native `api` against its own, and that a required one has a native half at all. Returns one
+    /// sentence per problem. A problem with a required plugin makes `frame()` draw the error screen
+    /// instead of the app (same pixels on every host, text in `describe()["plugin_problems"]`); an
+    /// optional plugin is only marked `missing`, and its calls are dropped and logged. Call it before the
+    /// first `frame()`; calling it again replaces the previous answer.
+    pub fn register_native(&mut self, decls: Vec<NativeDecl>) -> Vec<String> {
+        self.host.transport = Transport::Queue;
+        let native: BTreeMap<String, u32> = decls.into_iter().map(|d| (d.ns, d.api)).collect();
+        let (mut problems, mut blocking, mut disabled) = (Vec::new(), Vec::new(), BTreeMap::new());
+        for p in self.host.plugins.list.iter() {
+            let (ns, req) = (p.ns(), p.requires());
+            let why = if req.kiln_api > PLUGIN_API {
+                Some(format!("needs kiln plugin api {}, this kiln has {PLUGIN_API}: upgrade kiln", req.kiln_api))
+            } else {
+                match native.get(ns) {
+                    None => Some(format!("native half missing. {ADD_HINT}")),
+                    Some(&n) if n != p.api() => Some(format!("api mismatch: rust {}, native {n}: update the native half", p.api())),
+                    Some(_) => None,
+                }
+            };
+            if let Some(why) = why {
+                let line = format!("plugin '{ns}': {why}");
+                if req.required {
+                    blocking.push(line.clone());
+                    problems.push(line);
+                } else {
+                    problems.push(format!("{line} (optional: its calls are dropped)"));
+                }
+                disabled.insert(ns.to_string(), why);
+            }
+        }
+        self.host.native = Some(native);
+        self.host.disabled = disabled;
+        self.host.blocking = blocking;
+        problems
+    }
+
     /// Calls waiting for the host (queue transport): how many `take_calls` would return.
     pub fn pending_calls(&self) -> usize {
         self.host.outbox.len()
@@ -540,7 +633,7 @@ impl<A: App> Runtime<A> {
 
     /// `describe()["plugins"]`: one entry per registered plugin.
     pub(crate) fn describe_plugins(&self) -> Value {
-        let status = if self.host.transport == Transport::Queue { "native" } else { "fake" };
+        let live = if self.host.transport == Transport::Queue { "native" } else { "fake" };
         let list: Vec<Value> = self
             .host
             .plugins
@@ -550,7 +643,13 @@ impl<A: App> Runtime<A> {
                 let calls: Vec<Value> = self.host.log.iter().filter(|e| e.ns == p.ns()).map(|e| self.host.entry_json(e, false)).collect();
                 let calls = calls[calls.len().saturating_sub(DESCRIBE_CALLS)..].to_vec();
                 let pending: Vec<Token> = self.host.pending.iter().filter(|(_, (ns, _))| ns == p.ns()).map(|(t, _)| *t).collect();
-                json!({ "ns": p.ns(), "api": p.api(), "status": status, "state": p.state(), "pending": pending, "calls": calls })
+                let mut v = json!({ "ns": p.ns(), "api": p.api(), "status": live, "state": p.state(), "pending": pending, "calls": calls });
+                if let Some(why) = self.host.disabled.get(p.ns()) {
+                    v["status"] = json!("missing");
+                    v["problem"] = json!(why);
+                    v["required"] = json!(p.requires().required);
+                }
+                v
             })
             .collect();
         Value::Array(list)
@@ -568,7 +667,7 @@ impl<A: App> Runtime<A> {
                 let log: Vec<Value> = self.host.tail(HOST_SHOWN).into_iter().map(|e| self.host.entry_json(e, true)).collect();
                 let pending: Vec<Value> = self.host.pending.iter().map(|(t, (ns, op))| json!({ "token": t, "ns": ns, "op": op })).collect();
                 let transport = if self.host.transport == Transport::Queue { "queue" } else { "headless" };
-                json!({ "ok": true, "transport": transport, "hold": self.host.hold, "queued": self.host.outbox.len(), "pending": pending, "log": log }).to_string()
+                json!({ "ok": true, "transport": transport, "hold": self.host.hold, "queued": self.host.outbox.len(), "pending": pending, "log": log, "problems": self.host.blocking }).to_string()
             }
             "reply" | "fail" => {
                 let (tok, arg) = tail.split_once(char::is_whitespace).map_or((tail, ""), |(a, b)| (a, b.trim()));
@@ -833,4 +932,19 @@ impl Plugin for Lifecycle {
     fn as_any(&mut self) -> &mut dyn Any {
         self
     }
+}
+
+// ---- the error screen -------------------------------------------------------------------------------
+
+/// Drawn instead of the app while a required plugin has no usable native half (see `register_native`).
+pub(crate) fn draw_error_screen<A: Clone + PartialEq>(ui: &mut Ui<A>, problems: &[String]) {
+    let (text, muted, danger) = (ui.theme.text, ui.theme.muted, ui.theme.danger);
+    let area = ui.safe.inset(20.0);
+    let mut y = area.y + 16.0;
+    ui.text("Plugin setup problem", crate::geom::Rect::new(area.x, y, area.w, 32.0), 24.0, true, danger, crate::draw::TextAlign::Left);
+    y += 40.0;
+    for p in problems {
+        y += ui.paragraph(p, crate::geom::Rect::new(area.x, y, area.w, 400.0), 16.0, text) + 12.0;
+    }
+    ui.paragraph("The app cannot run until each native half is linked in the host.", crate::geom::Rect::new(area.x, y + 4.0, area.w, 120.0), 14.0, muted);
 }
