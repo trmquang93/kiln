@@ -87,6 +87,11 @@ pub fn build(
     o: &Opts,
     steps: &mut Steps,
 ) -> Result<PathBuf, Fail> {
+    // kiln-plugins.toml is the source of the generated KilnPlugins.swift / .kt: bring them up to date first.
+    let changed = crate::plugin::regenerate(p, true)?;
+    if !changed.is_empty() {
+        eprintln!("kiln: regenerated {} KilnPlugins file(s)", changed.len());
+    }
     match platform {
         Platform::Ios if !p.ios => Err(Fail::new(
             "this project has no iOS host (ios/ and build-ios.sh missing)",
@@ -272,7 +277,7 @@ fn sdk_dir() -> PathBuf {
 }
 
 /// $JAVA_HOME, else macOS `java_home -v 21`.
-fn java_home() -> Option<String> {
+pub(crate) fn java_home() -> Option<String> {
     if let Ok(j) = std::env::var("JAVA_HOME") {
         if !j.is_empty() {
             return Some(j);

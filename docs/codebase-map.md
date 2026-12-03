@@ -23,11 +23,15 @@ Where things live and which test guards them. Code and tests are the source of t
 | --- | --- |
 | `examples/counter`, `todo`, `game2048` | sample apps; `game2048/src/game.rs` holds the rules separately from the UI |
 | `examples/plugin_demo` | notes app (text field) that uses the built-in plugins: the app under test in `kiln/tests/plugin_flows.rs`, the device app for the plugin channel (`make-kiln-host.sh plugin_demo`), `tests/flows.rs` drives the `UiApp` surface |
+| `examples/plugin-battery` | the model third-party plugin: Rust half + fake, `Package.swift` + `ios/` (UIKit battery), `android/` Gradle module (BroadcastReceiver), own `tests/flows.rs` with a test-only app; what `kiln plugin add` is tested with |
+| `skills/kiln/templates/plugin/` | template of `kiln plugin new` (`kiln-plugin.toml`, crate, Swift package, Gradle module with publishing setup, CI and release workflows); `__PLACEHOLDER__` names are substituted |
+| `tools/kiln-cli/src/plugin/` | `kiln plugin`: `new.rs`, `add.rs` (source kinds, permissions, registry), `edit.rs` (pure text editors for project.yml, Gradle, lib.rs marker, registry; unit tests), `manifest.rs` (`kiln-plugin.toml`, `kiln-plugins.toml`), `check.rs`, `list.rs`, `publish.rs` (steps, `.kiln-publish.json`, resume, dry run) |
+| `docs/plugins.md` | author guide: write, test with the fake, add, versions, publish, security |
 | `hosts/ios/KilnPluginKit`, `hosts/android/kiln-plugin-kit` | native side of the plugin channel: `KilnPlugin` protocol / interface, `KilnPluginHost` (pump calls, batch events), native halves of the built-ins; the Swift package has `swift test` tests |
 | `hosts/ios/ContentView.swift`, `hosts/android/MainActivity.kt` | canvas host views (paint with the bundled project font, pointer, wheel, keyboard, `set_density`, system back: iOS edge swipe, Android `BackHandler`) |
 | `skills/kiln/` | the one agent skill: `SKILL.md` (write/test an app), `scaffold.md`, `scripts/` + `templates/` (iOS+Android scaffold; canvas mode copies from `examples/counter` and `hosts/`; `add-plugin-kit.sh` + `gen-plugins.py` wire the plugin kit and generate `KilnPlugins.*`) |
 | `bench/src/main.rs` | headless frame-cost benchmark; `bench/ios-perf`, `native-*`, `scripts/` are device harnesses |
-| `tools/kiln-cli` | the `kiln` binary: `new` (shells out to `skills/.../scaffold.sh`), `build`, `dev`, `agent`; `project.rs` reads a scaffolded project, `proc.rs` runs tools, `agent.rs` is the inbox client |
+| `tools/kiln-cli` | the `kiln` binary: `new` (shells out to `skills/.../scaffold.sh`), `build` (regenerates `KilnPlugins.*` first), `dev`, `agent`, `plugin` (`src/plugin/`); `project.rs` reads a scaffolded project, `proc.rs` runs tools, `agent.rs` is the inbox client |
 | `tools/uniffi-bindgen` | bindgen runner for generated Swift/Kotlin |
 
 ## Which test guards what
@@ -44,6 +48,8 @@ Where things live and which test guards them. Code and tests are the source of t
 | plugins: calls, replies at the next frame, native events, redaction, hold/reply/fail, queue vs headless transport, missing plugin, third-party registration, `register_native` problems and the error screen, optional plugins (three sizes) | `kiln/tests/plugin_flows.rs` (`plugin_*`) |
 | plugin channel as a host sees it: `status().calls`, one `take_calls` per burst, `deliver` (any thread), handshake problems | `examples/plugin_demo/tests/flows.rs` (`host_*`) |
 | native side: one take per burst, zero calls into Rust when idle, batching of events, omit | `hosts/ios/KilnPluginKit/Tests` (`swift test`, no simulator) |
+| `kiln plugin` end to end (add into a scaffolded app, check green then red, permissions, git source, `new`, publish dry run / run / failure at each half / resume, secret never printed) | `tools/kiln-cli/tests/plugin.rs` |
+| a plugin's own flows on its fake (battery: label, native `changed` event, unknown is not 0) | `examples/plugin-battery/tests/flows.rs` (`battery_*`) |
 | agent command parsing | `#[cfg(test)]` in `kiln/src/agent.rs` |
 | `kiln` CLI arg parsing, name derivation, project detection | `#[cfg(test)]` in `tools/kiln-cli/src/*.rs` (the build/dev/agent steps need Xcode/Gradle: see testing-guide §7) |
 | each app's flows, small/landscape layout, inbox file | `examples/<app>/tests/flows.rs` |
