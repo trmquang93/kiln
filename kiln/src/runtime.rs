@@ -439,6 +439,14 @@ impl<A: App> Runtime<A> {
         Self::slots_of(&frame.natives)
     }
 
+    /// One frame's draw commands and its native slots, from a single frame build: what the hosts' `scene()`
+    /// returns (the slots ride after the commands, so a host needs no second foreign call per frame).
+    pub fn scene(&mut self) -> (Vec<DrawCmd>, Vec<NativeSlot>) {
+        let frame = self.frame();
+        let slots = if frame.natives.is_empty() { Vec::new() } else { Self::slots_of(&frame.natives) };
+        (frame.cmds, slots)
+    }
+
     /// Applies a user action (tap or agent) to the app.
     pub fn dispatch(&mut self, action: A::Action) -> bool {
         let mut cx = self.cx();

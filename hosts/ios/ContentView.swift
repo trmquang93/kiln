@@ -51,7 +51,9 @@ struct ContentView: View {
                     Canvas { ctx, _ in
                         _ = frame
                         _ = timeline.date
-                        draw(app.scene(), in: ctx)
+                        let cmds = app.scene()
+                        place(natives: cmds)  // the real views of native widgets move with this very frame
+                        draw(cmds, in: ctx)
                     }
                     .onChange(of: timeline.date) { sync() }
                 }
@@ -66,6 +68,8 @@ struct ContentView: View {
                             send(.up, v.location)
                         }
                 )
+                // Native widgets (a web view, a map): their real views sit above the canvas, empty space stays the canvas's.
+                .overlay { NativeOverlay(layer: plugins.native) }
                 // VoiceOver: Rust's accessibility nodes as invisible native elements over the canvas.
                 .overlay(alignment: .topLeading) {
                     if voiceOver || ProcessInfo.processInfo.arguments.contains("-kilnA11y") { accessibilityLayer }  // `-kilnA11y`: debug aid, the simulator has no VoiceOver
@@ -190,6 +194,18 @@ struct ContentView: View {
         sync()
     }
 
+    /// The `Native` entries ride at the end of `scene()`: hand them to the widget layer (no extra call into Rust).
+    private func place(natives cmds: [DrawCmd]) {
+        var slots: [KilnSlot] = []
+        for cmd in cmds.reversed() {
+            guard case let .native(id, ns, kind, x, y, w, h, vx, vy, vw, vh, radius, alpha, live, interactive) = cmd else { break }
+            slots.append(KilnSlot(id: id, ns: ns, kind: kind, x: Double(x), y: Double(y), w: Double(w), h: Double(h),
+                                  vx: Double(vx), vy: Double(vy), vw: Double(vw), vh: Double(vh),
+                                  radius: Double(radius), alpha: Double(alpha), live: live, interactive: interactive))
+        }
+        plugins.place(slots.reversed())
+    }
+
     private func draw(_ cmds: [DrawCmd], in root: GraphicsContext) {
         // Clips nest: each PushClip derives a clipped copy of the context, PopClip drops it.
         var stack = [root]
@@ -230,6 +246,8 @@ struct ContentView: View {
             }
         case .pushClip, .popClip:
             break  // handled by the caller
+        case .native:
+            break  // a real view, placed by `place(natives:)`; the placeholder was drawn by the commands before it
         }
     }
 }
@@ -265,6 +283,13 @@ struct HostFonts {
         if let name = isBold ? bold : regular { return .custom(name, fixedSize: size) }
         return .system(size: size, weight: isBold ? .bold : .regular)
     }
+}
+
+/// Mounts the widget layer (`KilnPluginHost.native`) above the canvas.
+struct NativeOverlay: UIViewRepresentable {
+    let layer: KilnNativeLayer
+    func makeUIView(context: Context) -> KilnNativeLayer { layer }
+    func updateUIView(_ view: KilnNativeLayer, context: Context) {}
 }
 
 /// Window-level gestures the canvas cannot see: a swipe in from the left screen edge (system back) and

@@ -567,3 +567,27 @@ fn an_app_that_does_not_opt_in_keeps_the_old_behaviour() {
         assert!(drawn_highlights(&mut rt).is_empty());
     }
 }
+
+/// A field as wide as its scroll area must show its whole focus ring: a ring drawn outside the field would have
+/// its outer half clipped away at the area's left and right edges (a real device screenshot showed exactly that).
+/// The ring goes inside the field then; a field with room around it keeps the ring outside.
+#[test]
+fn the_focus_ring_of_a_full_width_field_stays_inside_the_scroll_area_at_every_size() {
+    for size in 0..3 {
+        let mut rt = at::<Notes>(size);
+        cmd(&mut rt, "focus deep");
+        let d = ls(&mut rt);
+        let a = d["scrolls"].as_array().unwrap().iter().find(|s| s["id"] == "area").unwrap()["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect::<Vec<_>>();
+        let f = d["fields"].as_array().unwrap().iter().find(|s| s["id"] == "deep").unwrap()["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect::<Vec<_>>();
+        let (cmds, _) = rt.scene();
+        let ring = cmds
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::RoundRect { x, y, w, h, radius, .. } if *x <= f[0] + 0.01 && *y <= f[1] + 0.01 && x + w >= f[0] + f[2] - 0.01 && y + h >= f[1] + f[3] - 0.01 && *radius >= 12.0 && *w < a[2] + 8.0 && *h < f[3] + 8.0 => Some((*x, *w)),
+                _ => None,
+            })
+            .next()
+            .unwrap_or_else(|| panic!("size {size}: no ring around the focused field"));
+        assert!(ring.0 >= a[0] - 0.01 && ring.0 + ring.1 <= a[0] + a[2] + 0.01, "size {size}: ring {}..{} is cut by the area {}..{}", ring.0, ring.0 + ring.1, a[0], a[0] + a[2]);
+    }
+}

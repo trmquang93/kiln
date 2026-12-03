@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the kiln host project (iOS + Android) for one example crate, outside the repo.
-#   make-kiln-host.sh <todo|game2048|counter|plugin_demo|native_widget> [dest-root]   (default: /tmp/kiln-bench)
+#   make-kiln-host.sh <todo|game2048|counter|plugin_demo|native_widget|native> [dest-root]   (default: /tmp/kiln-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
 # repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/kiln/templates/ (shared with the scaffold).
 set -euo pipefail
-CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter|plugin_demo|native_widget> [dest-root]}"
+EX="${1:-}"   # the folder under examples/ (the crate is named like it, except `native`, which is the crate `native_app`)
+CRATE="${1:?usage: make-kiln-host.sh <todo|game2048|counter|plugin_demo|native_widget|native> [dest-root]}"
 ROOT="${2:-/tmp/kiln-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TEMPLATE="$REPO/skills/kiln/templates"
@@ -14,6 +15,7 @@ case "$CRATE" in
   counter) NAME=KilnCounter ;;
   plugin_demo) NAME=KilnPluginDemo ;;
   native_widget) NAME=KilnNativeWidget ;;
+  native) NAME=KilnNative; CRATE=native_app ;;
   *) echo "unknown example: $CRATE" >&2; exit 2 ;;
 esac
 BUNDLE="dev.kiln.bench.${CRATE//_/}"
@@ -36,7 +38,7 @@ chmod +x "$DEST"/build-*.sh
 # Replace the template crate with the example, pointing at this repo's kiln.
 rm -rf "$DEST/$CRATE"
 mkdir -p "$DEST/$CRATE/src/bin"
-cp -R "$REPO/examples/$CRATE/src/." "$DEST/$CRATE/src/"
+cp -R "$REPO/examples/$EX/src/." "$DEST/$CRATE/src/"
 printf 'fn main() {\n    uniffi::uniffi_bindgen_main()\n}\n' > "$DEST/$CRATE/src/bin/uniffi-bindgen.rs"
 cat > "$DEST/$CRATE/Cargo.toml" <<TOML
 [package]
@@ -73,6 +75,12 @@ K="$DEST/android/app/src/main/kotlin/${BUNDLE//.//}"
 sed -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$REPO/hosts/android/MainActivity.kt" > "$K/MainActivity.kt"
 # The plugin channel's native side (KilnPluginKit, kiln-plugin-kit, generated KilnPlugins.*), as in a scaffolded project.
 "$REPO/skills/kiln/scripts/add-plugin-kit.sh" "$REPO" "$DEST" "$NAME" "$BUNDLE" "$CRATE"
+# The native widget example uses the real kiln-webview plugin (Rust + Swift + Kotlin), wired by `kiln plugin add` as an app would.
+if [ "$EX" = native ]; then
+  KILN_BIN="${CARGO_TARGET_DIR:-$REPO/target}/debug/kiln"
+  [ -x "$KILN_BIN" ] || ( cd "$REPO" && cargo build -q -p kiln-cli --bin kiln )
+  "$KILN_BIN" plugin add "$REPO/plugins/kiln-webview" --project "$DEST" --yes >&2
+fi
 
 # Benchmark-only hooks (not in the reference hosts): a `rows` launch argument / intent extra writes
 # `bench_rows.txt` into the data dir, which the todo example reads to start with that many tasks.
@@ -116,10 +124,10 @@ open(p, "w").write(s)
 PY
 
 # Project font (hosts draw with the bundled font; the scaffold copies the same files). Examples without assets/fonts keep the system font.
-if ls "$REPO/examples/$CRATE/assets/fonts/"*.otf >/dev/null 2>&1; then
+if ls "$REPO/examples/$EX/assets/fonts/"*.otf >/dev/null 2>&1; then
   mkdir -p "$DEST/ios/$NAME/Fonts" "$DEST/android/app/src/main/assets/fonts"
-  cp "$REPO/examples/$CRATE/assets/fonts/"*.otf "$DEST/ios/$NAME/Fonts/"
-  cp "$REPO/examples/$CRATE/assets/fonts/"*.otf "$DEST/android/app/src/main/assets/fonts/"
+  cp "$REPO/examples/$EX/assets/fonts/"*.otf "$DEST/ios/$NAME/Fonts/"
+  cp "$REPO/examples/$EX/assets/fonts/"*.otf "$DEST/android/app/src/main/assets/fonts/"
 fi
 
 # Gradle wrapper (the template has none): needs any Gradle install or cached distribution, like skills/kiln/scripts/scaffold.sh.
