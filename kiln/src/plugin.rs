@@ -28,6 +28,10 @@ const LOG_CAP: usize = 200;
 const DESCRIBE_CALLS: usize = 20;
 /// Entries shown by the reflex `host` command.
 const HOST_SHOWN: usize = 50;
+/// Announcements kept for `describe()["announcements"]`.
+const ANNOUNCEMENTS_CAP: usize = 20;
+/// Polite announcements that may wait for the host at once (queue transport); older ones are dropped.
+const POLITE_QUEUE: usize = 3;
 
 /// Appended to a "native half missing" problem.
 const ADD_HINT: &str = "Run `kiln plugin add <path|crate|git>` (it wires both halves and regenerates KilnPlugins), then rebuild the app";
@@ -316,9 +320,16 @@ impl Cx {
         self.plugin("clipboard").call("paste", json!({}))
     }
 
-    /// Has the screen reader say `text` (VoiceOver / TalkBack).
+    /// Has the screen reader say `text` (VoiceOver / TalkBack) once it is done with what it is saying.
+    /// At most 3 polite announcements wait for the host; the oldest are dropped, and a repeat of one that
+    /// still waits is ignored. Hosts say nothing when no screen reader runs.
     pub fn announce(&mut self, text: &str) {
-        self.plugin("a11y").notify("announce", json!({ "text": text }));
+        self.plugin("a11y").notify("announce", json!({ "text": text, "priority": "polite" }));
+    }
+
+    /// `announce` that interrupts the screen reader (an error, something time-critical).
+    pub fn announce_assertive(&mut self, text: &str) {
+        self.plugin("a11y").notify("announce", json!({ "text": text, "priority": "assertive" }));
     }
 
     /// Opens a link in the system handler.
@@ -419,6 +430,8 @@ pub(crate) struct Host {
     disabled: BTreeMap<String, String>,
     /// Problems with required plugins: when any, the runtime draws the error screen instead of the app.
     blocking: Vec<String>,
+    /// Announcements made so far (last `ANNOUNCEMENTS_CAP`): Rust-clock time, text, priority.
+    announcements: Vec<(u64, String, String)>,
 }
 
 impl Host {
@@ -427,7 +440,7 @@ impl Host {
         for p in plugins.list.iter_mut() {
             p.start(env);
         }
-        Host { plugins, transport: Transport::Headless, log: Vec::new(), seq: 0, inbox: Vec::new(), outbox: Vec::new(), pending: BTreeMap::new(), held: Vec::new(), hold: false, next_token: 0, native: None, disabled: BTreeMap::new(), blocking: Vec::new() }
+        Host { plugins, transport: Transport::Headless, log: Vec::new(), seq: 0, inbox: Vec::new(), outbox: Vec::new(), pending: BTreeMap::new(), held: Vec::new(), hold: false, next_token: 0, native: None, disabled: BTreeMap::new(), blocking: Vec::new(), announcements: Vec::new() }
     }
 
     /// The host has work: events wait for the next frame, or (queue transport) calls wait for `take_calls`.
@@ -472,6 +485,37 @@ impl Host {
         v
     }
 
+    /// Remembers an announcement for `describe()["announcements"]`.
+    fn note_announcement(&mut self, at: u64, call: &PluginCall) {
+        let v = call.value();
+        let (text, priority) = (v["text"].as_str().unwrap_or_default().to_string(), v["priority"].as_str().unwrap_or("polite").to_string());
+        self.announcements.push((at, text, priority));
+        if self.announcements.len() > ANNOUNCEMENTS_CAP {
+            self.announcements.remove(0);
+        }
+    }
+
+    fn announcements_json(&self) -> Value {
+        Value::Array(self.announcements.iter().map(|(t, text, priority)| json!({ "t": t, "text": text, "priority": priority })).collect())
+    }
+
+    /// Puts a call in the outbox. Polite announcements wait in a queue of at most `POLITE_QUEUE`: a repeat
+    /// of one that is already waiting is ignored, and the oldest goes when the queue is full.
+    fn queue(&mut self, call: PluginCall) {
+        let polite = |c: &PluginCall| c.ns == "a11y" && c.op == "announce" && c.value()["priority"].as_str().unwrap_or("polite") == "polite";
+        if polite(&call) {
+            let text = call.value()["text"].clone();
+            if self.outbox.iter().any(|c| polite(c) && c.value()["text"] == text) {
+                return;
+            }
+            let waiting: Vec<usize> = (0..self.outbox.len()).filter(|&i| polite(&self.outbox[i])).collect();
+            if waiting.len() >= POLITE_QUEUE {
+                self.outbox.remove(waiting[0]);
+            }
+        }
+        self.outbox.push(call);
+    }
+
     fn tail(&self, n: usize) -> Vec<&LogEntry> {
         self.log.iter().rev().take(n).rev().collect()
     }
@@ -499,6 +543,9 @@ impl<A: App> Runtime<A> {
         let (now, value) = (self.now(), call.value());
         let known = self.host.plugins.get(&call.ns).is_some();
         self.host.record(now, LogDir::Call, &call.ns, &call.op, call.token, value, !known);
+        if known && call.ns == "a11y" && call.op == "announce" {
+            self.host.note_announcement(now, &call);
+        }
         if !known {
             if call.token != 0 {
                 let error = format!("no plugin '{}' (registered: {})", call.ns, self.host.plugins.names().join(", "));
@@ -521,7 +568,7 @@ impl<A: App> Runtime<A> {
             self.host.pending.insert(call.token, (call.ns.clone(), call.op.clone()));
         }
         match self.host.transport {
-            Transport::Queue => self.host.outbox.push(call),
+            Transport::Queue => self.host.queue(call),
             Transport::Headless if self.host.hold => self.host.held.push(call),
             Transport::Headless => self.run_fake(&call),
         }
@@ -629,6 +676,12 @@ impl<A: App> Runtime<A> {
     /// A registered plugin by type, for raw access in tests: `rt.plugin::<Clipboard>().unwrap().text`.
     pub fn plugin<T: Plugin>(&mut self) -> Option<&mut T> {
         self.host.plugins.list.iter_mut().find_map(|p| p.as_any().downcast_mut::<T>())
+    }
+
+    /// `describe()["announcements"]`: what Rust asked the screen reader to say, last 20, oldest first
+    /// (`t` is the Rust clock in ms).
+    pub(crate) fn describe_announcements(&self) -> Value {
+        self.host.announcements_json()
     }
 
     /// `describe()["plugins"]`: one entry per registered plugin.
@@ -813,10 +866,12 @@ fn hide_text(json: &Value) -> Value {
     v
 }
 
-/// `a11y`: `announce {text}`.
+/// `a11y`: `announce {text, priority}` (`priority`: `polite` (default) or `assertive`).
 #[derive(Default)]
 pub struct A11y {
     pub announced: Vec<String>,
+    /// The priority of each entry of `announced`.
+    pub priorities: Vec<String>,
 }
 
 impl Plugin for A11y {
@@ -824,14 +879,19 @@ impl Plugin for A11y {
         "a11y"
     }
     fn fake(&mut self, call: &PluginCall, fx: &mut Fake) {
+        let priority = text_of(call, "priority").unwrap_or_else(|| "polite".into());
         match (call.op.as_str(), text_of(call, "text")) {
-            ("announce", Some(t)) => self.announced.push(t),
+            ("announce", Some(_)) if priority != "polite" && priority != "assertive" => fx.fail(call.token, "priority is polite or assertive"),
+            ("announce", Some(t)) => {
+                self.announced.push(t);
+                self.priorities.push(priority);
+            }
             ("announce", None) => fx.fail(call.token, "announce needs text"),
             _ => unknown(call, fx),
         }
     }
     fn state(&self) -> Value {
-        json!({ "last": self.announced.last(), "count": self.announced.len() })
+        json!({ "last": self.announced.last(), "priority": self.priorities.last(), "count": self.announced.len() })
     }
     fn as_any(&mut self) -> &mut dyn Any {
         self

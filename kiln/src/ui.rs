@@ -1,6 +1,6 @@
 //! Immediate-mode UI. A widget draws and registers its tappable region in one call, so what is
 //! drawn and what can be tapped cannot disagree.
-use crate::a11y::{Node, Role};
+use crate::a11y::{Live, Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
 use crate::gesture::{GestureInfo, Kinds};
@@ -273,14 +273,37 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.cmds.push(DrawCmd::Text { text: s.into(), x: r.x, y: r.y, w: r.w, h: r.h, size, bold, color, align });
     }
 
-    /// Wrapped multi-line text; returns the height used.
+    /// Wrapped multi-line text; returns the height used. One `DrawCmd::Text` per line, but ONE accessibility
+    /// node for the whole paragraph: its label is the full text, its rect the union of the lines, so a
+    /// screen reader reads it as one element whatever the width wraps it to.
     pub fn paragraph(&mut self, s: &str, r: Rect, size: f32, color: Argb) -> f32 {
         let lh = size * LINE_HEIGHT;
         let lines = wrap(s, r.w, size);
         for (i, line) in lines.iter().enumerate() {
             self.text(line.clone(), Rect::new(r.x, r.y + i as f32 * lh, r.w, lh), size, false, color, TextAlign::Left);
         }
+        if !lines.is_empty() {
+            let mut n = Node::new(Role::Text, Rect::new(r.x, r.y, r.w, lines.len() as f32 * lh));
+            n.label = Some(s.to_string());
+            n.lines = Some(lines.len() as u32);
+            self.nodes.push(n);
+        }
         lines.len() as f32 * lh
+    }
+
+    /// Text a screen reader speaks whenever it changes (a status line, "Saved", a validation error),
+    /// drawn like `label`. `id` must be stable and unique on screen. The runtime compares the text
+    /// between frames and calls `cx.announce` / `announce_assertive` once per change, the same on every
+    /// host; the first frame a region appears with text only records it. An empty text speaks nothing.
+    pub fn live_region(&mut self, id: &str, r: Rect, text: &str, level: Live) {
+        if !text.is_empty() {
+            self.label(text, r, 16.0, false);
+        }
+        let mut n = Node::new(Role::Text, r);
+        n.label = Some(text.to_string());
+        n.id = Some(id.to_string());
+        n.live = Some(level);
+        self.nodes.push(n);
     }
 
     pub fn image(&mut self, name: &str, r: Rect, tint: Argb) {

@@ -40,6 +40,24 @@ impl Role {
     }
 }
 
+/// How urgently a screen reader speaks a live region or an announcement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Live {
+    /// Waits for the reader to finish what it is saying (a queue of at most 3 per host).
+    Polite,
+    /// Interrupts.
+    Assertive,
+}
+
+impl Live {
+    pub fn name(self) -> &'static str {
+        match self {
+            Live::Polite => "polite",
+            Live::Assertive => "assertive",
+        }
+    }
+}
+
 /// What a widget registers while it draws (`A` is the app's action type).
 #[derive(Clone, Debug)]
 pub struct Node<A> {
@@ -58,11 +76,15 @@ pub struct Node<A> {
     pub scroll: Option<(f32, f32)>,
     /// What a long press on this node does (`Ui::hit_long`).
     pub long: Option<A>,
+    /// Wrapped lines of a paragraph node (`Ui::paragraph`); None for everything else.
+    pub lines: Option<u32>,
+    /// A live region (`Ui::live_region`): the runtime announces its label when it changes.
+    pub live: Option<Live>,
 }
 
 impl<A> Node<A> {
     pub fn new(role: Role, rect: Rect) -> Self {
-        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None, long: None }
+        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None, long: None, lines: None, live: None }
     }
 }
 
@@ -85,6 +107,10 @@ pub struct A11yNode {
     pub max_offset: Option<f32>,
     /// Action id a long press runs (a custom action for VoiceOver / TalkBack); None when there is none.
     pub long_action: Option<String>,
+    /// Paragraph elements: how many lines the text wraps to (the label is the whole text).
+    pub lines: Option<u32>,
+    /// Live regions: the screen reader speaks the label when it changes.
+    pub live: Option<Live>,
 }
 
 fn round1(v: f32) -> f64 {
@@ -126,6 +152,12 @@ impl A11yNode {
         if let Some(v) = &self.long_action {
             m.insert("long_action".into(), json!(v));
         }
+        if let Some(v) = self.lines {
+            m.insert("lines".into(), json!(v));
+        }
+        if let Some(v) = self.live {
+            m.insert("live".into(), json!(v.name()));
+        }
         o
     }
 }
@@ -133,7 +165,8 @@ impl A11yNode {
 impl<A: App> Runtime<A> {
     /// The accessibility tree of the current frame. Text that is clipped away or nearly
     /// transparent is left out (as in `describe`), text drawn inside a button, switch or field
-    /// belongs to that node's label, and the rest becomes `Text` nodes.
+    /// belongs to that node's label, a paragraph (`Ui::paragraph`) is one `Text` node with all its
+    /// lines, and the rest becomes `Text` nodes.
     pub fn accessibility(&mut self) -> Vec<A11yNode> {
         self.settle();
         let frame = self.frame();
@@ -145,8 +178,23 @@ impl<A: App> Runtime<A> {
             })
             .collect();
         let inside = |r: &Rect, t: &Rect| r.contains(t.x + t.w / 2.0, t.y + t.h / 2.0);
+        // A paragraph is one element (the whole text), unless it sits inside something that already
+        // speaks for it (a button, switch, check box or field: its text stays in that label) or none of
+        // its lines is visible (clipped away, faded out): then its lines are handled as plain text.
+        let speaks = |n: &&Node<A::Action>| matches!(n.role, Role::Button | Role::Switch | Role::Checkbox | Role::TextField);
+        let kept: Vec<bool> = frame
+            .nodes
+            .iter()
+            .map(|n| {
+                if n.live.is_some() {
+                    return n.label.as_deref().is_some_and(|l| !l.is_empty()); // an empty live region has nothing to say yet
+                }
+                n.lines.is_none()
+                    || (texts.iter().any(|(_, t)| inside(&n.rect, t)) && !frame.nodes.iter().filter(speaks).any(|o| inside(&o.rect, &n.rect)))
+            })
+            .collect();
         let mut out = Vec::new();
-        for n in &frame.nodes {
+        for (n, _) in frame.nodes.iter().zip(&kept).filter(|(_, k)| **k) {
             let action = n.target.as_ref().filter(|_| n.enabled).map(|t| match t {
                 Target::Action(a) => A::action_id(a),
                 Target::Focus(f) => format!("Focus:{f}"),
@@ -173,13 +221,15 @@ impl<A: App> Runtime<A> {
                 offset: n.scroll.map(|s| s.0),
                 max_offset: n.scroll.map(|s| s.1),
                 long_action: n.long.as_ref().filter(|_| n.enabled).map(A::action_id),
+                lines: n.lines,
+                live: n.live,
             });
         }
-        // Text that no button, switch or field already speaks for.
-        let leaves: Vec<Rect> = frame.nodes.iter().filter(|n| n.role != Role::ScrollArea).map(|n| n.rect).collect();
+        // Text that no button, switch, field or paragraph already speaks for.
+        let leaves: Vec<Rect> = frame.nodes.iter().zip(&kept).filter(|(n, k)| **k && n.role != Role::ScrollArea).map(|(n, _)| n.rect).collect();
         for (s, t) in texts {
             if !leaves.iter().any(|r| inside(r, &t)) {
-                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None, long_action: None });
+                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None, long_action: None, lines: None, live: None });
             }
         }
         // Reading order; a scroll area comes before what is inside it.

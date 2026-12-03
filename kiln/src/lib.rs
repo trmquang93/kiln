@@ -26,7 +26,7 @@ pub mod text;
 pub mod theme;
 pub mod ui;
 
-pub use a11y::{A11yNode, Role};
+pub use a11y::{A11yNode, Live, Role};
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
@@ -149,6 +149,13 @@ macro_rules! host {
             ScrollArea,
         }
 
+        /// How urgently a screen reader speaks a live region.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+        pub enum A11yLive {
+            Polite,
+            Assertive,
+        }
+
         /// One accessibility element (see `UiApp::accessibility`). Rect is in view points.
         #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
         pub struct A11yNode {
@@ -170,6 +177,9 @@ macro_rules! host {
             pub id: Option<String>,
             pub offset: Option<f32>,
             pub max_offset: Option<f32>,
+            /// Live region: the host marks the element so the screen reader speaks changes of its label
+            /// (the runtime also announces them through the `a11y` plugin).
+            pub live: Option<A11yLive>,
         }
 
         /// The app. The host creates one, feeds it size and pointer events, and paints `scene()`.
@@ -306,6 +316,10 @@ macro_rules! host {
                         id: n.id,
                         offset: n.offset,
                         max_offset: n.max_offset,
+                        live: n.live.map(|l| match l {
+                            $crate::Live::Polite => A11yLive::Polite,
+                            $crate::Live::Assertive => A11yLive::Assertive,
+                        }),
                     })
                     .collect()
             }

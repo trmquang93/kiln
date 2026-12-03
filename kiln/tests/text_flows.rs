@@ -119,6 +119,7 @@ fn body_lines(d: &Value) -> Vec<String> {
     all[from..to].to_vec()
 }
 
+/// The rect of a node; the body paragraph is ONE node labelled with its whole text, its rect starts at the first line.
 fn node_rect(d: &Value, role: &str, label: &str) -> Rect {
     let n = d["nodes"].as_array().unwrap().iter().find(|n| n["role"] == role && n["label"] == label).unwrap_or_else(|| panic!("no {role} {label}: {}", d["nodes"]));
     let r: Vec<f32> = n["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
@@ -177,7 +178,7 @@ fn the_layout_reserves_exactly_the_height_the_paragraph_draws() {
         let mut rt = at::<Shaped>(&s);
         let d = ls(&mut rt);
         let lines = body_lines(&d).len() as f32;
-        let body = node_rect(&d, "text", &body_lines(&d)[0]);
+        let body = node_rect(&d, "text", BODY);
         let done = action_rect(&d, "Done");
         let first_top = body.y;
         let drawn_bottom = first_top + lines * SIZE * 1.35;
@@ -206,7 +207,7 @@ fn pixels_stay_inside_the_margins_and_below_the_title() {
         let mut rt = at::<Shaped>(&s);
         let d = ls(&mut rt);
         let img = rt.screenshot(2.0).unwrap();
-        let first = node_rect(&d, "text", &body_lines(&d)[0]);
+        let first = node_rect(&d, "text", BODY);
         let last_line = body_lines(&d).len() as f32;
         let (top, bottom) = (first.y, first.y + last_line * SIZE * 1.35);
         let right_limit = s.1 - s.3.right - 16.0;
@@ -234,7 +235,7 @@ fn drawn_lines_end_where_the_font_says() {
     let d = ls(&mut rt);
     let lines = body_lines(&d);
     let img = rt.screenshot(2.0).unwrap();
-    let first = node_rect(&d, "text", &lines[0]);
+    let first = node_rect(&d, "text", BODY);
     let want = 16.0 + e.measure(&lines[0], SIZE, false);
     let (y0, y1) = ((first.y * 2.0) as u32, ((first.y + SIZE * 1.35) * 2.0) as u32);
     let right = (0..y1 - y0).flat_map(|dy| (0..img.width()).map(move |x| (x, y0 + dy))).filter(|&(x, y)| img.pixel(x, y) != BG).map(|(x, _)| x).max().unwrap() as f32 / 2.0;
