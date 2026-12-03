@@ -55,8 +55,8 @@ kiln::host!(Counter);                           // generates the Swift/Kotlin AP
 
 | Path | What |
 |---|---|
-| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
-| `examples/counter/` | smallest app (tabs, toggle) |
+| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, navigation stack, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
+| `examples/counter/` | smallest app (tabs, toggle, a pushed details screen) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
@@ -107,8 +107,8 @@ KILN=/path/to/kiln skills/rust-core-mobile/scripts/scaffold.sh --name MyApp --bu
 
 ## On a device
 
-`host!` generates `UiApp` (`resize`, `pointer`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
-`is_animating`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
+`host!` generates `UiApp` (`resize`, `pointer`, `wheel`, `set_density`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
+`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rust-core-mobile` skill ships the same ones) work with any `kiln` app:
 copy an example crate, point its `Cargo.toml` at `kiln`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
@@ -143,7 +143,7 @@ text (`unicode-bidi`, Hebrew/Arabic) and measures in points. `ui.paragraph`, lay
 all use it, so the widget API is unchanged. Where the font comes from: `App::fonts()` (e.g. `include_bytes!`), else
 `UiApp::set_fonts(..)` from a host that bundles it, else (headless only) `<crate>/assets/fonts`. An app with none keeps
 the old approximation (half the size per character) and `describe()["text_metrics"]` says `"approximate"` instead of
-`"font"`: check that first when wrapping looks off. The headless PNG draws exactly the glyphs the engine shaped.
+`"font"`: check that first when wrapping looks off. The headless PNG draws exactly the glyphs the engine shaped. Variable-height rows (`ui.list_var`) get their heights from `ui::paragraph_height`, so they follow the same engine; handing over a font (`set_fonts`) re-measures them.
 
 What still differs from a device: the hosts paint each line with the system font (SF / Roboto) unless they load the same
 file, so on a device lines are never re-wrapped, but glyph widths can be a few percent off and a line can end a few points
@@ -167,15 +167,40 @@ x position is measured from the shown text with the same engine (the field shows
 
 `ui.scroll_area(id, rect, content_h, |ui, content_rect| ..)` clips (host `PushClip`/`PopClip`), shifts content by the
 scroll offset and clips hit regions to the area; `ui.list(id, rect, row_h, count, |ui, i, row_rect| ..)` also builds only the
-visible rows. The runtime owns offsets: drag past a 10 pt slop scrolls (and cancels the tap), release flings with
-exponential decay (a pure function of the Rust clock, so agents fast-forward it), touching stops it. Past an end the
-content follows the finger with rubber-band resistance and springs back on release (a fling that reaches an end overshoots
-a little and settles; same clock, no timers). `ui.hscroll_area(id, rect, content_w, ..)` is the horizontal twin
-(`scroll_area_axis` takes the `Axis`); a drag scrolls the innermost area that moves the way the finger goes. Hosts forward
+visible rows. The runtime owns offsets: release flings with exponential decay (a pure function of the Rust clock, so agents
+fast-forward it), touching a moving area stops it. Past an end the content follows the finger with rubber-band resistance
+and springs back on release (a fling that reaches an end overshoots a little and settles; same clock, no timers).
+`ui.hscroll_area(id, rect, content_w, ..)` is the horizontal twin (`scroll_area_axis` takes the `Axis`). Hosts forward
 wheel / trackpad events with `UiApp::wheel(x, y, dx, dy)` (points toward the end; it clamps, no bounce). Agents:
 `describe()` lists `scrolls` (axis, offset, max_offset, content/viewport size; vertical areas also keep
 content/viewport height) and `texts`/`actions` only include what is inside the clip; `scroll <area> <offset|top|bottom|by dy>`
 jumps and `wheel <x> <y> <dx> <dy>` sends a wheel event.
+
+**Variable-height rows.** `ui.list_var(id, rect, count, estimate_h, |i, width| height, |ui, i, row_rect| ..)` (and
+`list_var_padded`) is `list` for rows whose height comes from content, e.g. `ui::paragraph_height(text, width, size)`.
+Only the rows in view are measured and built; rows never seen count as `estimate_h`, so the range is an estimate until
+they are reached (`describe()` adds `"estimated": true` to that area, and `scroll <area> bottom` repeats until the real end is
+known). When a row is measured above the viewport's top edge (scrolling up into new rows, or the row cut by the edge
+changed height) the offset is corrected by the difference, so what is on screen stays exactly where it was (a drag keeps
+following the finger, a fling carries on). Rotation measures again around the row at the top. Heights are kept by row
+index, so rows inserted or removed above the viewport are corrected as they come into view. Hit regions, `describe()` and
+the accessibility nodes come from the rows that were built, so they match the pixels and the clip as for any area. Cost: heights
+are asked for the rows in view every frame, and the offset table is rebuilt (O(rows)) only when a height changed.
+
+**Gesture arena.** One pointer sequence belongs to exactly one recognizer (`kiln/src/runtime.rs`, `Drag`):
+1. Within the slop (10 pt of straight-line travel; `UiApp::set_density(px_per_pt)` rounds it up to whole device pixels,
+   points being about the same physical size everywhere) nobody wins. Releasing on the widget it began on is a **tap**.
+2. At the first move past the slop the dominant axis of the movement from touch-down decides (vertical on a tie): the
+   innermost scroll area under the touch that scrolls on that axis (and has room) **claims** the sequence. The tap is
+   cancelled (no press look, no action on release) and the area keeps the touch, locked to its axis, even if the finger turns.
+   Nested areas on different axes (a chip strip in a page) each get their own direction.
+3. With no such area, a touch that began on empty space of an app that handles swipes is the app's **swipe**
+   (`on_swipe`, delivered on release).
+4. Otherwise the touch stays open and is decided again on every move; an open touch that ends on its widget is still a tap.
+
+A touch that lands on a coasting or bouncing area catches it (no tap) and holds it where it is until the finger lifts.
+Not built: scroll chaining to an outer area at the inner one's end, long press, pinch, and a draggable-widget recognizer
+(the hosts do not call `set_density` yet either).
 
 ## Safe area
 
@@ -196,6 +221,26 @@ Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views
 canvas from it, only while VoiceOver / TalkBack is on. A plain struct, not `accesskit`: it is a large dependency with
 no iOS adapter, and hosts only need a flat list. Not built: selectable text, merging wrapped lines into one paragraph
 element, live-region announcements.
+
+## Navigation
+
+`kiln::Nav<S>` is a stack of screens (`S` is your own screen type) kept in the app's state: `nav.push(screen, cx)`,
+`nav.pop(cx)`, `nav.replace(screen, cx)`, `nav.pop_to_root(cx)`, `nav.top()`, `nav.depth()`. In `view`,
+`nav.show(ui, |ui, screen| ..)` draws the top screen, or both screens while a transition runs: push and pop slide
+(the lower screen moves 30% and dims), replace cross-fades, 280 ms. A transition is a pure function of the Rust clock
+(`describe` / `perform` fast-forward it), and the screen on its way out is drawn but has no taps, accessibility nodes or
+fields, while the top screen's move with its pixels, so `describe()` and hit-testing agree with what is drawn at any
+instant. The gesture arena sees the same frame: only the top screen's widgets and scroll areas are candidates for a touch,
+so a drag during a slide scrolls the incoming list and the outgoing one cannot be grabbed. Give each screen its own
+scroll-area and text-field ids.
+
+Back is an ordinary action with a stable id: override `App::back` to return it (`nav.can_pop().then_some(Action::Back)`)
+and `do Back` works. `describe()` then lists `"back": "Back"`, `do Back` is allowed even without a button on screen, and
+the reflex command `back` is the system back press. Hosts forward the system back through `UiApp::back()` (false = nothing
+to go back to; the host lets the system handle it) and `HostStatus.back`: the Android back press (`BackHandler`, enabled
+only while Rust can go back) and the iOS edge swipe from the left (a screen-edge pan that calls `back()` once it is
+released) do exactly what the Back button does. The swipe pops with the normal slide; it does not yet follow the finger.
+`examples/counter` pushes a Details screen from Settings.
 
 ## Performance vs native
 
@@ -278,7 +323,5 @@ Ordered by how much each helps "agent builds, human verifies the result".
    font twice.
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. Scrolling extras: variable-height virtualized rows; a gesture arena to replace the fixed tap/scroll slop
-   (horizontal areas, overscroll bounce and wheel/trackpad are done, see Scrolling).
-4. **Navigation stack and transitions**, gestures (long press, pinch), haptics, system APIs via a plugin trait.
-5. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining), haptics, system APIs via a plugin trait.
+4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

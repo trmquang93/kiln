@@ -65,6 +65,14 @@ pub trait App: Send + Sized + 'static {
         20.0
     }
 
+    /// What the system "back" does: Android's back press, the iOS edge swipe, the CLI's `back`.
+    /// Return the action to run (usually a `Back` that pops a `Nav`), or None when there is nothing
+    /// to go back to (Android then leaves the app). `do <id>` of this action is always allowed,
+    /// even when no button for it is on screen.
+    fn back(&self) -> Option<Self::Action> {
+        None
+    }
+
     /// Name of the current screen, for `describe()`.
     fn screen(&self) -> String {
         "Main".into()

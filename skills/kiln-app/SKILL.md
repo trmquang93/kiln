@@ -22,7 +22,7 @@ Five required items, the rest have defaults:
 | `action_id(&Action) -> String` | stable string id (the agent/test API) |
 | `parse_action(&str) -> Option<Action>` | inverse; lowercase it so casing never trips agents |
 
-Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`.
+Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `back()` (the action for the system back press, see section 3b), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`.
 
 A complete minimal app (compiled and tested; copy `examples/counter` for the full crate layout):
 
@@ -104,7 +104,7 @@ Coordinates are points. Draw and hit region are registered in the same call.
 | Tappable | `ui.button(r, label, ButtonKind::{Primary,Secondary,Danger}, action)`, `ui.toggle_row(r, label, on, action)`, `ui.hit(r, action)` on any region, `ui.tab_bar(&[(label, action, selected)])` returns the content rect |
 | Not tappable | `ui.disabled_button(r, label)`: not an action, so agents do not see it |
 | Text input | `ui.text_field(id, r, &value, placeholder)`; app edits its own string in `on_input` (`input.apply(&mut s)`; `Input::Submit` on Enter); agent: `focus <id>`, `type`, `key Enter` |
-| Scrolling | `ui.scroll_area(id, r, content_h, \|ui, content\| ..)`, `ui.list(id, r, row_h, count, \|ui, i, row\| ..)` (builds only visible rows); `_padded` variants scroll under the bars |
+| Scrolling | `ui.scroll_area(id, r, content_h, \|ui, content\| ..)`, `ui.list(id, r, row_h, count, \|ui, i, row\| ..)` (builds only visible rows); `_padded` variants scroll under the bars; `ui.list_var(id, r, count, estimate_h, \|i, width\| height, \|ui, i, row\| ..)` for rows as tall as their content (`ui::paragraph_height`); `ui.hscroll_area` sideways |
 | Animation | `ui.now`, `kiln::anim::{progress, ease_out, ease_out_back, lerp}`, `ui.animate_until(t)`, `ui.mark()` + `ui.transform_since(mark, dx, dy, alpha)`; theme: `ui.theme.{bg, card, text, muted, accent, danger}`, `kiln::theme::with_alpha` |
 
 Pattern: **offer an action only when it can do something** (Tally hides Reset at zero). `describe()` then lists exactly what is valid, and tests assert it.
@@ -117,19 +117,36 @@ Pattern: **offer an action only when it can do something** (Tally hides Reset at
 - Text fields appear as `Focus:<field>`; apps with `handles_swipes()` get `Swipe:<Dir>`.
 - Put facts worth asserting in `state()` (`{"total": 2}`), not only in drawn text.
 
+## 3b. Screens and navigation (`kiln/src/nav.rs`)
+
+Keep a `kiln::Nav<Screen>` in the app (`Screen` is your own `Copy`/`Clone` enum) and let actions change it:
+
+```rust
+Action::Open => self.nav.push(Screen::Details, cx),   // slides in from the right (280 ms, Rust clock)
+Action::Back => { self.nav.pop(cx); }                 // slides out; replace(..) cross-fades; pop_to_root(cx)
+fn back(&self) -> Option<Action> { self.nav.can_pop().then_some(Action::Back) }   // system back: Android press, iOS edge swipe, `back`
+fn view(&self, ui: &mut Ui<Action>) { self.nav.show(ui, |ui, s| match s { Screen::Home => .., Screen::Details => .. }); }
+fn screen(&self) -> String { format!("{:?}", self.nav.top()) }                      // and put `nav.depth()` in `state()`
+```
+
+- Draw a Back button on every pushed screen with the id `Back`; `describe()` then also has `"back": "Back"`, and `do Back` / the `back` command work. Only the top screen's actions are listed: the screens below are not tappable.
+- During a transition the screen on its way out is drawn but inert; the top one is tappable where it is drawn. Give each screen distinct scroll-area and text-field ids.
+- `describe` / `perform` / `screenshot` settle transitions first. To test mid-transition, pin `rt.clock.set(t)`, dispatch, `rt.clock.skip(140)`, then use `rt.frame()` / `rt.pointer(..)` (never `describe()`, which settles). Example: `examples/counter/tests/flows.rs` (Settings > Details).
+
 ## 4. The loop: describe, perform, verify
 
 `Runtime<A>` (`kiln/src/runtime.rs`, `kiln/src/agent.rs`):
 
 | Call | Returns |
 |---|---|
-| `rt.describe()` | JSON: `screen`, `dark`, `texts` (visible only), `actions`, `fields`, `scrolls`, `keyboard`, `state` |
+| `rt.describe()` | JSON: `screen`, `dark`, `texts` (visible only), `actions`, `fields`, `scrolls`, `nodes`, `keyboard`, `state`, and `back` (the system back action id, when there is one) |
 | `rt.perform("Toggle:1")` | `{"ok":true,"screen":..}` or the refusal with `available` |
 | `rt.run_command(line)` | one command line (below) |
+| `rt.back()` | the system back press: runs `App::back`; false when there is nothing to go back to |
 | `rt.pointer(Phase::Down/Move/Up, x, y)` | real hit-testing, scroll and swipe handling |
 | `rt.clock.set(ms)` / `.skip(ms)`, `rt.is_animating()`, `rt.frame()` | test the animation clock |
 
-Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
+Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | wheel x y dx dy | a11y | back | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
 
 Loop: `ls` (read `actions` and `state`), `do <id>`, `ls` again and check `state`/`texts`. A change is done only when the second `ls` shows it.
 
@@ -235,7 +252,7 @@ Text and scroll flows: see `examples/todo/tests/flows.rs`; swipes and animation:
 
 ## 8. On a device
 
-`kiln::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/` (reference host views: copy them into an iOS/Android project). A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `README.md` ("On a device").
+`kiln::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/` (reference host views: copy them into an iOS/Android project). The hosts forward the system back (Android back press, iOS left-edge swipe) to `UiApp::back()`, so an app only implements `App::back`. A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `README.md` ("On a device").
 
 ## 9. Coming (not on main yet)
 

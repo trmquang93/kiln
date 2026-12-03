@@ -304,3 +304,102 @@ fn a_host_can_hand_over_the_font_after_start_and_the_text_re_wraps() {
     assert!(differs > 0, "real metrics wrap differently from the guess at some width");
     assert!(rt.screenshot(2.0).is_ok(), "the PNG uses the same font");
 }
+
+// ---- variable-height rows: their heights come from the engine's wrapped text ----------------------
+
+#[derive(Default)]
+struct Feed(State);
+#[derive(Default)]
+struct PlainFeed(State);
+
+fn note(i: usize) -> String {
+    format!("Note {i}: {}", "wide MMM and narrow iii words ".repeat(i % 5 + 1).trim_end())
+}
+
+fn feed_row_h(i: usize, w: f32) -> f32 {
+    kiln::ui::paragraph_height(&note(i), w - 24.0, 16.0) + 24.0 + 8.0
+}
+
+fn feed_view(ui: &mut Ui<Act>) {
+    let c = ui.theme.text;
+    let area = ui.safe;
+    ui.list_var("notes", area, 40, 80.0, |i, w| feed_row_h(i, w), |ui, i, r| {
+        let card = Rect::new(r.x, r.y + 4.0, r.w, r.h - 8.0);
+        ui.card(card);
+        ui.paragraph(&note(i), Rect::new(card.x + 12.0, card.y + 12.0, card.w - 24.0, card.h - 24.0), 16.0, c);
+    });
+}
+
+macro_rules! feed {
+    ($t:ty, $fonts:expr) => {
+        impl App for $t {
+            type Action = Act;
+            fn new(_: &Env) -> Self {
+                Self::default()
+            }
+            fn view(&self, ui: &mut Ui<Act>) {
+                feed_view(ui)
+            }
+            fn update(&mut self, _: Act, _: &mut Cx) {}
+            fn action_id(_: &Act) -> String {
+                "Done".into()
+            }
+            fn parse_action(_: &str) -> Option<Act> {
+                None
+            }
+            fn fonts() -> Option<FontSource> {
+                $fonts
+            }
+        }
+    };
+}
+feed!(Feed, Some(test_font()));
+feed!(PlainFeed, None);
+
+/// (row index, card height) of the cards drawn this frame.
+fn cards<A: App>(rt: &mut Runtime<A>) -> Vec<(usize, f32)> {
+    let d = ls(rt);
+    let texts = texts(&d);
+    let mut out = Vec::new();
+    for c in rt.frame().cmds {
+        if let kiln::DrawCmd::RoundRect { h, radius, .. } = c {
+            if radius == 14.0 {
+                out.push(h);
+            }
+        }
+    }
+    // Rows are drawn top to bottom from the first visible one; its index is in its first text line.
+    let first: usize = texts[0].strip_prefix("Note ").unwrap().split(':').next().unwrap().parse().unwrap();
+    out.into_iter().enumerate().map(|(k, h)| (first + k, h)).collect()
+}
+
+#[test]
+fn variable_rows_are_as_tall_as_the_engine_wraps_their_text_at_every_size() {
+    let e = engine();
+    for s in sizes() {
+        let mut rt = at::<Feed>(&s);
+        let w = s.1 - s.3.left - s.3.right;
+        let seen = cards(&mut rt);
+        assert!(seen.len() >= 2, "{}: rows are on screen", s.0);
+        for (i, h) in seen {
+            let lines = e.wrap(&note(i), w - 24.0, 16.0, false).len() as f32;
+            let want = lines * 16.0 * 1.35 + 24.0;
+            assert!((h - want).abs() < 0.01, "{}: row {i} card is {h} tall, its wrapped text needs {want}", s.0);
+        }
+    }
+}
+
+#[test]
+fn handing_over_the_font_re_measures_the_rows() {
+    let mut rt = at::<PlainFeed>(&sizes()[1]);
+    let before: Vec<f32> = cards(&mut rt).iter().map(|c| c.1).collect();
+    assert!(rt.set_fonts(test_font()));
+    let after: Vec<f32> = cards(&mut rt).iter().map(|c| c.1).collect();
+    let e = engine();
+    let w = sizes()[1].1;
+    for (i, h) in after.iter().enumerate() {
+        let lines = e.wrap(&note(i), w - 24.0, 16.0, false).len() as f32;
+        assert!((*h - (lines * 16.0 * 1.35 + 24.0)).abs() < 0.01, "row {i}");
+    }
+    assert_ne!(before, after, "the rows were re-measured with real glyph widths");
+}

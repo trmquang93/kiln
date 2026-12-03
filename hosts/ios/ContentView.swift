@@ -60,6 +60,13 @@ struct ContentView: View {
                 .overlay(alignment: .topLeading) {
                     if voiceOver { accessibilityLayer }
                 }
+                // Edge swipe from the left = Rust's system back (the Android back press does the same).
+                .background(EdgeSwipe {
+                    touching = false
+                    _ = app.pointer(phase: .cancel, x: 0, y: 0)  // drop the touch the swipe started
+                    if app.back() { frame += 1 }
+                    sync()
+                })
                 // Hidden view that owns the keyboard: Rust decides when it is needed.
                 .background(KeyCatcher(active: keyboard, onText: { if app.textInput(text: $0) { frame += 1 }; sync() }, onKey: { if app.key(key: $0) { frame += 1 }; sync() })
                     .frame(width: 1, height: 1).opacity(0.01))
@@ -203,6 +210,34 @@ struct ContentView: View {
         case .pushClip, .popClip:
             break  // handled by the caller
         }
+    }
+}
+
+/// Reports a swipe in from the left screen edge. The recognizer lives on the window (a SwiftUI
+/// background gets no touches) and does not cancel the canvas's own touches.
+struct EdgeSwipe: UIViewRepresentable {
+    var onBack: () -> Void
+
+    func makeUIView(context: Context) -> EdgeView { EdgeView() }
+    func updateUIView(_ view: EdgeView, context: Context) { view.onBack = onBack }
+}
+
+final class EdgeView: UIView {
+    var onBack: () -> Void = {}
+    private lazy var pan: UIScreenEdgePanGestureRecognizer = {
+        let g = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panned(_:)))
+        g.edges = .left
+        g.cancelsTouchesInView = false
+        return g
+    }()
+
+    override func willMove(toWindow window: UIWindow?) {
+        pan.view?.removeGestureRecognizer(pan)
+        window?.addGestureRecognizer(pan)
+    }
+
+    @objc private func panned(_ g: UIScreenEdgePanGestureRecognizer) {
+        if g.state == .ended && g.translation(in: nil).x > 60 { onBack() }
     }
 }
 
