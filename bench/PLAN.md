@@ -119,9 +119,9 @@ from a script (the camera permission that lists the phone as a capture device is
   spread of about one frame, because UIKit delivers touches at the display link).
 - **Simulator (relative only; Mac CPU/GPU): kiln 25.7 vs native 16.0 ms, +10.0 ms (+9.5 to +12.0 over 5 rounds, +0.6 frame): inside the
   limit, kiln slower.** Why kiln is later on iOS and earlier on Android was not investigated.
-- **iPhone 15: not measured.** The phone left USB during the session (`devicectl` "unavailable", absent from `ioreg`), so the real-device rows
-  are open. Re-run: replug and unlock the phone, then `xcrun devicectl device install app` the two release apps built for
-  `generic/platform=iOS` (see "Re-running"), build the harness with `build-for-testing`, and `bench/scripts/ab-touch-ios.sh <udid>`.
+- **iPhone 15: no real-device iOS touch number.** The phone is not available (it left the building), so iOS is simulator only and relative only. If a
+  phone is available later: install the two release apps built for `generic/platform=iOS`, build the harness with `build-for-testing`, then run
+  `bench/scripts/ab-touch-ios.sh <udid>`.
 
 ## Re-running
 
