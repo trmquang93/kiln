@@ -204,7 +204,7 @@ listed). Copy runs `cx.copy(text)` (the `clipboard` plugin), ends the selection 
 ends it (the tap still happens). Agents: `select <id>` (all), `select <id> <start> <end>` (bytes, backwards allowed),
 `select <id> "substring"`, `deselect`, `do Select:<id>`, `do Selection:Copy`; `describe()["selection"]` is
 `{id, start, end, backwards, text, rects, bubble, visible}` where `rects` are exactly the highlight rects drawn;
-nodes get `selectable` and `selected_text`. Not built yet: starting by long press, handles, text-field selection.
+nodes get `selectable` and `selected_text`. **Starting with the finger:** a long press (500 ms of Rust clock, medium haptic) on selectable text selects the word under it; holding and moving extends the selection from that word (forward or backward); two handles (a knob below each end, a 44 pt `GRAB` region each, so a list under them cannot take the touch) move one end each, and dragging one past the other swaps sides but never leaves an empty selection. The bubble is hidden while a finger moves the selection and appears when it lifts. These regions are the runtime's own (ids `kiln.sel.*`, listed in `describe()["gestures"]`) and never reach `App::on_gesture`; a long press on selectable text inside a tappable row selects and does not fire the row's tap (a `hit_long` on the same row loses to the text). `describe()["selection"]["handles"]` lists the knobs. Not built yet: text-field selection, autoscroll at the edges, double tap.
 The engine pieces (`text.rs`): `wrap_ranges`, `spans`, `caret_x`, `index_at`, `boundaries`.
 
 ## Text input
@@ -397,7 +397,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
 1. **One copy of the font.** The hosts bundle the font file, hand it to `UiApp::set_fonts` and paint with it (see Text), so
    the font is in the app twice if an app also embeds it with `App::fonts()`. Left: a way for the host to take the bytes from
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
-2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); left: long press to start, handles, text-field selection. Paragraph-level accessibility elements and
+2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; left: text-field selection. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
 3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

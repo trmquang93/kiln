@@ -536,6 +536,41 @@ pub fn boundaries(text: &str) -> Vec<usize> {
     b
 }
 
+/// The word around byte `idx` of `text`, for a long press: the run of letters and digits (a punctuation
+/// run, a whitespace run) of character clusters that touches `idx`, preferring the cluster that starts
+/// at `idx` and, on whitespace, the word just before it. Empty only for the empty text.
+pub fn word_at(text: &str, idx: usize) -> Range<usize> {
+    let b = boundaries(text);
+    if text.is_empty() {
+        return 0..0;
+    }
+    let class = |i: usize| {
+        let c = text[b[i]..b[i + 1]].chars().next().unwrap_or(' ');
+        if c.is_alphanumeric() || c == '_' || c == '\'' || c == '\u{2019}' {
+            1
+        } else if c.is_whitespace() {
+            0
+        } else {
+            2
+        }
+    };
+    let n = b.len() - 1;
+    let mut k = b.iter().rposition(|&x| x <= idx.min(text.len())).unwrap_or(0).min(n - 1);
+    // On whitespace, a word right before is the better guess than the gap itself.
+    if class(k) == 0 && k > 0 && class(k - 1) == 1 {
+        k -= 1;
+    }
+    let c = class(k);
+    let (mut lo, mut hi) = (k, k + 1);
+    while lo > 0 && class(lo - 1) == c {
+        lo -= 1;
+    }
+    while hi < n && class(hi) == c {
+        hi += 1;
+    }
+    b[lo]..b[hi]
+}
+
 /// Byte ranges of the lines `wrap` returns, with the current app's text engine.
 pub fn wrap_ranges(text: &str, width: f32, size: f32, bold: bool) -> Vec<Range<usize>> {
     with_engine(|e| e.wrap_ranges(text, width, size, bold))
@@ -592,6 +627,21 @@ pub fn tail_that_fits(text: &str, width: f32, size: f32, bold: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_at_picks_the_word_the_index_touches_and_prefers_the_word_before_a_gap() {
+        let t = "Kiln paints, it's 👍🏽 ok";
+        let w = |i: usize| &t[word_at(t, i)];
+        assert_eq!(w(0), "Kiln");
+        assert_eq!(w(2), "Kiln");
+        assert_eq!(w(4), "Kiln", "at the space after a word: that word");
+        assert_eq!(w(7), "paints");
+        assert_eq!(w(t.find(',').unwrap()), ",", "punctuation is its own run");
+        assert_eq!(w(t.find("it").unwrap() + 1), "it's", "an apostrophe stays inside a word");
+        assert_eq!(w(t.find('👍').unwrap()), "👍🏽", "an emoji cluster is one character");
+        assert_eq!(w(t.len()), "ok");
+        assert_eq!(word_at("", 0), 0..0);
+    }
 
     fn inter() -> TextEngine {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/fonts");

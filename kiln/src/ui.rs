@@ -4,12 +4,15 @@ use crate::a11y::{Live, Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
 use crate::gesture::{GestureInfo, Kinds};
-use crate::select::{SelOp, SelectableInfo, Selection};
+use crate::select::{region, SelOp, SelectableInfo, Selection};
 use crate::theme::{with_alpha, Theme};
 use std::collections::HashMap;
 
 pub use crate::text::{GLYPH_WIDTH, LINE_HEIGHT};
 pub const TAB_H: f32 = 56.0;
+/// Radius of a selection handle's knob and the side of the square that grabs it (points).
+const HANDLE_R: f32 = 6.0;
+const HANDLE_HIT: f32 = 44.0;
 
 /// Greedy word wrap with the app's text engine: real glyph metrics when the app provides a font
 /// (`App::fonts()`), else an approximate glyph width. Regular weight.
@@ -229,6 +232,8 @@ pub struct Ui<A> {
     pub gestures: Vec<GestureInfo>,
     /// The current selection (the runtime hands it in): a selectable text with this id draws it.
     pub selection: Option<Selection>,
+    /// A finger is moving the selection (long press hold or handle): the bubble is not drawn meanwhile.
+    pub sel_dragging: bool,
     /// Selectable texts built this frame (`selectable_paragraph`, `selectable_label`).
     pub selectables: Vec<SelectableInfo>,
     /// Counts hits and gesture regions as they are registered (their stacking order).
@@ -265,6 +270,7 @@ impl<A: Clone + PartialEq> Ui<A> {
             scrolls: Vec::new(),
             gestures: Vec::new(),
             selection: None,
+            sel_dragging: false,
             selectables: Vec::new(),
             order: 0,
             clips: Vec::new(),
@@ -374,11 +380,37 @@ impl<A: Clone + PartialEq> Ui<A> {
         n.selectable = true;
         n.selected_text = sel.as_ref().map(|r| s[r.clone()].to_string());
         self.nodes.push(n);
-        let mut info = SelectableInfo { id: id.to_string(), text: s.to_string(), rect: union, lines, visible: true, sel_rects, bubble: None };
+        // The runtime's own long press region (never reaches the app): it starts a selection at the touch.
+        self.gesture(&format!("{}{id}", region::TEXT), union, Kinds::LONG_PRESS);
+        let mut info = SelectableInfo { id: id.to_string(), text: s.to_string(), rect: union, lines, visible: true, sel_rects, bubble: None, boxes, size, bold, handles: Vec::new() };
+        if sel.is_some() {
+            info.handles = self.selection_handles(&info);
+        }
         if let Some(sel) = &sel {
-            info.bubble = self.selection_bubble(&info, sel.len() < s.len());
+            // While a finger drags the selection the bubble stays out of the way.
+            if !self.sel_dragging {
+                info.bubble = self.selection_bubble(&info, sel.len() < s.len());
+            }
         }
         self.selectables.push(info);
+    }
+
+    /// Draws the two handles of a selection (a knob on a stem below the start and the end of the highlight)
+    /// and registers a `GRAB` region of `HANDLE_HIT` points on each, so a touch on one moves that end and
+    /// no scroll area under it can take the touch. Returns the knobs' rectangles (start, end).
+    fn selection_handles(&mut self, info: &SelectableInfo) -> Vec<Rect> {
+        let (Some(first), Some(last)) = (info.sel_rects.first(), info.sel_rects.last()) else { return Vec::new() };
+        let accent = self.theme.accent;
+        let mut knobs = Vec::new();
+        for (name, x, line) in [(region::START, first.x, first), (region::END, last.right(), last)] {
+            let knob = Rect::new(x - HANDLE_R, line.bottom() + 1.0, HANDLE_R * 2.0, HANDLE_R * 2.0);
+            self.fill(Rect::new(x - 1.0, line.y, 2.0, line.h + 2.0), 1.0, accent);
+            self.fill(knob, HANDLE_R, accent);
+            let c = knob.center();
+            self.gesture(&format!("{name}{}", info.id), Rect::new(c.0 - HANDLE_HIT / 2.0, line.bottom() - 4.0, HANDLE_HIT, HANDLE_HIT), Kinds::GRAB);
+            knobs.push(knob);
+        }
+        knobs
     }
 
     /// Draws the Copy / Select All bubble for a selection and registers its two buttons. It sits above the
@@ -391,7 +423,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         // Inside the safe area and every scroll area the text sits in, or it would be clipped away.
         let bound = self.clips.iter().fold(self.safe, |b, c| b.intersect(c).unwrap_or(b));
         let x = (first.x + first.w / 2.0 - w / 2.0).clamp(bound.x + 4.0, (bound.right() - w - 4.0).max(bound.x + 4.0));
-        let (above, below) = (first.y - h - 6.0, last.bottom() + 6.0);
+        let (above, below) = (first.y - h - 6.0, last.bottom() + 2.0 * HANDLE_R + 8.0);
         let y = if above >= bound.y + 2.0 {
             above
         } else if below + h <= bound.bottom() - 2.0 {
