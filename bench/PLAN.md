@@ -105,7 +105,14 @@ for kiln and native. Only the kiln - native difference is claimed; no absolute t
   recording (6 Mbit/s encode, `input` JVM start) loads the phone equally for both; 1 to 3 of 30 taps per clip are not detected (2048 native
   29-30 of 30); `pointer_location` is switched off again after each run.
 
-**iOS (iPhone 15).** `scripts/touch_ios.py`, `native-ios/Sources/TouchProbe.swift` (compiled into the native app and, by
+- **Font check.** The hosts on `claude/host-update-366be5` draw with the bundled Inter font; `make-kiln-host.sh` now copies it into the
+  generated hosts when the example has `assets/fonts` (and builds a `counter` host). A kiln todo host built from that branch
+  (nothing else changed) and re-run for 5 interleaved A/B rounds on the A20 gave kiln - native -7.8 ms (-15.1 to -4.5), against -8.7 ms
+  (-15.3 to -6.4) without the font: the font does not change the touch result. **The other kiln numbers (janky frames, p95, CPU, memory,
+  cold start, iOS) were measured with the system font and have not been re-run with it; they are not rewritten here, treat them as
+  pre-font.** Those records are not in `results/` (the font run went to a scratch folder).
+
+**iOS.** `scripts/touch_ios.py`, `native-ios/Sources/TouchProbe.swift` (compiled into the native app and, by
 `make-kiln-host.sh`, into the kiln host copy; inert without the launch argument `-touchprobe 1`). The Mac cannot record an iPhone screen
 from a script (the camera permission that lists the phone as a capture device is not granted to the agent), so the probe runs in the app:
 - t0 = `UIEvent.timestamp` of the touch-up, seen in a `UIWindow.sendEvent` hook (the hardware event time, before any recogniser).
