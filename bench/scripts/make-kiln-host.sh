@@ -89,6 +89,14 @@ k = k.replace("        setContent { RustView(", """        val rows = intent.get
 open(kt, "w").write(k)
 PY
 
+# Gradle wrapper (the template has none): needs any Gradle install or cached distribution, like the skill's scaffold.sh.
+GRADLE="$(command -v gradle || ls -d "$HOME"/.gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle 2>/dev/null | tail -1 || true)"
+if [ -n "$GRADLE" ]; then
+  JAVA_HOME="$(/usr/libexec/java_home -v 21)" "$GRADLE" -p "$DEST/android" wrapper --gradle-version 8.13 --quiet >/dev/null 2>&1 || echo "gradle wrapper: failed" >&2
+else
+  echo "gradle wrapper: no Gradle found; copy android/gradlew from another project" >&2
+fi
+
 # Release builds must be installable: sign them with the debug key (benchmark only).
 sed -i '' 's|^    buildFeatures { compose = true }|    buildFeatures { compose = true }\n    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }|' "$DEST/android/app/build.gradle.kts"
 echo "$DEST"
