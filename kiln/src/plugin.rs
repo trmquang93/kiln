@@ -28,6 +28,17 @@ const LOG_CAP: usize = 200;
 const DESCRIBE_CALLS: usize = 20;
 /// Entries shown by the reflex `host` command.
 const HOST_SHOWN: usize = 50;
+/// How long after a native view stops being drawn the runtime tells the host to destroy it, in ms of
+/// the Rust clock. A view that comes back within the window (a re-render, a scroll) is never destroyed,
+/// so a fling does not churn views.
+pub const NATIVE_DESTROY_MS: u64 = 500;
+/// Wire ops of the native-view channel: the same envelope as every other plugin call.
+pub const OP_PROPS: &str = "native.props";
+pub const OP_CMD: &str = "native.cmd";
+pub const OP_DESTROY: &str = "native.destroy";
+/// Event names the native half sends back.
+pub const EV_EVENT: &str = "native.event";
+pub const EV_ERROR: &str = "native.error";
 /// Announcements kept for `describe()["announcements"]`.
 const ANNOUNCEMENTS_CAP: usize = 20;
 /// Polite announcements that may wait for the host at once (queue transport); older ones are dropped.
@@ -53,6 +64,33 @@ impl PluginCall {
     /// The arguments as JSON (`Null` if they are not valid JSON).
     pub fn value(&self) -> Value {
         serde_json::from_str(&self.json).unwrap_or(Value::Null)
+    }
+
+    // ---- native views (`native.props` / `native.cmd` / `native.destroy`) --------------------------
+
+    /// The native view this call is about (the `id` of the `ui.native` / `ui.widget` that placed it).
+    pub fn id(&self) -> String {
+        self.value()["id"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// The properties the view should show (`native.props`): a map's center, a video's url.
+    pub fn props(&self) -> Value {
+        self.value()["props"].clone()
+    }
+
+    /// The view kind (`native.props`), e.g. `"map"`; equal to `Widget::KIND`.
+    pub fn kind(&self) -> String {
+        self.value()["kind"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// The command of a `native.cmd`: `"fit"`, `"seek"`, `"play"`.
+    pub fn cmd(&self) -> String {
+        self.value()["name"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// The whole payload of a `native.cmd` (the fields beside `id` and `name`).
+    pub fn cmd_args(&self) -> Value {
+        self.value()
     }
 }
 
@@ -111,6 +149,33 @@ impl PluginEvent {
     /// A string field of the json (`ev.str("text")` of a clipboard reply).
     pub fn str(&self, key: &str) -> Option<String> {
         self.value()[key].as_str().map(str::to_string)
+    }
+
+    // ---- native views -----------------------------------------------------------------------------
+
+    /// The view a `native.event` came from (`""` for any other event).
+    pub fn native_id(&self) -> String {
+        self.value()["id"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// What happened inside the view (`native.event`'s `event`: `"moved"`, `"tap"`, `"ended"`).
+    pub fn native_name(&self) -> String {
+        self.value()["event"].as_str().unwrap_or_default().to_string()
+    }
+
+    /// The event's payload (`native.event`'s `data`); `Null` when there is none.
+    pub fn data(&self) -> Value {
+        self.value()["data"].clone()
+    }
+
+    /// Is this the runtime's own `native.event` from `view`?
+    pub fn is_native(&self, view: &str, event: &str) -> bool {
+        self.name == EV_EVENT && self.native_id() == view && self.native_name() == event
+    }
+
+    /// The message of a `native.error`.
+    pub fn native_error(&self) -> Option<String> {
+        (self.name == EV_ERROR).then(|| self.value()["error"].as_str().unwrap_or("the view could not be created").to_string())
     }
 }
 
@@ -172,6 +237,45 @@ impl Fake {
         ev.bytes = bytes;
         self.out.push(ev);
     }
+
+    // ---- native views -----------------------------------------------------------------------------
+
+    /// Answers a `native.props` call: the fake native half "created" the view and reports what it
+    /// shows. The default widget fake does this much (`Plugin::fake` for a kind in `widgets()`).
+    pub fn native_ready(&mut self, call: &PluginCall, state: Value) {
+        let id = call.id();
+        self.reply(call.token, json!({ "id": id, "state": state }));
+    }
+
+    /// A `native.event` from the view `view` (a fake map panning, a fake video reporting progress).
+    pub fn emit_native(&mut self, view: &str, event: &str, data: Value) {
+        self.push_native(view, event, data, Vec::new());
+    }
+
+    /// A `native.error`: the view could not be created or updated (the placeholder stays on screen).
+    /// The error rides in the event's own fields, next to `id`, so `PluginEvent::native_error` reads it
+    /// without unwrapping `data`.
+    pub fn native_failed(&mut self, view: &str, error: &str) {
+        self.out.push(PluginEvent::new(&self.ns, EV_ERROR, &json!({ "id": view, "event": "error", "error": error })));
+    }
+
+    fn push_native(&mut self, view: &str, event: &str, data: Value, bytes: Vec<u8>) {
+        let mut ev = PluginEvent::new(&self.ns, EV_EVENT, &json!({ "id": view, "event": event, "data": data }));
+        ev.bytes = bytes;
+        self.out.push(ev);
+    }
+}
+
+/// Runs a plugin's `fake` for a native-view call, filling in the default answer for a view kind the
+/// plugin declares: a plugin that lists a kind in `widgets()` but does not match on `native.props`
+/// still gets a created view (its state is the props it was given) instead of a hanging call.
+fn run_fake(p: &mut Box<dyn Plugin>, call: &PluginCall, fx: &mut Fake) {
+    p.fake(call, fx);
+    if call.op == OP_PROPS && fx.out.is_empty() {
+        // Nothing answered it: the view is "created" with the props as its state.
+        let (id, props) = (call.id(), call.props());
+        fx.reply(call.token, json!({ "id": id, "state": props }));
+    }
 }
 
 /// One plugin's Rust half. The native half (Swift / Kotlin) lives in the hosts; `fake` stands in for
@@ -195,6 +299,13 @@ pub trait Plugin: Send + 'static {
 
     /// Runs when the runtime is dropped.
     fn stop(&mut self) {}
+
+    /// The view kinds this plugin provides a native half for ("map", "video"). Empty (the default) for
+    /// a plugin that has no view. The runtime sends `native.*` calls for a slot of one of these kinds
+    /// only, and `describe()["natives"]` marks a slot of any other kind `"unknown"`.
+    fn widgets(&self) -> &'static [&'static str] {
+        &[]
+    }
 
     /// The headless native half: look at the call and `fx.reply` / `fx.fail` / `fx.emit`. Never answering
     /// leaves the call pending (answer it from the reflex CLI with `host reply <token>`).
@@ -265,6 +376,18 @@ impl Plugins {
 
     fn names(&self) -> Vec<&'static str> {
         self.list.iter().map(|p| p.ns()).collect()
+    }
+
+    /// Does a plugin `ns` exist and declare `kind` as one of its view kinds? Used before a
+    /// `native.props` call is queued: a slot whose namespace or kind is not provided is a wiring
+    /// mistake (reported by `describe()["natives"]`), not something to ask a host about.
+    pub(crate) fn provides(&self, ns: &str, kind: &str) -> bool {
+        self.get(ns).is_some_and(|p| p.widgets().contains(&kind))
+    }
+
+    /// The view kinds of the plugin `ns` (empty when there is no such plugin).
+    pub(crate) fn widget_kinds(&self, ns: &str) -> &'static [&'static str] {
+        self.get(ns).map(|p| p.widgets()).unwrap_or(&[])
     }
 }
 
@@ -410,7 +533,7 @@ pub struct LogEntry {
 }
 
 pub(crate) struct Host {
-    plugins: Plugins,
+    pub(crate) plugins: Plugins,
     transport: Transport,
     log: Vec<LogEntry>,
     seq: u64,
@@ -539,7 +662,7 @@ impl<A: App> Runtime<A> {
         }
     }
 
-    fn route_call(&mut self, call: PluginCall) {
+    pub(crate) fn route_call(&mut self, call: PluginCall) {
         let (now, value) = (self.now(), call.value());
         let known = self.host.plugins.get(&call.ns).is_some();
         self.host.record(now, LogDir::Call, &call.ns, &call.op, call.token, value, !known);
@@ -577,7 +700,7 @@ impl<A: App> Runtime<A> {
     fn run_fake(&mut self, call: &PluginCall) {
         let mut fx = Fake::new(&call.ns);
         if let Some(p) = self.host.plugins.find(&call.ns) {
-            p.fake(call, &mut fx);
+            run_fake(p, call, &mut fx);
         }
         self.host.inbox.extend(fx.out);
     }
@@ -603,6 +726,19 @@ impl<A: App> Runtime<A> {
                     self.paste_arrived(&field, &text);
                 }
                 continue;
+            }
+            // A view the host could not create: the placeholder stays, `describe()` shows why, and no
+            // `native.destroy` is owed for a view that never existed.
+            if ev.ns != "" && ev.name == EV_ERROR {
+                let id = ev.native_id().to_string();
+                if !id.is_empty() {
+                    self.native_dying.remove(&id);
+                    let error = ev.value()["error"].as_str().unwrap_or("the view could not be created").to_string();
+                    self.native_errors.insert(id.clone(), error);
+                    if let Some(v) = self.native_live.get_mut(&id) {
+                        v.ok = false;
+                    }
+                }
             }
             let mut cx = self.cx();
             self.app.on_host(ev, &mut cx);

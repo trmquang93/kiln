@@ -26,7 +26,7 @@ fn rect_json(r: Rect) -> Vec<f64> {
 
 /// One native view as `describe()["natives"]` shows it: where it goes, what it shows, and what an
 /// agent may do with it. `props` are the view's own properties, passed through untouched.
-fn native_json(n: &crate::native::NativeInfo) -> Value {
+fn native_json(n: &crate::native::NativeInfo, kinds: &[&'static str], error: Option<&str>) -> Value {
     let mut v = json!({
         "id": n.id,
         "ns": n.ns,
@@ -39,11 +39,14 @@ fn native_json(n: &crate::native::NativeInfo) -> Value {
         "interactive": n.interactive,
         "label": n.label,
         "props": n.props,
+        "drawn": n.visible.w > 0.0 && n.visible.h > 0.0,
     });
-    // `state` is the plugin's own report (a map's center, a video's position), filled in by the
-    // runtime from the plugin's `Plugin::state`-style widget state; `error` says the view failed to
-    // be created (see the `native.error` event).
-    v["drawn"] = json!(n.visible.w > 0.0 && n.visible.h > 0.0);
+    // A slot whose plugin (or kind) is not there is a wiring mistake an app can see: the placeholder
+    // stays and `status` says what is wrong, instead of a call going nowhere.
+    v["status"] = json!(if !kinds.contains(&n.kind.as_str()) { "unknown" } else { "ok" });
+    if let Some(e) = error {
+        v["error"] = json!(e);
+    }
     v
 }
 
@@ -183,7 +186,14 @@ impl<A: App> Runtime<A> {
             })
             .collect();
         let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
-        let natives: Vec<Value> = frame.natives.iter().map(native_json).collect();
+        let natives: Vec<Value> = frame
+            .natives
+            .iter()
+            .map(|n| {
+                let kinds = self.host.plugins.widget_kinds(&n.ns);
+                native_json(n, kinds, self.native_errors.get(&n.id).map(String::as_str))
+            })
+            .collect();
         let blocked = !self.host.blocking().is_empty();
         let mut out = json!({
             "screen": if blocked { "PluginError".to_string() } else { self.app.screen() },

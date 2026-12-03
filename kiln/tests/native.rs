@@ -47,7 +47,13 @@ impl Map {
 impl kiln::Widget for Map {
     const NS: &'static str = "maps";
     const KIND: &'static str = "map";
-    type Event = Value;
+    /// The plugin's own type. An app never sees the JSON envelope.
+    type Event = (f64, f64);
+
+    /// The typed parse of a `native.event`: the plugin crate owns the field names.
+    fn event(ev: &PluginEvent) -> Option<(f64, f64)> {
+        (ev.ns == "maps" && ev.is_native("m", "moved")).then(|| (ev.data()["lat"].as_f64().unwrap_or(0.0), ev.data()["lon"].as_f64().unwrap_or(0.0)))
+    }
 
     fn id(&self) -> &str {
         &self.id
@@ -315,4 +321,292 @@ fn the_placeholder_is_what_the_png_draws_and_the_slot_rect_is_where_the_host_wou
         std::fs::write(&path, img.to_png().unwrap()).unwrap();
         eprintln!("wrote {path}");
     }
+}
+
+// ---- phase 2: the widget channel (calls, events, the fake, the destroy timer) ---------------------------
+
+use kiln::plugin::{Fake, Plugin, PluginCall, PluginEvent, Plugins};
+use kiln::Widget;
+
+/// A map plugin: the Rust half of a widget, written the way a third-party crate would write it.
+/// `widgets()` is the one line that makes it a widget plugin.
+#[derive(Default)]
+struct MapPlugin {
+    /// `native.props` calls the fake answered.
+    pub props_calls: usize,
+    /// `native.destroy` calls the fake received.
+    pub destroys: usize,
+    /// `native.cmd` calls the fake received (the imperative half of the channel).
+    pub cmds: Vec<String>,
+    /// What the fake view reports as its own state (what the app's `describe` shows through `state`).
+    pub last_props: Value,
+}
+
+impl Plugin for MapPlugin {
+    fn ns(&self) -> &'static str {
+        "maps"
+    }
+
+    /// The view kinds this plugin provides a native half for.
+    fn widgets(&self) -> &'static [&'static str] {
+        &["map"]
+    }
+
+    /// The headless native half: "create" the view, remember its props, and report it panning on its
+    /// own - an event the app sees in `on_host`, exactly as it would from a real MKMapView.
+    fn fake(&mut self, call: &PluginCall, fx: &mut Fake) {
+        match call.op.as_str() {
+            kiln::plugin::OP_PROPS => {
+                self.props_calls += 1;
+                self.last_props = call.props();
+                fx.native_ready(call, json!({ "center": call.props()["center"], "source": "fake" }));
+                let id = call.id();
+                fx.emit_native(&id, "moved", json!({ "lat": 16.06, "lon": 108.21, "source": "fake" }));
+            }
+            kiln::plugin::OP_CMD => self.cmds.push(call.cmd()),
+            kiln::plugin::OP_DESTROY => self.destroys += 1,
+            _ => {}
+        }
+    }
+
+    fn state(&self) -> Value {
+        json!({ "props_calls": self.props_calls, "destroys": self.destroys, "last": self.last_props })
+    }
+
+    fn as_any(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+/// A widget plugin whose native half cannot create its view.
+struct Broken;
+
+impl Plugin for Broken {
+    fn ns(&self) -> &'static str {
+        "broken"
+    }
+    fn widgets(&self) -> &'static [&'static str] {
+        &["chart"]
+    }
+    fn fake(&mut self, call: &PluginCall, fx: &mut Fake) {
+        if call.op == kiln::plugin::OP_PROPS {
+            let id = call.id();
+            fx.native_failed(&id, "no chart library on this host");
+        }
+    }
+    fn as_any(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+/// The app under test: a map whose props the user can change, plus a chart slot that may fail.
+struct Widgets {
+    center: (f64, f64),
+    show_map: bool,
+    show_chart: bool,
+    /// What the app heard from the platform through the typed path.
+    pub moves: Vec<(f64, f64)>,
+    pub errors: Vec<String>,
+}
+
+impl App for Widgets {
+    type Action = Act;
+
+    fn new(_: &Env) -> Self {
+        Widgets { center: (16.05, 108.2), show_map: true, show_chart: false, moves: Vec::new(), errors: Vec::new() }
+    }
+
+    fn view(&self, ui: &mut Ui<Act>) {
+        if self.show_map {
+            let map = Map { id: "m".into(), center: self.center, touch: Touch::Native };
+            ui.widget(&map, SLOT);
+        }
+        if self.show_chart {
+            ui.native("c", "broken", "chart", kiln::Rect::new(20.0, 400.0, 200.0, 120.0), Value::Null, "Chart", Touch::Native);
+        }
+        ui.hit(kiln::Rect::new(16.0, 700.0, 120.0, 44.0), Act::Open);
+    }
+
+    fn update(&mut self, action: Act, cx: &mut Cx) {
+        if action == Act::Open {
+            // New center (one more `native.props`) plus an imperative command, in one call.
+            self.center = (16.10, 108.30);
+            cx.plugin("maps").notify(kiln::plugin::OP_CMD, json!({ "id": "m", "name": "fit", "bounds": [1, 2, 3, 4] }));
+        }
+    }
+
+    fn action_id(a: &Act) -> String {
+        match a {
+            Act::Open => "Open".into(),
+            Act::Back => "Back".into(),
+            Act::Scroll => "Scroll".into(),
+        }
+    }
+
+    fn parse_action(id: &str) -> Option<Act> {
+        match id {
+            "Open" => Some(Act::Open),
+            "Back" => Some(Act::Back),
+            "Scroll" => Some(Act::Scroll),
+            _ => None,
+        }
+    }
+
+    /// The typed path an app writes: the plugin's own event type, never the JSON envelope.
+    fn on_host(&mut self, ev: PluginEvent, _cx: &mut Cx) -> bool {
+        if let Some(e) = Map::event(&ev) {
+            self.moves.push(e);
+            return true;
+        }
+        if let Some(err) = ev.native_error() {
+            self.errors.push(err);
+            return true;
+        }
+        false
+    }
+
+    fn plugins() -> Plugins {
+        Plugins::none().with(MapPlugin::default()).with(Broken)
+    }
+}
+
+fn widgets(size: usize) -> Runtime<Widgets> {
+    let (w, h, i) = SIZES[size];
+    let mut rt = Runtime::<Widgets>::new("");
+    rt.resize(w, h, i);
+    rt
+}
+
+#[test]
+fn a_view_created_by_the_fake_answers_native_props_once_and_sends_its_events_to_the_app() {
+    for size in 0..3 {
+        let mut rt = widgets(size);
+        // The first frame creates the view: one `native.props` carrying the widget's own props.
+        let d = ls(&mut rt);
+        assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 1, "size {size}: one create");
+        assert_eq!(rt.plugin::<MapPlugin>().unwrap().last_props, json!({ "center": [16.05, 108.2], "zoom": 12 }));
+        // The props travelled in the frame's slot too, so a host and describe agree.
+        assert_eq!(d["natives"][0]["props"], json!({ "center": [16.05, 108.2], "zoom": 12 }));
+        assert_eq!(d["natives"][0]["status"], "ok");
+        // The fake view reported a move: the app heard it as its own type.
+        assert_eq!(rt.app.moves, [(16.06, 108.21)], "size {size}: the typed event reached the app");
+        // Unchanged props: no further call, however many frames go by.
+        for _ in 0..5 {
+            rt.frame();
+        }
+        assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 1, "size {size}: unchanged props cost nothing");
+    }
+}
+
+#[test]
+fn changed_props_send_exactly_one_more_native_props_and_a_command_goes_out_as_native_cmd() {
+    let mut rt = widgets(0);
+    ls(&mut rt);
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 1);
+    // A tap that changes the center: one more props call, and the imperative command with it.
+    let ok: Value = serde_json::from_str(&rt.perform("Open")).unwrap();
+    assert_eq!(ok["ok"], true, "{ok}");
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 2, "exactly one more");
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().last_props["center"], json!([16.10, 108.30]));
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().cmds, ["fit"], "the command went out as native.cmd");
+    // The log shows the call round trip an agent reads.
+    let names: Vec<String> = rt.host_log().iter().filter(|e| e.ns == "maps").map(|e| e.name.clone()).collect();
+    assert!(names.iter().filter(|n| n.as_str() == kiln::plugin::OP_PROPS).count() == 2, "{names:?}");
+    assert!(names.contains(&kiln::plugin::OP_CMD.to_string()), "{names:?}");
+    // A frame later with nothing changed: still two.
+    rt.frame();
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 2, "and then nothing");
+}
+
+#[test]
+fn a_view_that_stops_being_drawn_is_destroyed_after_500_ms_of_the_rust_clock() {
+    let mut rt = widgets(0);
+    rt.clock.set(1000);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 1);
+    // The app stops drawing the map: the view is not destroyed at once.
+    rt.app.show_map = false;
+    rt.clock.set(1100);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().destroys, 0, "the view is kept for a moment");
+    // Drawing it again inside the window cancels the destroy: a re-render never churns views.
+    rt.app.show_map = true;
+    rt.clock.set(1400);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().destroys, 0);
+    // Gone for good, now past the deadline.
+    rt.app.show_map = false;
+    rt.clock.set(1500);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().destroys, 0, "the timer starts when it stops being drawn");
+    rt.clock.set(1900);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().destroys, 0, "400 ms: not yet");
+    rt.clock.set(2001);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().destroys, 1, "500 ms after the last frame that drew it");
+    // And a view that comes back afterwards is created again, exactly once.
+    rt.app.show_map = true;
+    rt.clock.set(2100);
+    rt.frame();
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 2, "a new view for the new appearance");
+    assert_eq!(rt.slots().len(), 1);
+}
+
+#[test]
+fn a_view_the_native_half_cannot_create_keeps_the_placeholder_and_says_why_in_describe() {
+    let mut rt = widgets(0);
+    rt.app.show_chart = true;
+    let d = ls(&mut rt);
+    // The slot is still placed (the placeholder shows) and the error is attached to it.
+    let chart = d["natives"].as_array().unwrap().iter().find(|n| n["id"] == "c").expect("the chart slot");
+    assert_eq!(chart["status"], "ok", "the kind is provided by the plugin");
+    assert_eq!(chart["error"], "no chart library on this host");
+    assert_eq!(chart["live"], true, "the placeholder stays; only the real view is missing");
+    assert_eq!(rt.app.errors, ["no chart library on this host"], "and the app was told");
+    // A slot whose plugin is not registered at all (or does not provide the kind) is a wiring mistake
+    // an app can see without a device: the placeholder stays and `status` says "unknown".
+    let mut rt = unknown_kind();
+    let d = ls(&mut rt);
+    let n = &d["natives"][0];
+    assert_eq!(n["status"], "unknown", "{d}");
+    assert_eq!(n["live"], true, "the placeholder is still drawn");
+    assert_eq!(rt.plugin::<MapPlugin>().unwrap().props_calls, 0, "and no call went out for it");
+}
+
+/// An app whose slot names a namespace that has no plugin (and a kind nobody provides).
+struct NoPlugin;
+
+impl App for NoPlugin {
+    type Action = Act;
+    fn new(_: &Env) -> Self {
+        NoPlugin
+    }
+    fn view(&self, ui: &mut Ui<Act>) {
+        ui.native("ghost", "nowhere", "ghost", SLOT, json!({}), "Ghost", Touch::Native);
+        // A registered plugin, but a kind it does not provide.
+        ui.native("wrong", "maps", "video", kiln::Rect::new(20.0, 400.0, 120.0, 80.0), Value::Null, "Not a map", Touch::Native);
+    }
+    fn update(&mut self, _: Act, _: &mut Cx) {}
+    fn action_id(a: &Act) -> String {
+        match a {
+            Act::Open => "Open".into(),
+            Act::Back => "Back".into(),
+            Act::Scroll => "Scroll".into(),
+        }
+    }
+    fn parse_action(_: &str) -> Option<Act> {
+        None
+    }
+    fn plugins() -> Plugins {
+        Plugins::none().with(MapPlugin::default())
+    }
+}
+
+fn unknown_kind() -> Runtime<NoPlugin> {
+    let mut rt = Runtime::<NoPlugin>::new("");
+    rt.resize(393.0, 852.0, Insets::default());
+    rt
 }

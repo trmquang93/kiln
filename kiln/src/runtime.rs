@@ -6,13 +6,14 @@ use crate::draw::{Dir, DrawCmd, Edit, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
 use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
 use crate::native::{NativeInfo, NativeSlot};
-use crate::plugin::{Haptic, Host};
+use crate::plugin::{Haptic, Host, PluginCall, NATIVE_DESTROY_MS, OP_DESTROY, OP_PROPS};
+use serde_json::{json, Value};
 use crate::theme::Theme;
 use crate::a11y::{Live, Node};
 use std::ops::Range;
 use crate::select::{floor_boundary, region, Caret, SelOp, SelectableInfo, Selection};
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Finger travel (points, straight-line distance) before a touch is more than a tap and the gesture
 /// arena picks its winner. Points are about the same physical size on every screen, so the slop is
@@ -312,6 +313,29 @@ pub struct Runtime<A: App> {
     /// `describe()["native_warnings"]`. Empty for a zero-slot frame, so apps without natives are
     /// unaffected.
     pub(crate) native_warnings: Vec<String>,
+    /// The native views the platform currently holds, by slot id: what the frame drew them with. A
+    /// view whose props change (a new center, a new url) gets one `native.props`; one that stopped
+    /// being drawn starts the destroy timer. Empty for an app without natives, so a zero-slot frame
+    /// does no work at all.
+    pub(crate) native_live: BTreeMap<String, NativeView>,
+    /// `native.destroy` calls waiting for their deadline: id -> the Rust-clock ms at which the view
+    /// stops being worth keeping (see `NATIVE_DESTROY_MS`). The app may draw it again before then, so
+    /// the call is emitted from `poll_native_destroy`, never carried in a frame.
+    pub(crate) native_dying: BTreeMap<String, u64>,
+    /// Views the host reported it could not create (`native.error`), by id: the placeholder stays and
+    /// `describe()["natives"][i]["error"]` says what happened.
+    pub(crate) native_errors: BTreeMap<String, String>,
+}
+
+/// A native view the platform holds, as the last frame described it.
+#[derive(Clone)]
+pub(crate) struct NativeView {
+    pub(crate) ns: String,
+    pub(crate) kind: String,
+    /// The props the view was last told about, compared by value: unchanged props cost no call.
+    pub(crate) props: Value,
+    /// Whether the second half declared this kind and accepted the create (a `native.error` clears it).
+    pub(crate) ok: bool,
 }
 
 /// What a finger that owns a selection gesture is doing (the runtime's own gesture regions, `select::region`).
@@ -351,6 +375,9 @@ impl<A: App> Runtime<A> {
             sel_drag: None,
             sel_cache: None,
             native_warnings: Vec::new(),
+            native_live: BTreeMap::new(),
+            native_dying: BTreeMap::new(),
+            native_errors: BTreeMap::new(),
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
         }
     }
@@ -525,6 +552,7 @@ impl<A: App> Runtime<A> {
     /// again with the corrected offset, so the one returned is never a frame that is about to change.
     pub fn frame(&mut self) -> Frame<A::Action> {
         self.poll();
+        self.poll_native_destroy();
         self.deliver_events();
         let mut passes = 0;
         loop {
@@ -563,6 +591,62 @@ impl<A: App> Runtime<A> {
                 }
             })
             .collect()
+    }
+
+    /// Turns this frame's slots into the plugin calls a host needs: `native.props` when a view first
+    /// appears or its properties change, and the start (or cancellation) of the destroy timer when a
+    /// view stops being drawn. Nothing is emitted for a view that is unchanged, so an idle frame with
+    /// live views costs nothing and a frame with no natives at all never enters this function.
+    fn sync_native_views(&mut self, natives: &[NativeInfo]) {
+        let now = self.now();
+        let mut calls: Vec<PluginCall> = Vec::new();
+        let drawn: Vec<&NativeInfo> = natives.iter().filter(|n| n.visible.w > 0.0 && n.visible.h > 0.0).collect();
+        for n in &drawn {
+            // A view of a kind this plugin does not provide is a wiring mistake, not a call.
+            let provides = self.host.plugins.provides(&n.ns, &n.kind);
+            if !provides {
+                continue;
+            }
+            let props = n.props.clone();
+            let unchanged = self.native_live.get(&n.id).is_some_and(|v| v.props == props && v.ns == n.ns && v.kind == n.kind);
+            // Drawing it again cancels a pending destroy: a re-render or a scroll never churns views.
+            self.native_dying.remove(&n.id);
+            if unchanged {
+                continue;
+            }
+            calls.push(native_call(&n.ns, OP_PROPS, &json!({ "id": n.id, "kind": n.kind, "props": props })));
+            self.native_live.insert(n.id.clone(), NativeView { ns: n.ns.clone(), kind: n.kind.clone(), props, ok: true });
+        }
+        // Views that are no longer drawn (or are scrolled fully out) die `NATIVE_DESTROY_MS` later.
+        let live: Vec<String> = drawn.iter().map(|n| n.id.clone()).collect();
+        let gone: Vec<String> = self.native_live.keys().filter(|id| !live.contains(id)).cloned().collect();
+        for id in gone {
+            self.native_dying.entry(id.clone()).or_insert(now + NATIVE_DESTROY_MS);
+        }
+        for call in calls {
+            self.route_call(call);
+        }
+        // A pending destroy keeps the host ticking, so the runtime sees its deadline without a frame
+        // of its own (the hosts already draw while `is_animating`).
+        if let Some(at) = self.native_dying.values().min() {
+            self.busy_until = self.busy_until.max(*at + 1);
+        }
+    }
+
+    /// Emits the `native.destroy` of every view whose deadline has passed and forgets it. Called at
+    /// the top of `frame()`, next to the long press poll.
+    fn poll_native_destroy(&mut self) {
+        if self.native_dying.is_empty() {
+            return;
+        }
+        let now = self.now();
+        let due: Vec<String> = self.native_dying.iter().filter(|(_, at)| now >= **at).map(|(id, _)| id.clone()).collect();
+        for id in due {
+            self.native_dying.remove(&id);
+            if let Some(view) = self.native_live.remove(&id) {
+                self.route_call(native_call(&view.ns, OP_DESTROY, &json!({ "id": id })));
+            }
+        }
     }
 
     /// Warnings a native slot raises: kiln drawn *inside* a live slot is overdrawn by the host's view
@@ -694,6 +778,12 @@ impl<A: App> Runtime<A> {
             drop_covered_hits(&natives, &mut hits);
             self.native_overdraw(&natives, &ui.cmds)
         };
+        // Props and lifecycle travel as ordinary plugin calls, never inside a frame: a view that
+        // appeared (or changed what it shows) gets one `native.props`, one that stopped being drawn
+        // starts the destroy timer. A frame with no natives and no live view does nothing here.
+        if !natives.is_empty() || !self.native_live.is_empty() || !self.native_dying.is_empty() {
+            self.sync_native_views(&natives);
+        }
         (Frame { cmds: ui.cmds, hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables, natives }, again)
     }
 
@@ -1462,6 +1552,12 @@ impl<A: App> Runtime<A> {
     pub fn viewport(&self) -> Rect {
         Rect::new(0.0, 0.0, self.width, self.height)
     }
+}
+
+/// One call of the native-view channel (`native.props` / `native.cmd` / `native.destroy`): the same
+/// envelope as every other plugin call, with the view id and the payload in the json.
+pub(crate) fn native_call(ns: &str, op: &str, args: &Value) -> crate::plugin::PluginCall {
+    crate::plugin::PluginCall { ns: ns.to_string(), op: op.to_string(), token: 0, json: args.to_string(), bytes: Vec::new() }
 }
 
 /// Drops the hits a live interactive native slot covers: the host's view is above the canvas, so the
