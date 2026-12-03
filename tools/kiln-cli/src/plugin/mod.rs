@@ -55,11 +55,37 @@ pub const KIT_VERSION: &str = "0.1.0";
 /// What is missing before a plugin can resolve the kit, or `None` once it is published. The kit is not on any registry
 /// yet, so a plugin's `Package.swift` / `build.gradle.kts` cannot fetch it: `plugin new` and `plugin publish` say so.
 /// Reported once the project publishes it (that day both halves resolve and this returns `None`).
+///
+/// The Swift half is confirmed with a read-only `git ls-remote`; the Maven half cannot be checked without uploading,
+/// so a released tag is taken as the release having happened, and Maven Central is named in the message rather than
+/// probed (a POM can 404 for minutes after an accepted upload).
 pub fn unpublished() -> Option<String> {
+    // Test hook (documented in docs/plugins.md for the tests of kiln itself): play the released tag in an offline test.
+    let released = match std::env::var("KILN_KIT_TAGS") {
+        Ok(tags) if !tags.is_empty() => tags.contains(&format!("refs/tags/v{KIT_VERSION}")),
+        _ => kit_tag_exists(),
+    };
+    if released {
+        return None;
+    }
     Some(format!(
         "the plugin kit is not published: {} is not tagged with a {KIT_VERSION} release of KilnPluginKit and {KIT_MAVEN}:{KIT_VERSION} is not on Maven Central. Until then this plugin does not resolve the kit outside an app (inside an app the app's own ios/KilnPluginKit and android/kiln-plugin-kit replace it). Who publishes it: the kiln maintainer, by tagging the kit's version in {} and publishing {}:{}",
         KIT_SWIFT_URL, KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION
     ))
+}
+
+/// Whether the kit's release tag is on the remote, read-only: `git ls-remote --tags` prints nothing when it is not.
+/// An unreachable remote (offline, no git) counts as unpublished, so the honest message is what a plugin author sees.
+fn kit_tag_exists() -> bool {
+    std::process::Command::new("git")
+        .args([
+            "ls-remote",
+            "--tags",
+            KIT_SWIFT_URL,
+            &format!("refs/tags/v{KIT_VERSION}"),
+        ])
+        .output()
+        .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
 }
 
 /// The owner of a repository or Maven coordinate still left at a placeholder, or `None` when it names someone real.
