@@ -38,6 +38,8 @@ pub enum Action {
     /// What a tap in the web view does, without a finger (agents and tests).
     Tap,
     Reset,
+    /// Show or hide the web view on the home page (the view is destroyed 500 ms after it leaves, created again when it returns).
+    Web,
 }
 
 pub struct NativeApp {
@@ -46,6 +48,8 @@ pub struct NativeApp {
     pub taps: u32,
     /// The text field (the keyboard test).
     pub note: String,
+    /// Is the web view part of the home page? (off = the same page with no native view: the frame-cost baseline).
+    pub web: bool,
     /// Every `webview` event the app heard, `id:event`.
     pub seen: Vec<String>,
 }
@@ -56,7 +60,7 @@ impl App for NativeApp {
     type Action = Action;
 
     fn new(_: &Env) -> Self {
-        NativeApp { nav: Nav::new(Screen::Home), taps: 0, note: String::new(), seen: Vec::new() }
+        NativeApp { nav: Nav::new(Screen::Home), taps: 0, note: String::new(), web: true, seen: Vec::new() }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -74,6 +78,7 @@ impl App for NativeApp {
             }
             Action::Tap => self.taps += 1,
             Action::Reset => self.taps = 0,
+            Action::Web => self.web = !self.web,
         }
     }
 
@@ -118,6 +123,7 @@ impl App for NativeApp {
             "back" => Action::Back,
             "tap" => Action::Tap,
             "reset" => Action::Reset,
+            "web" => Action::Web,
             _ => return None,
         })
     }
@@ -130,21 +136,23 @@ impl App for NativeApp {
     }
 
     fn state(&self) -> Value {
-        json!({ "taps": self.taps, "note": self.note, "depth": self.nav.depth(), "seen": self.seen })
+        json!({ "taps": self.taps, "note": self.note, "web": self.web, "depth": self.nav.depth(), "seen": self.seen })
     }
 }
 
 impl NativeApp {
     fn home(&self, ui: &mut Ui<Action>) {
         let area = ui.safe.inset(16.0);
-        ui.scroll_area("page", area, 1100.0, |ui, content| {
+        ui.scroll_area("page", area, 1200.0, |ui, content| {
             let mut col = column()
                 .gap(12.0)
                 .child(item("title").h(36.0))
                 .child(item("count").h(32.0))
-                .child(row().h(48.0).gap(10.0).child(item("open").grow(1.0)).child(item("reset").grow(1.0)))
+                .child(row().h(48.0).gap(10.0).child(item("open").grow(1.0)).child(item("reset").grow(1.0)).child(item("web_btn").grow(1.0)))
                 .child(item("note").h(48.0))
-                .child(item("web").h(240.0));
+                // Tall on purpose: with the keyboard up the page's visible area ends above the view's bottom edge, so the
+                // view must be clipped there (the evidence for "follows the keyboard").
+                .child(item("web").h(380.0));
             for i in 0..5 {
                 col = col.child(item(&format!("row{i}")).h(56.0));
             }
@@ -153,8 +161,11 @@ impl NativeApp {
             ui.label(&format!("Taps: {}", self.taps), l["count"], 20.0, true);
             ui.button(l["open"], "Open", ButtonKind::Primary, Action::Open);
             ui.button(l["reset"], "Reset", ButtonKind::Secondary, Action::Reset);
+            ui.button(l["web_btn"], if self.web { "Hide web" } else { "Show web" }, ButtonKind::Secondary, Action::Web);
             ui.text_field(NOTE, l["note"], &self.note, "Type here");
-            ui.widget(&Web::new("web").html(PAGE).named("Web view: counter"), l["web"]);
+            if self.web {
+                ui.widget(&Web::new("web").html(PAGE).named("Web view: counter"), l["web"]);
+            }
             let muted = ui.theme.muted;
             for i in 0..5 {
                 ui.muted(&format!("Row {i}: below the web view, scrolls with it"), l[format!("row{i}").as_str()], 15.0);

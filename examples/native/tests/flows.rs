@@ -136,3 +136,19 @@ fn the_text_field_and_the_page_do_not_disturb_each_other() {
     assert_eq!(d["state"]["note"], "hi");
     assert_eq!(d["state"]["taps"], 1);
 }
+
+#[test]
+fn hiding_the_web_view_removes_the_slot_and_destroys_the_view_and_showing_it_creates_it_again() {
+    let a = host(0);
+    a.scene();
+    assert_eq!(ops(&a.take_calls()), ["webview.native.props"]);
+    assert!(a.perform("Web").contains("\"ok\":true"));
+    assert!(slots(&a).is_empty(), "no slot, no view: the baseline page has no native view at all");
+    // describe() settles the Rust clock, so the 500 ms destroy timer is due.
+    let d = ls(&a);
+    assert_eq!(d["natives"].as_array().unwrap().len(), 0);
+    assert_eq!(ops(&a.take_calls()), ["webview.native.destroy"]);
+    assert!(a.perform("Web").contains("\"ok\":true"));
+    a.scene();
+    assert_eq!(ops(&a.take_calls()), ["webview.native.props"], "a new view for the returning slot");
+}
