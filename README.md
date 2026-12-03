@@ -193,6 +193,20 @@ positions. The cargo feature `shaping` (default) is the size cost: `todo`'s arm6
 (+0.5 MB; 0.99 to 1.44 MB size-optimised, stripped, LTO). `kiln = { default-features = false }` drops it (+4% over the
 old library) and every app is then measured approximately.
 
+**Selectable text.** `ui.selectable_paragraph(id, text, rect, size, color)` and `ui.selectable_label(id, text, rect, size, bold)`
+are opt-in (a plain `paragraph` / `label` stays untouched) and need a stable id. The runtime keeps ONE selection (per
+widget, never across widgets): byte offsets on character (grapheme cluster) boundaries, so an emoji with a skin tone or a
+combined accent is never cut. A selection is checked every frame: the widget gone or its text changed clears it, a
+rotation or scroll lays the highlight out again. The widget's call draws the highlight (one rounded rect per line and
+per direction run, behind the text) and, while a selection exists, a Rust-drawn bubble with **Copy** and **Select All**
+(`Selection:Copy`, `Selection:SelectAll`; its hit regions are registered in the same call, so drawn = tappable =
+listed). Copy runs `cx.copy(text)` (the `clipboard` plugin), ends the selection and announces "Copied"; a tap anywhere else
+ends it (the tap still happens). Agents: `select <id>` (all), `select <id> <start> <end>` (bytes, backwards allowed),
+`select <id> "substring"`, `deselect`, `do Select:<id>`, `do Selection:Copy`; `describe()["selection"]` is
+`{id, start, end, backwards, text, rects, bubble, visible}` where `rects` are exactly the highlight rects drawn;
+nodes get `selectable` and `selected_text`. Not built yet: starting by long press, handles, text-field selection.
+The engine pieces (`text.rs`): `wrap_ranges`, `spans`, `caret_x`, `index_at`, `boundaries`.
+
 ## Text input
 
 `ui.text_field(id, rect, &value, placeholder)`: the app owns the string and edits it in `App::on_input(field, Input, cx)`
@@ -282,7 +296,7 @@ Rust clock) or `reflex -c announcements`.
 Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views lay invisible native elements over the
 canvas from it, only while VoiceOver / TalkBack is on (debug aid for the simulator and emulator, which have neither: iOS
 launch argument `-kilnA11y`, Android `--ez kilnA11y true`). A plain struct, not `accesskit`: it is a large dependency with
-no iOS adapter, and hosts only need a flat list. Not built: selectable text (long press, handles, copy).
+no iOS adapter, and hosts only need a flat list. Selectable text is in the Text section; the hosts do not map `selectable` to a native "Select text" action yet.
 
 ## Navigation
 
@@ -383,7 +397,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
 1. **One copy of the font.** The hosts bundle the font file, hand it to `UiApp::set_fonts` and paint with it (see Text), so
    the font is in the app twice if an app also embeds it with `App::fonts()`. Left: a way for the host to take the bytes from
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
-2. Selectable text (long press, handles, copy, text-field selection). Paragraph-level accessibility elements and
+2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); left: long press to start, handles, text-field selection. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
 3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).
