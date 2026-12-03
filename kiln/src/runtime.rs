@@ -1591,4 +1591,188 @@ mod tests {
         r.frame();
         assert_eq!(r.scroll_offset("l"), 0.0);
     }
+
+    // ---- long press and drag regions in the arena ---------------------------------------------------
+
+    /// Regions on a 300 x 600 screen, in registration order (the later one is on top where they overlap):
+    /// `row` (a `hit_long`: tap 1, long 101) at (0,0,300,100); `under` (LONG_PRESS gesture) at (0,200,300,100)
+    /// then `over_tap` (a `hit_long`: tap 2, long 102) inside it at (0,200,150,100); a `hit_long` (tap 3,
+    /// long 103) at (0,320,300,100) then `over` (LONG_PRESS gesture) inside it at (150,320,150,100); a
+    /// scroll area `s` (0,440,300,100, content 300) with `drag_in` (DRAG, 40x40) inside and `drag_out`
+    /// (DRAG, 300x140) around it; `grab` (GRAB) at (0,560,40,40).
+    struct Arena {
+        acts: Vec<u32>,
+        events: Vec<(String, GestureEvent)>,
+    }
+
+    impl App for Arena {
+        type Action = u32;
+        fn new(_: &Env) -> Self {
+            Arena { acts: vec![], events: vec![] }
+        }
+        fn view(&self, ui: &mut Ui<u32>) {
+            ui.hit_long(Rect::new(0.0, 0.0, 300.0, 100.0), 1, 101);
+            ui.gesture("under", Rect::new(0.0, 200.0, 300.0, 100.0), Kinds::LONG_PRESS);
+            ui.hit_long(Rect::new(0.0, 200.0, 150.0, 100.0), 2, 102);
+            ui.hit_long(Rect::new(0.0, 320.0, 300.0, 100.0), 3, 103);
+            ui.gesture("over", Rect::new(150.0, 320.0, 150.0, 100.0), Kinds::LONG_PRESS);
+            ui.gesture("drag_out", Rect::new(0.0, 430.0, 300.0, 140.0), Kinds::DRAG);
+            ui.hscroll_area("s", Rect::new(0.0, 440.0, 300.0, 100.0), 600.0, |ui, c| {
+                ui.gesture("drag_in", Rect::new(c.x, c.y, 40.0, 40.0), Kinds::DRAG);
+            });
+            ui.gesture("grab", Rect::new(0.0, 560.0, 40.0, 40.0), Kinds::GRAB);
+        }
+        fn update(&mut self, a: u32, _: &mut Cx) {
+            self.acts.push(a);
+        }
+        fn on_gesture(&mut self, id: &str, e: GestureEvent, _: &mut Cx) -> bool {
+            self.events.push((id.to_string(), e));
+            true
+        }
+        fn action_id(a: &u32) -> String {
+            format!("A:{a}")
+        }
+        fn parse_action(id: &str) -> Option<u32> {
+            id.strip_prefix("A:")?.parse().ok()
+        }
+    }
+
+    fn arena() -> Runtime<Arena> {
+        let mut r = Runtime::<Arena>::new("");
+        r.resize(300.0, 600.0, Insets::default());
+        r.clock.set(1000);
+        r.frame();
+        r
+    }
+
+    fn medium_haptics<A: App>(r: &mut Runtime<A>) -> usize {
+        r.plugin::<crate::plugin::Haptics>().unwrap().played.iter().filter(|h| **h == Haptic::Medium).count()
+    }
+
+    #[test]
+    fn a_long_press_is_due_at_exactly_down_plus_500_ms_and_fires_once() {
+        let mut r = arena();
+        r.pointer(Phase::Down, 150.0, 50.0);
+        assert_eq!(r.busy_until, 1501, "hosts tick frames until the frame that polls it");
+        r.clock.set(1499);
+        r.frame();
+        assert!(r.app.acts.is_empty());
+        r.clock.set(1500);
+        r.frame();
+        r.frame();
+        r.pointer(Phase::Move, 151.0, 50.0);
+        r.clock.set(9000);
+        r.frame();
+        r.pointer(Phase::Up, 151.0, 50.0);
+        assert_eq!((r.app.acts.clone(), r.long_presses, medium_haptics(&mut r)), (vec![101], 1, 1), "once, no tap, one medium haptic");
+    }
+
+    #[test]
+    fn leaving_the_slop_kills_the_long_press_for_good_even_if_the_finger_comes_back() {
+        let mut r = arena();
+        r.pointer(Phase::Down, 150.0, 50.0);
+        r.clock.set(1100);
+        r.pointer(Phase::Move, 150.0, 62.0); // 12 pt: nothing scrolls here, the sequence stays open
+        r.pointer(Phase::Move, 150.0, 50.0); // back where it started
+        r.clock.set(1700);
+        r.frame();
+        r.pointer(Phase::Up, 150.0, 50.0);
+        assert_eq!((r.app.acts.clone(), r.long_presses), (vec![1], 0), "it ends as the tap an open sequence is");
+    }
+
+    #[test]
+    fn the_innermost_long_press_region_wins_whatever_kind_it_is() {
+        let mut r = arena();
+        // A hit_long registered after a gesture region on top of it: the hit's action.
+        r.pointer(Phase::Down, 50.0, 250.0);
+        r.clock.set(1500);
+        r.frame();
+        r.pointer(Phase::Up, 50.0, 250.0);
+        assert_eq!((r.app.acts.clone(), r.app.events.len()), (vec![102], 0));
+        // Outside the hit, the gesture region under it.
+        r.clock.set(2000);
+        r.pointer(Phase::Down, 250.0, 250.0);
+        r.clock.set(2500);
+        r.frame();
+        r.pointer(Phase::Up, 250.0, 250.0);
+        assert!(matches!(r.app.events.as_slice(), [(id, GestureEvent::LongPress { x, y }), (_, GestureEvent::HoldEnd { .. })] if id == "under" && (*x, *y) == (250.0, 250.0)));
+        // A gesture region registered after a hit_long, on top of it: the region.
+        r.clock.set(3000);
+        r.pointer(Phase::Down, 200.0, 370.0);
+        r.clock.set(3500);
+        r.frame();
+        r.pointer(Phase::Up, 200.0, 370.0);
+        assert!(matches!(r.app.events.get(2), Some((id, GestureEvent::LongPress { .. })) if id == "over"), "{:?}", r.app.events);
+        assert_eq!(r.app.acts, vec![102], "the hit_long below it did not fire, nor did its tap");
+        // Beside the region, the hit_long.
+        r.clock.set(4000);
+        r.pointer(Phase::Down, 50.0, 370.0);
+        r.clock.set(4500);
+        r.frame();
+        r.pointer(Phase::Up, 50.0, 370.0);
+        assert_eq!(r.app.acts, vec![102, 103]);
+    }
+
+    #[test]
+    fn a_drag_region_and_a_scroll_area_compete_by_nesting() {
+        let mut r = arena();
+        // `drag_in` (40 x 40) is inside the area `s`: it is the innermost, so it claims the move.
+        r.pointer(Phase::Down, 20.0, 460.0);
+        r.pointer(Phase::Move, 20.0, 440.0);
+        r.pointer(Phase::Move, 20.0, 400.0);
+        r.pointer(Phase::Up, 20.0, 400.0);
+        assert!(matches!(r.app.events.first(), Some((id, GestureEvent::DragStart { .. })) if id == "drag_in"));
+        // Past `drag_in`, still in `s` and inside the bigger `drag_out`: `s` (smaller) scrolls on its axis ...
+        r.app.events.clear();
+        r.pointer(Phase::Down, 250.0, 500.0);
+        r.pointer(Phase::Move, 200.0, 502.0);
+        r.pointer(Phase::Move, 150.0, 502.0);
+        r.pointer(Phase::Up, 150.0, 502.0);
+        assert!(r.app.events.is_empty(), "{:?}", r.app.events);
+        assert_eq!(r.scroll_offset("s"), 100.0);
+        // ... and on the axis it cannot scroll, the region around it claims the move.
+        r.pointer(Phase::Down, 250.0, 500.0);
+        r.pointer(Phase::Move, 250.0, 480.0);
+        r.pointer(Phase::Move, 250.0, 430.0);
+        r.pointer(Phase::Up, 250.0, 430.0);
+        assert!(matches!(r.app.events.first(), Some((id, GestureEvent::DragStart { .. })) if id == "drag_out"), "{:?}", r.app.events);
+    }
+
+    #[test]
+    fn a_grab_region_claims_at_touch_down_and_a_long_press_candidate_dies_with_the_drag() {
+        let mut r = arena();
+        r.pointer(Phase::Down, 20.0, 580.0);
+        assert!(matches!(r.app.events.as_slice(), [(id, GestureEvent::DragStart { .. })] if id == "grab"));
+        r.clock.set(2000);
+        r.frame();
+        r.pointer(Phase::Up, 20.0, 580.0);
+        assert_eq!(r.long_presses, 0);
+        assert!(matches!(r.app.events.last(), Some((_, GestureEvent::DragEnd { .. }))));
+    }
+
+    #[test]
+    fn a_touch_that_never_ended_ends_its_hold_when_the_next_one_goes_down() {
+        let mut r = arena();
+        r.pointer(Phase::Down, 250.0, 250.0);
+        r.clock.set(1500);
+        r.frame();
+        r.pointer(Phase::Down, 150.0, 50.0); // the host lost the Up
+        let kinds: Vec<&str> = r.app.events.iter().map(|(_, e)| if matches!(e, GestureEvent::LongPress { .. }) { "press" } else { "end" }).collect();
+        assert_eq!(kinds, ["press", "end"]);
+        r.pointer(Phase::Up, 150.0, 50.0);
+        assert_eq!(r.app.acts, vec![1], "the new touch is its own tap");
+    }
+
+    #[test]
+    fn describe_lists_the_long_press_actions_and_the_gesture_regions() {
+        let mut r = arena();
+        let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
+        let via: Vec<&str> = d["actions"].as_array().unwrap().iter().filter(|a| a["via"] == "long_press").map(|a| a["id"].as_str().unwrap()).collect();
+        assert_eq!(via, ["A:101", "A:102", "A:103"]);
+        let ids: Vec<&str> = d["gestures"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["under", "over", "drag_out", "drag_in", "grab"]);
+        assert_eq!(d["gestures"][4]["kinds"], serde_json::json!(["drag", "grab"]));
+        let bad: serde_json::Value = serde_json::from_str(&r.perform("A:101")).unwrap();
+        assert_eq!(bad["ok"], true, "a long action is available to `do`");
+    }
 }

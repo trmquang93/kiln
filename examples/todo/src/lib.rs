@@ -26,6 +26,8 @@ pub enum Action {
     Delete(u32),
     ClearDone,
     Filter(Filter),
+    /// Long press on a row: pin it (marked with an accent bar) or unpin it.
+    Pin(u32),
 }
 
 struct Task {
@@ -34,6 +36,7 @@ struct Task {
     done: bool,
     /// When it was last toggled, to animate the check mark.
     toggled_at: u64,
+    pinned: bool,
 }
 
 pub struct Todo {
@@ -49,7 +52,7 @@ const NEW_TASK: &str = "new_task";
 impl Todo {
     /// A list with `n` open tasks titled "Task 0001", "Task 0002", ... (benchmarks and tests).
     pub fn seeded(n: usize) -> Self {
-        let tasks = (1..=n).map(|i| Task { id: i as u32, title: format!("Task {i:04}"), done: false, toggled_at: 0 }).collect();
+        let tasks = (1..=n).map(|i| Task { id: i as u32, title: format!("Task {i:04}"), done: false, toggled_at: 0, pinned: false }).collect();
         Todo { tasks, next_id: n as u32 + 1, filter: Filter::All, draft: String::new() }
     }
 
@@ -60,7 +63,7 @@ impl Todo {
         }
         let id = self.next_id;
         self.next_id += 1;
-        self.tasks.push(Task { id, title, done: false, toggled_at: 0 });
+        self.tasks.push(Task { id, title, done: false, toggled_at: 0, pinned: false });
         self.draft.clear();
         true
     }
@@ -86,7 +89,7 @@ impl App for Todo {
         let tasks = ["Buy milk", "Write the framework", "Ship it"]
             .iter()
             .enumerate()
-            .map(|(i, t)| Task { id: i as u32 + 1, title: t.to_string(), done: false, toggled_at: 0 })
+            .map(|(i, t)| Task { id: i as u32 + 1, title: t.to_string(), done: false, toggled_at: 0, pinned: false })
             .collect();
         Todo { tasks, next_id: 4, filter: Filter::All, draft: String::new() }
     }
@@ -157,7 +160,11 @@ impl App for Todo {
                 let s = 26.0 * fill;
                 ui.fill(Rect::new(boxr.x + (26.0 - s) / 2.0, boxr.y + (26.0 - s) / 2.0, s, s), 8.0, accent);
             }
-            ui.hit_checkbox(Rect::new(card.x, card.y, card.w - 64.0, card.h), &t.title, t.done, Action::Toggle(t.id));
+            if t.pinned {
+                ui.fill(Rect::new(card.x, card.y + 10.0, 5.0, card.h - 20.0), 2.5, accent);
+            }
+            // Tap checks it off; a long press pins it.
+            ui.hit_checkbox_long(Rect::new(card.x, card.y, card.w - 64.0, card.h), &t.title, t.done, Action::Toggle(t.id), Action::Pin(t.id));
 
             let color = if t.done { with_alpha(theme_text, 0.45) } else { theme_text };
             ui.text(t.title.clone(), r["title"], 17.0, false, color, TextAlign::Left);
@@ -186,6 +193,11 @@ impl App for Todo {
             Action::Delete(id) => self.tasks.retain(|t| t.id != id),
             Action::ClearDone => self.tasks.retain(|t| !t.done),
             Action::Filter(f) => self.filter = f,
+            Action::Pin(id) => {
+                if let Some(t) = self.tasks.iter_mut().find(|t| t.id == id) {
+                    t.pinned = !t.pinned;
+                }
+            }
         }
     }
 
@@ -206,6 +218,7 @@ impl App for Todo {
             Action::Delete(id) => format!("Delete:{id}"),
             Action::ClearDone => "ClearDone".into(),
             Action::Filter(f) => format!("Filter:{f:?}"),
+            Action::Pin(id) => format!("Pin:{id}"),
         }
     }
 
@@ -217,6 +230,7 @@ impl App for Todo {
             "clear" | "cleardone" => Action::ClearDone,
             "toggle" => Action::Toggle(arg.parse().ok()?),
             "delete" => Action::Delete(arg.parse().ok()?),
+            "pin" => Action::Pin(arg.parse().ok()?),
             "filter" => Action::Filter(match arg {
                 "all" => Filter::All,
                 "active" => Filter::Active,
@@ -236,7 +250,7 @@ impl App for Todo {
             "filter": format!("{:?}", self.filter),
             "draft": self.draft,
             "left": self.tasks.iter().filter(|t| !t.done).count(),
-            "tasks": self.tasks.iter().map(|t| json!({ "id": t.id, "title": t.title, "done": t.done })).collect::<Vec<_>>(),
+            "tasks": self.tasks.iter().map(|t| json!({ "id": t.id, "title": t.title, "done": t.done, "pinned": t.pinned })).collect::<Vec<_>>(),
         })
     }
 }

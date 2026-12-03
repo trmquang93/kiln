@@ -326,6 +326,15 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.gestures.push(GestureInfo { id: id.to_string(), rect: r, kinds, order: self.order });
     }
 
+    /// `hit_checkbox` with a long press action (see `hit_long`).
+    pub fn hit_checkbox_long(&mut self, r: Rect, label: &str, checked: bool, tap: A, long: A) {
+        let mut n = Node::new(Role::Checkbox, r);
+        n.label = Some(label.to_string());
+        n.checked = Some(checked);
+        n.long = Some(long);
+        self.interactive(n, Target::Action(tap));
+    }
+
     /// Registers a tappable region and its accessibility node together.
     fn interactive(&mut self, mut node: Node<A>, target: Target<A>) {
         self.order += 1;

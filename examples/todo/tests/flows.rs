@@ -488,7 +488,9 @@ fn the_tree_is_readable_on_small_and_landscape_views() {
         }
         // Everything tappable is a node, with the rect `actions` lists.
         for act in d["actions"].as_array().unwrap().iter().filter(|a| a.get("rect").is_some()) {
-            assert!(ns.iter().any(|n| n["action"] == act["id"] && n["rect"] == act["rect"]), "{act} on {w}x{h}");
+            // A long press action (`"via":"long_press"`) is the node's `long_action`.
+            let key = if act["via"] == "long_press" { "long_action" } else { "action" };
+            assert!(ns.iter().any(|n| n[key] == act["id"] && n["rect"] == act["rect"]), "{act} on {w}x{h}");
         }
         // Text that is scrolled or clipped out of view is not described either.
         // (A glyph inside a button with its own label, like the delete "✕", is replaced by that label.)
@@ -678,4 +680,71 @@ fn touching_a_bouncing_list_catches_it_and_is_not_a_tap() {
     a.clock.skip(2_000);
     assert_eq!(offset(&mut a, "tasks"), 0.0);
     assert_eq!(ls(&mut a)["state"]["tasks"].as_array().unwrap().iter().filter(|t| t["done"] == true).count(), 0);
+}
+
+// ---- long press: a row is pinned ------------------------------------------------------------------------
+
+fn pinned(d: &Value) -> Vec<u64> {
+    d["state"]["tasks"].as_array().unwrap().iter().filter(|t| t["pinned"] == true).map(|t| t["id"].as_u64().unwrap()).collect()
+}
+
+#[test]
+fn longpress_pins_a_row_at_every_size_and_the_tap_is_cancelled() {
+    for (name, w, h, insets) in SIZES {
+        let mut a = at(w, h, insets);
+        let d = ls(&mut a);
+        // The long action is listed next to the tap, marked; the row's node carries it too.
+        let long = d["actions"].as_array().unwrap().iter().find(|x| x["id"] == "Pin:1").unwrap_or_else(|| panic!("{name}: {}", d["actions"]));
+        assert_eq!(long["via"], "long_press");
+        let (x, y) = action_rect(&d, "Pin:1").center();
+        assert_eq!(d["nodes"].as_array().unwrap().iter().find(|n| n["action"] == "Toggle:1").unwrap()["long_action"], "Pin:1");
+        // 499 ms is still a tap: the row is checked off.
+        a.clock.set(10_000);
+        a.pointer(Phase::Down, x, y);
+        a.clock.set(10_499);
+        a.pointer(Phase::Up, x, y);
+        let d = ls(&mut a);
+        assert_eq!((pinned(&d), d["state"]["tasks"][0]["done"].clone()), (vec![], true.into()), "{name}");
+        // 500 ms of the Rust clock pins it, and the tap does not run (the row stays checked, it is not toggled back).
+        a.clock.set(20_000);
+        a.pointer(Phase::Down, x, y);
+        a.clock.set(20_500);
+        a.frame();
+        a.pointer(Phase::Up, x, y);
+        let d = ls(&mut a);
+        assert_eq!((pinned(&d), d["state"]["tasks"][0]["done"].clone()), (vec![1], true.into()), "{name}");
+    }
+}
+
+#[test]
+fn longpress_on_a_row_of_a_long_list_scrolls_when_the_finger_moves_first() {
+    let mut a = app();
+    add_many(&mut a, 12);
+    let d = ls(&mut a);
+    let (x, y) = action_rect(&d, "Pin:1").center();
+    a.clock.set(10_000);
+    a.pointer(Phase::Down, x, y);
+    a.clock.set(10_100);
+    a.pointer(Phase::Move, x, y - 12.0);
+    a.pointer(Phase::Move, x, y - 60.0);
+    a.clock.set(11_000);
+    a.frame();
+    a.pointer(Phase::Up, x, y - 60.0);
+    let d = ls(&mut a);
+    assert_eq!(area(&d, "tasks")["offset"], 60.0);
+    assert!(pinned(&d).is_empty() && d["state"]["tasks"][0]["done"] == false);
+}
+
+#[test]
+fn longpress_reflex_commands_pin_by_id_and_by_point() {
+    let mut a = app();
+    let r = cmd(&mut a, "longpress Pin:2");
+    assert_eq!((r["ok"].clone(), r["long_press"].clone()), (true.into(), true.into()), "{r}");
+    assert_eq!(pinned(&ls(&mut a)), vec![2]);
+    let (x, y) = action_rect(&ls(&mut a), "Pin:2").center();
+    cmd(&mut a, &format!("longpress {x} {y}")); // a second long press unpins
+    assert_eq!(pinned(&ls(&mut a)), Vec::<u64>::new());
+    ok(&mut a, "Pin:3"); // `do` runs it as an ordinary action
+    assert_eq!(pinned(&ls(&mut a)), vec![3]);
+    assert_eq!(cmd(&mut a, "longpress Toggle:1")["ok"], false);
 }
