@@ -19,6 +19,7 @@ pub mod gesture;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod layout;
+pub mod native;
 pub mod nav;
 pub mod plugin;
 pub mod runtime;
@@ -32,6 +33,7 @@ pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, Edit, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
 pub use gesture::{GestureEvent, Kinds};
+pub use native::{NativeInfo, NativeSlot, Touch, Widget};
 pub use nav::Nav;
 pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};
 pub use runtime::Runtime;
@@ -149,6 +151,9 @@ macro_rules! host {
             Text,
             TextField,
             ScrollArea,
+            /// A native view (`Ui::native`): the real view speaks for itself, so the host's
+            /// accessibility overlay skips this node (it is for agents and tests).
+            Native,
         }
 
         /// How urgently a screen reader speaks a live region.
@@ -305,6 +310,7 @@ macro_rules! host {
                             $crate::Role::Text => A11yRole::Text,
                             $crate::Role::TextField => A11yRole::TextField,
                             $crate::Role::ScrollArea => A11yRole::ScrollArea,
+                            $crate::Role::Native => A11yRole::Native,
                         },
                         label: n.label,
                         x: n.rect.x,

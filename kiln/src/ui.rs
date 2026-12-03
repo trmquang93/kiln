@@ -4,8 +4,10 @@ use crate::a11y::{Live, Node, Role};
 use crate::draw::{Argb, DrawCmd, TextAlign};
 use crate::geom::{Edges, Insets, Rect};
 use crate::gesture::{GestureInfo, Kinds};
+use crate::native::{NativeInfo, Touch, Widget};
 use crate::select::{floor_boundary, region, Caret, SelOp, SelectableInfo, Selection};
 use crate::theme::{with_alpha, Theme};
+use serde_json::Value;
 use std::collections::HashMap;
 
 pub use crate::text::{GLYPH_WIDTH, LINE_HEIGHT};
@@ -200,6 +202,7 @@ pub struct Mark {
     scrolls: usize,
     gestures: usize,
     selectables: usize,
+    natives: usize,
 }
 
 /// Builds one frame. `A` is the app's action type.
@@ -244,6 +247,10 @@ pub struct Ui<A> {
     pub caret: Option<Caret>,
     /// Selectable texts built this frame (`selectable_paragraph`, `selectable_label`).
     pub selectables: Vec<SelectableInfo>,
+    /// Native views placed this frame (`native`, `widget`): where a host puts the real view.
+    pub natives: Vec<NativeInfo>,
+    /// Slots the runtime made not-live for this frame (`inert_since` on a screen on its way out).
+    inert_natives: bool,
     /// Counts hits and gesture regions as they are registered (their stacking order).
     order: u32,
     /// The scroll areas being built, outermost first: what a bubble has to stay inside.
@@ -282,6 +289,8 @@ impl<A: Clone + PartialEq> Ui<A> {
             caret_edits: false,
             caret: None,
             selectables: Vec::new(),
+            natives: Vec::new(),
+            inert_natives: false,
             order: 0,
             clips: Vec::new(),
         }
@@ -461,6 +470,71 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.cmds.push(DrawCmd::Image { name: name.to_string(), x: r.x, y: r.y, w: r.w, h: r.h, tint });
     }
 
+    // ---- native views -------------------------------------------------------------------------
+
+    /// Places a native view (a map, a video surface, a web view) at `r`: a plugin's `ns` and view
+    /// `kind`, the instance `id` (stable and unique on screen) and what it shows (`props`).
+    ///
+    /// Rust draws a **placeholder** here (a round rect plus the label) and registers one
+    /// [`NativeSlot`](crate::native::NativeSlot); the host puts the real view at the slot, above the
+    /// canvas. The same call registers the `Role::Native` accessibility node and the entry
+    /// `describe()["natives"]` shows, so pixels, tree and description cannot disagree.
+    ///
+    /// Inside a scroll area the slot's visible part is clipped like a hit; `Ui::shift_since` moves it
+    /// (a navigation slide) and `Ui::inert_since` hides the view (placeholder only) on a screen that
+    /// is on its way out. Typed sugar: `Ui::widget`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn native(&mut self, id: &str, ns: &str, kind: &str, r: Rect, props: Value, label: &str, touch: Touch) {
+        self.native_with(id, ns, kind, r, props, label, touch, self.theme.card)
+    }
+
+    /// `native` with an explicit placeholder fill (the default is the theme's card colour).
+    #[allow(clippy::too_many_arguments)]
+    pub fn native_with(&mut self, id: &str, ns: &str, kind: &str, r: Rect, props: Value, label: &str, touch: Touch, fill: Argb) {
+        let radius = 12.0;
+        let (text_color, muted) = (self.theme.text, self.theme.muted);
+        self.fill(r, radius, fill);
+        // The label says what this is, so the placeholder is never mistaken for the real view.
+        let inner = Rect::new(r.x + 10.0, r.y, (r.w - 20.0).max(0.0), r.h);
+        let size = 15.0;
+        let line = crate::text::tail_that_fits(label, inner.w, size, true);
+        let at = (inner.y + (inner.h - size * crate::text::LINE_HEIGHT) / 2.0).max(inner.y);
+        self.text(line, Rect::new(inner.x, at, inner.w, size * crate::text::LINE_HEIGHT), size, true, text_color, TextAlign::Left);
+        // A one-pixel frame, so a host view that fails to appear is easy to spot on a screenshot.
+        self.text(format!("{ns}.{kind}"), Rect::new(inner.x, r.bottom() - 22.0, inner.w, 16.0), 12.0, false, muted, TextAlign::Left);
+        let mut n = Node::new(Role::Native, r);
+        n.label = Some(label.to_string());
+        n.id = Some(format!("{ns}:{id}"));
+        self.nodes.push(n);
+        let visible = r.intersect(&self.native_clip()).unwrap_or_default();
+        self.natives.push(NativeInfo {
+            id: id.to_string(),
+            ns: ns.to_string(),
+            kind: kind.to_string(),
+            rect: r,
+            visible,
+            radius,
+            alpha: 1.0,
+            live: !self.inert_natives,
+            interactive: touch.interactive(),
+            label: label.to_string(),
+            props,
+            cmds_from: self.cmds.len(),
+        });
+    }
+
+    /// The typed form of `native`: `ui.widget(&Map::new("m").center(la, lo), rect)`.
+    pub fn widget<W: Widget>(&mut self, w: &W, r: Rect) {
+        let (id, label, touch, props) = (w.id().to_string(), w.label(), w.touch(), w.props());
+        self.native(&id, W::NS, W::KIND, r, props, &label, touch);
+    }
+
+    /// `widget` with an explicit placeholder fill.
+    pub fn widget_with<W: Widget>(&mut self, w: &W, r: Rect, fill: Argb) {
+        let (id, label, touch, props) = (w.id().to_string(), w.label(), w.touch(), w.props());
+        self.native_with(&id, W::NS, W::KIND, r, props, &label, touch, fill);
+    }
+
     /// Makes a region tappable. Later hits are on top and win.
     /// Its accessibility label is the text drawn inside it; use `hit_labeled` to say more.
     pub fn hit(&mut self, r: Rect, action: A) {
@@ -558,7 +632,16 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// Where everything drawn and registered so far ends: pass it to `shift_since` / `inert_since`.
     pub fn snapshot(&self) -> Mark {
-        Mark { cmds: self.cmds.len(), hits: self.hits.len(), nodes: self.nodes.len(), fields: self.fields.len(), scrolls: self.scrolls.len(), gestures: self.gestures.len(), selectables: self.selectables.len() }
+        Mark {
+            cmds: self.cmds.len(),
+            hits: self.hits.len(),
+            nodes: self.nodes.len(),
+            fields: self.fields.len(),
+            scrolls: self.scrolls.len(),
+            gestures: self.gestures.len(),
+            selectables: self.selectables.len(),
+            natives: self.natives.len(),
+        }
     }
 
     /// Moves everything added since `m` sideways by `dx`: pixels, taps, accessibility nodes, fields
@@ -595,10 +678,20 @@ impl<A: Clone + PartialEq> Ui<A> {
             s.shift(dx);
             s.visible &= s.rect.intersect(&view).is_some();
         }
+        // A native view travels with its screen: the layout rect and the visible part both move.
+        let clip = self.native_clip();
+        for s in &mut self.natives[m.natives..] {
+            s.rect.x += dx;
+            s.visible.x += dx;
+            let shown = s.visible.intersect(&clip);
+            s.visible = shown.unwrap_or_default();
+        }
     }
 
     /// Keeps what was drawn since `m` but makes it untouchable: no taps, accessibility nodes,
-    /// fields or scroll areas. For a screen that is only on its way out.
+    /// fields or scroll areas. For a screen that is only on its way out. A native view drawn since
+    /// `m` stays where it is but goes `live: false`, so the host hides the real view and the
+    /// placeholder (drawn by the same call) stays on screen.
     pub fn inert_since(&mut self, m: Mark) {
         self.hits.truncate(m.hits);
         self.nodes.truncate(m.nodes);
@@ -606,6 +699,22 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.scrolls.truncate(m.scrolls);
         self.gestures.truncate(m.gestures);
         self.selectables.truncate(m.selectables);
+        for s in &mut self.natives[m.natives..] {
+            s.live = false;
+            s.interactive = false;
+        }
+    }
+
+    /// Everything after `m` is drawn by a screen on its way out: from now on its native slots are
+    /// registered not-live (see `inert_since`).
+    pub fn set_inert(&mut self, inert: bool) {
+        self.inert_natives = inert;
+    }
+
+    /// The rectangle a native view is clipped to: the viewport intersected with every scroll area
+    /// being built. A slot registered outside a scroll area is clipped to the viewport only.
+    fn native_clip(&self) -> Rect {
+        self.clips.iter().fold(self.viewport, |b, c| b.intersect(c).unwrap_or_default())
     }
 
     pub fn label(&mut self, s: &str, r: Rect, size: f32, bold: bool) {
@@ -822,7 +931,7 @@ impl<A: Clone + PartialEq> Ui<A> {
         let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(-view, max + view);
         self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
         self.clips.push(r);
-        let (hit_mark, node_mark, gesture_mark, sel_mark) = (self.hits.len(), self.nodes.len(), self.gestures.len(), self.selectables.len());
+        let (hit_mark, node_mark, gesture_mark, sel_mark, native_mark) = (self.hits.len(), self.nodes.len(), self.gestures.len(), self.selectables.len(), self.natives.len());
         let body = content_len - pad_start - pad_end;
         content(
             self,
@@ -857,6 +966,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         for s in &mut self.selectables[sel_mark..] {
             s.visible &= s.rect.intersect(&r).is_some();
+        }
+        // A native view inside the area is cut to it, like a hit (the slot keeps its layout rect).
+        for s in &mut self.natives[native_mark..] {
+            s.visible = s.visible.intersect(&r).unwrap_or_default();
         }
         if max > 0.0 {
             let (track_len, track) = match axis {
