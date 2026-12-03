@@ -188,8 +188,9 @@ impl<A: App> Runtime<A> {
         out.to_string()
     }
 
-    /// `describe()["selection"]`: null, or `{id, start, end, backwards, text, rects, bubble}`. `rects` are the
-    /// highlight rectangles drawn (one per line and direction run), `bubble` the Copy / Select All bubble.
+    /// `describe()["selection"]`: null, or `{id, start, end, backwards, text, rects, bubble, handles}`. `rects` are the
+    /// highlight rectangles drawn (one per line and direction run), `bubble` the Copy / Select All bubble
+    /// (null while a finger drags the selection), `handles` the two knobs (start, end).
     fn selection_json(&self, selectables: &[crate::select::SelectableInfo]) -> Value {
         let Some(sel) = &self.selection else { return Value::Null };
         let info = selectables.iter().find(|s| s.id == sel.id);
@@ -202,6 +203,7 @@ impl<A: App> Runtime<A> {
             "text": sel.selected(),
             "rects": info.map(|i| i.sel_rects.iter().map(|r| rect_json(*r)).collect::<Vec<_>>()).unwrap_or_default(),
             "bubble": info.and_then(|i| i.bubble).map(rect_json),
+            "handles": info.map(|i| i.handles.iter().map(|r| rect_json(*r)).collect::<Vec<_>>()).unwrap_or_default(),
             "visible": info.is_some_and(|i| i.visible),
         })
     }

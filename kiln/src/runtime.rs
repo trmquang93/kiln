@@ -8,7 +8,8 @@ use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
 use crate::plugin::{Haptic, Host};
 use crate::theme::Theme;
 use crate::a11y::{Live, Node};
-use crate::select::{SelOp, SelectableInfo, Selection};
+use std::ops::Range;
+use crate::select::{region, SelOp, SelectableInfo, Selection};
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
 use std::collections::HashMap;
 
@@ -293,6 +294,20 @@ pub struct Runtime<A: App> {
     live: HashMap<String, String>,
     /// The selected text, if any (validated every frame: its widget must still be there with the same text).
     pub(crate) selection: Option<Selection>,
+    /// A finger is moving the selection: a long press hold that extends it, or a handle drag.
+    sel_drag: Option<SelDrag>,
+    /// The selected widget as the last frame built it: what a drag turns touch points into offsets with.
+    sel_cache: Option<SelectableInfo>,
+}
+
+/// What a finger that owns a selection gesture is doing (the runtime's own gesture regions, `select::region`).
+#[derive(Clone)]
+enum SelDrag {
+    /// Long press hold: the word that was selected first; moving past it extends from its far end.
+    Hold(Range<usize>),
+    /// Handle drag: the end that stays put, and where the finger is from the caret it moves (so the
+    /// selection follows the finger without jumping to it).
+    Handle { fixed: usize, off: (f32, f32) },
 }
 
 impl<A: App> Runtime<A> {
@@ -316,6 +331,8 @@ impl<A: App> Runtime<A> {
             long_presses: 0,
             live: HashMap::new(),
             selection: None,
+            sel_drag: None,
+            sel_cache: None,
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
         }
     }
@@ -499,6 +516,7 @@ impl<A: App> Runtime<A> {
         let mut ui = Ui::new(self.width, self.height, self.insets, Theme::new(self.app.dark()), now, pressed);
         ui.focus = self.focus.clone();
         ui.selection = self.selection.clone();
+        ui.sel_dragging = self.sel_drag.is_some();
         ui.lists = std::mem::take(&mut self.lists);
         for id in self.scrolls.keys() {
             ui.scroll_offsets.insert(id.clone(), self.scroll_offset(id));
@@ -557,6 +575,11 @@ impl<A: App> Runtime<A> {
         if self.selection.as_ref().is_some_and(|s| !ui.selectables.iter().any(|x| x.id == s.id && x.text == s.text)) {
             self.selection = None;
         }
+        if self.selection.is_none() {
+            self.sel_drag = None;
+        }
+        // While a selection exists, remember its widget as drawn: handle and hold drags map points with it.
+        self.sel_cache = self.selection.as_ref().and_then(|s| ui.selectables.iter().find(|x| x.id == s.id)).cloned();
         self.announce_live(&ui.nodes);
         (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables }, again)
     }
@@ -835,6 +858,11 @@ impl<A: App> Runtime<A> {
         cx.haptic(Haptic::Medium);
         match what {
             LongWhat::Action(a) => self.app.update(a, &mut cx),
+            LongWhat::Region(id) if id.starts_with(region::PREFIX) => {
+                self.end_cx(cx);
+                self.selection_gesture(&id, GestureEvent::LongPress { x, y });
+                return;
+            }
             LongWhat::Region(id) => {
                 self.app.on_gesture(&id, GestureEvent::LongPress { x, y }, &mut cx);
             }
@@ -844,6 +872,10 @@ impl<A: App> Runtime<A> {
 
     /// Delivers a gesture event to the app. True if the app changed something.
     fn gesture(&mut self, id: &str, event: GestureEvent) -> bool {
+        // The runtime's own regions (selectable text, its handles) never reach the app.
+        if id.starts_with(region::PREFIX) {
+            return self.selection_gesture(id, event);
+        }
         let mut cx = self.cx();
         let did = self.app.on_gesture(id, event, &mut cx);
         self.end_cx(cx);
@@ -982,6 +1014,74 @@ impl<A: App> Runtime<A> {
     /// The whole text of the selectable widget `id` (see `select`).
     pub(crate) fn selectable_text(&mut self, id: &str) -> Result<String, String> {
         self.selectable(id).map(|s| s.text)
+    }
+
+    /// The selectable widget `id` as the last frame drew it (the cache while it is selected, else a fresh frame).
+    fn selectable_cached(&mut self, id: &str) -> Option<SelectableInfo> {
+        match self.sel_cache.as_ref().filter(|c| c.id == id) {
+            Some(c) => Some(c.clone()),
+            None => self.selectable(id).ok(),
+        }
+    }
+
+    /// Gestures on the runtime's own regions: a long press on selectable text selects the word under the
+    /// finger and holding on extends it; a handle moves one end of the selection. True if anything changed.
+    fn selection_gesture(&mut self, region_id: &str, event: GestureEvent) -> bool {
+        let (kind, id) = match region_id.split_once(':') {
+            Some((k, id)) => (k, id.to_string()),
+            None => return false,
+        };
+        match (kind, event) {
+            ("kiln.sel.text", GestureEvent::LongPress { x, y }) => {
+                let Some(info) = self.selectable(&id).ok() else { return false };
+                let word = crate::text::word_at(&info.text, info.point_index(x, y));
+                if word.is_empty() {
+                    return false;
+                }
+                self.selection = Some(Selection { id, text: info.text.clone(), anchor: word.start, focus: word.end });
+                self.sel_cache = Some(info);
+                self.sel_drag = Some(SelDrag::Hold(word));
+                true
+            }
+            ("kiln.sel.text", GestureEvent::HoldMove { x, y }) => {
+                let (Some(SelDrag::Hold(word)), Some(info)) = (self.sel_drag.clone(), self.selectable_cached(&id)) else { return false };
+                let at = info.point_index(x, y);
+                let (anchor, focus) = if at < word.start {
+                    (word.end, at)
+                } else if at > word.end {
+                    (word.start, at)
+                } else {
+                    (word.start, word.end)
+                };
+                self.move_selection(&id, anchor, focus)
+            }
+            ("kiln.sel.text", GestureEvent::HoldEnd { .. }) | (_, GestureEvent::DragEnd { .. }) => self.sel_drag.take().is_some(),
+            ("kiln.sel.start" | "kiln.sel.end", GestureEvent::DragStart { x, y }) => {
+                let (Some(sel), Some(info)) = (self.selection.clone().filter(|s| s.id == id), self.selectable_cached(&id)) else { return false };
+                let range = sel.range();
+                let (fixed, moving) = if kind == "kiln.sel.start" { (range.end, range.start) } else { (range.start, range.end) };
+                let caret = info.caret_point(moving);
+                self.sel_drag = Some(SelDrag::Handle { fixed, off: (caret.0 - x, caret.1 - y) });
+                true
+            }
+            ("kiln.sel.start" | "kiln.sel.end", GestureEvent::DragMove { x, y, .. }) => {
+                let (Some(SelDrag::Handle { fixed, off }), Some(info)) = (self.sel_drag.clone(), self.selectable_cached(&id)) else { return false };
+                let at = info.point_index(x + off.0, y + off.1);
+                self.move_selection(&id, fixed, at)
+            }
+            _ => false,
+        }
+    }
+
+    /// Sets the selection of widget `id` to `anchor..focus` unless that is empty (a selection never shrinks to nothing).
+    fn move_selection(&mut self, id: &str, anchor: usize, focus: usize) -> bool {
+        match &mut self.selection {
+            Some(sel) if sel.id == id && anchor != focus && (sel.anchor, sel.focus) != (anchor, focus) => {
+                (sel.anchor, sel.focus) = (anchor, focus);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// What the bubble's buttons do (also `perform Selection:Copy` / `Selection:SelectAll`).

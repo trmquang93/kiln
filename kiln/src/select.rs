@@ -77,11 +77,45 @@ pub struct SelectableInfo {
     pub sel_rects: Vec<Rect>,
     /// The bubble drawn above (or below) the selection, if any.
     pub bubble: Option<Rect>,
+    /// The box each line is drawn in (same order as `lines`), size and weight of the text: what turns a
+    /// touch point into a byte offset (`point_index`) and a byte offset into a point (`caret_point`).
+    pub boxes: Vec<Rect>,
+    pub size: f32,
+    pub bold: bool,
+    /// The two handles' knobs (start, end) drawn for the selection (empty when this text is not selected).
+    pub handles: Vec<Rect>,
 }
 
 impl SelectableInfo {
+    /// The byte offset (a character boundary) a touch at (`x`, `y`) points at: the nearest line by `y`
+    /// (above the first or below the last it is the first / last line), then the nearest boundary by `x`.
+    pub fn point_index(&self, x: f32, y: f32) -> usize {
+        let Some(i) = self
+            .boxes
+            .iter()
+            .enumerate()
+            .min_by(|a, b| dist_y(a.1, y).total_cmp(&dist_y(b.1, y)))
+            .map(|(i, _)| i)
+        else {
+            return 0;
+        };
+        let (range, b) = (&self.lines[i], &self.boxes[i]);
+        range.start + crate::text::index_at(&self.text[range.clone()], x - b.x, self.size, self.bold)
+    }
+
+    /// Where the caret before byte `idx` is: its x and the vertical middle of its line.
+    pub fn caret_point(&self, idx: usize) -> (f32, f32) {
+        let i = self.lines.iter().position(|r| idx >= r.start && idx <= r.end).unwrap_or(self.lines.len().saturating_sub(1));
+        let (Some(range), Some(b)) = (self.lines.get(i), self.boxes.get(i)) else { return (self.rect.x, self.rect.y) };
+        let at = idx.clamp(range.start, range.end) - range.start;
+        (b.x + crate::text::caret_x(&self.text[range.clone()], at, self.size, self.bold), b.y + b.h / 2.0)
+    }
+
     pub(crate) fn shift(&mut self, dx: f32) {
         self.rect.x += dx;
+        for r in self.boxes.iter_mut().chain(&mut self.handles) {
+            r.x += dx;
+        }
         for r in &mut self.sel_rects {
             r.x += dx;
         }
@@ -89,4 +123,23 @@ impl SelectableInfo {
             b.x += dx;
         }
     }
+}
+
+fn dist_y(b: &Rect, y: f32) -> f32 {
+    if y < b.y {
+        b.y - y
+    } else if y > b.bottom() {
+        y - b.bottom()
+    } else {
+        0.0
+    }
+}
+
+/// Ids of the gesture regions a selectable text registers: the runtime handles them itself and the app
+/// never sees them (`App::on_gesture` is not called for an id starting with `PREFIX`).
+pub(crate) mod region {
+    pub const PREFIX: &str = "kiln.sel.";
+    pub const TEXT: &str = "kiln.sel.text:";
+    pub const START: &str = "kiln.sel.start:";
+    pub const END: &str = "kiln.sel.end:";
 }
