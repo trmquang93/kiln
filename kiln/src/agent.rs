@@ -24,6 +24,29 @@ fn rect_json(r: Rect) -> Vec<f64> {
     [r.x, r.y, r.w, r.h].iter().map(|v| round1(*v)).collect()
 }
 
+/// One native view as `describe()["natives"]` shows it: where it goes, what it shows, and what an
+/// agent may do with it. `props` are the view's own properties, passed through untouched.
+fn native_json(n: &crate::native::NativeInfo) -> Value {
+    let mut v = json!({
+        "id": n.id,
+        "ns": n.ns,
+        "kind": n.kind,
+        "rect": rect_json(n.rect),
+        "visible": rect_json(n.visible),
+        "radius": round1(n.radius),
+        "alpha": round1(n.alpha),
+        "live": n.live,
+        "interactive": n.interactive,
+        "label": n.label,
+        "props": n.props,
+    });
+    // `state` is the plugin's own report (a map's center, a video's position), filled in by the
+    // runtime from the plugin's `Plugin::state`-style widget state; `error` says the view failed to
+    // be created (see the `native.error` event).
+    v["drawn"] = json!(n.visible.w > 0.0 && n.visible.h > 0.0);
+    v
+}
+
 /// Splits a script into commands at `;` and newlines (`\;` is a literal `;` inside a command).
 pub fn split_commands(script: &str) -> Vec<String> {
     let mut out = vec![String::new()];
@@ -160,6 +183,7 @@ impl<A: App> Runtime<A> {
             })
             .collect();
         let nodes: Vec<Value> = self.accessibility().iter().map(|n| n.to_json()).collect();
+        let natives: Vec<Value> = frame.natives.iter().map(native_json).collect();
         let blocked = !self.host.blocking().is_empty();
         let mut out = json!({
             "screen": if blocked { "PluginError".to_string() } else { self.app.screen() },
@@ -171,6 +195,7 @@ impl<A: App> Runtime<A> {
             "gestures": gestures,
             "selection": selection,
             "nodes": nodes,
+            "natives": natives,
             "plugins": self.describe_plugins(),
             "announcements": self.describe_announcements(),
             "keyboard": focus.is_some(),
@@ -179,6 +204,9 @@ impl<A: App> Runtime<A> {
         });
         if blocked {
             out["plugin_problems"] = json!(self.host.blocking());
+        }
+        if !self.native_warnings.is_empty() {
+            out["native_warnings"] = json!(self.native_warnings);
         }
         // The system back action (what a back press does), so agents know `back` / `do <id>` works here.
         if let Some(b) = self.app.back() {

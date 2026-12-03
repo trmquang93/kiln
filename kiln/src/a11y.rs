@@ -25,6 +25,9 @@ pub enum Role {
     TextField,
     /// Scrollable region; `offset` / `max_offset` say where it is. Scroll it with `scroll <id> ..`.
     ScrollArea,
+    /// A native view (`Ui::native`): the real view sits at this rect and speaks for itself, so a host's
+    /// accessibility overlay skips the node (it is listed for agents and tests, not for a screen reader).
+    Native,
 }
 
 impl Role {
@@ -36,6 +39,7 @@ impl Role {
             Role::Text => "text",
             Role::TextField => "textfield",
             Role::ScrollArea => "scrollarea",
+            Role::Native => "native",
         }
     }
 }

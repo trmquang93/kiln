@@ -5,6 +5,7 @@ use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Edit, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
 use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
+use crate::native::{NativeInfo, NativeSlot};
 use crate::plugin::{Haptic, Host};
 use crate::theme::Theme;
 use crate::a11y::{Live, Node};
@@ -40,6 +41,9 @@ pub struct Frame<A> {
     pub scrolls: Vec<ScrollInfo>,
     pub gestures: Vec<GestureInfo>,
     pub selectables: Vec<SelectableInfo>,
+    /// Native views placed this frame (`Ui::native`): where the host puts the real view. Empty for an
+    /// app without natives, so the common path costs one `Vec::new` per frame.
+    pub natives: Vec<NativeInfo>,
 }
 
 /// A scroll gesture that has started (the touch moved past the slop along an area's axis).
@@ -304,6 +308,10 @@ pub struct Runtime<A: App> {
     caret_value: String,
     /// The clipboard read a field asked for: its token and the field.
     pub(crate) paste_for: Option<(crate::plugin::Token, String)>,
+    /// What is wrong with the native slots of the current frame (see `native_overdraw`); shown by
+    /// `describe()["native_warnings"]`. Empty for a zero-slot frame, so apps without natives are
+    /// unaffected.
+    pub(crate) native_warnings: Vec<String>,
 }
 
 /// What a finger that owns a selection gesture is doing (the runtime's own gesture regions, `select::region`).
@@ -342,6 +350,7 @@ impl<A: App> Runtime<A> {
             paste_for: None,
             sel_drag: None,
             sel_cache: None,
+            native_warnings: Vec::new(),
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
         }
     }
@@ -393,6 +402,14 @@ impl<A: App> Runtime<A> {
 
     pub(crate) fn cx(&self) -> Cx {
         Cx { now: self.now(), busy_until: self.busy_until, calls: Vec::new(), next_token: self.host.next_token }
+    }
+
+    /// The native views the current frame places, in z-order: the host puts a real view at each slot,
+    /// above the canvas, and reads `visible` / `alpha` / `live` from here. Empty for an app without
+    /// natives. This is the same list `scene()` carries, so a host needs no second foreign call.
+    pub fn slots(&mut self) -> Vec<NativeSlot> {
+        let frame = self.frame();
+        Self::slots_of(&frame.natives)
     }
 
     /// Applies a user action (tap or agent) to the app.
@@ -519,6 +536,64 @@ impl<A: App> Runtime<A> {
         }
     }
 
+    /// The native slots of a frame: the layout rect of each `NativeInfo`, its visible part, and the
+    /// rules a host needs (see `NativeSlot`). Sorted by z-order (registration order), so a host may
+    /// create the views in list order.
+    fn slots_of(natives: &[NativeInfo]) -> Vec<NativeSlot> {
+        natives
+            .iter()
+            .map(|n| {
+                let visible = n.visible;
+                NativeSlot {
+                    id: n.id.clone(),
+                    ns: n.ns.clone(),
+                    kind: n.kind.clone(),
+                    x: n.rect.x,
+                    y: n.rect.y,
+                    w: n.rect.w,
+                    h: n.rect.h,
+                    vx: visible.x,
+                    vy: visible.y,
+                    vw: visible.w,
+                    vh: visible.h,
+                    radius: n.radius,
+                    alpha: n.alpha,
+                    live: n.live,
+                    interactive: n.interactive,
+                }
+            })
+            .collect()
+    }
+
+    /// Warnings a native slot raises: kiln drawn *inside* a live slot is overdrawn by the host's view
+    /// (decision 1: warn, never auto-hide). Slots are read from the frame that was just built.
+    fn native_overdraw(&self, natives: &[NativeInfo], cmds: &[DrawCmd]) -> Vec<String> {
+        let mut out = Vec::new();
+        for n in natives.iter().filter(|n| n.live) {
+            // Commands the app drew *after* the slot was placed, inside it, are painted under the
+            // host's view: those are overdrawn. The placeholder's own commands (index >= `cmds_from`)
+            // and anything wider than the slot (the background behind it) do not count.
+            let overdrawn = cmds.iter().skip(n.cmds_from).any(|c| match c {
+                DrawCmd::RoundRect { x, y, w, h, .. } | DrawCmd::Text { x, y, w, h, .. } | DrawCmd::Image { x, y, w, h, .. } => {
+                    let r = Rect::new(*x, *y, *w, *h);
+                    r.w > 0.0
+                        && r.h > 0.0
+                        && r.w <= n.rect.w + 0.01
+                        && r.h <= n.rect.h + 0.01
+                        && n.rect.intersect(&r).is_some_and(|i| (i.w - r.w).abs() < 0.01 && (i.h - r.h).abs() < 0.01)
+                }
+                DrawCmd::PushClip { .. } | DrawCmd::PopClip => false,
+            });
+            if overdrawn {
+                out.push(format!(
+                    "native slot '{}' ({}:{}): kiln draws inside it, so the host's view covers those commands (overdrawn)",
+                    n.id, n.ns, n.kind
+                ));
+            }
+        }
+        out
+    }
+
     fn build_frame(&mut self) -> (Frame<A::Action>, bool) {
         let now = self.now();
         let pressed = self.pressed();
@@ -606,7 +681,20 @@ impl<A: App> Runtime<A> {
             .cloned()
             .or_else(|| self.caret.as_ref().and_then(|c| ui.fields.iter().find(|f| f.id == c.id)).map(|f| f.view.clone()));
         self.announce_live(&ui.nodes);
-        (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables }, again)
+        // Native views: the frame carries one slot each, and the host's view is above the canvas, so a
+        // hit fully inside a live interactive slot can never be reached (dropped here, so `describe`
+        // never lists an action the user cannot tap) and kiln drawn inside it is overdrawn (a warning).
+        let natives = std::mem::take(&mut ui.natives);
+        let mut hits = ui.hits;
+        // Recomputed from *this* frame every time (never carried over), so a warning disappears as
+        // soon as the app stops drawing inside the slot.
+        self.native_warnings = if natives.is_empty() {
+            Vec::new()
+        } else {
+            drop_covered_hits(&natives, &mut hits);
+            self.native_overdraw(&natives, &ui.cmds)
+        };
+        (Frame { cmds: ui.cmds, hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables, natives }, again)
     }
 
     /// Keeps the caret on the focused field: created at the end of the value when the field gets focus,
@@ -1374,6 +1462,16 @@ impl<A: App> Runtime<A> {
     pub fn viewport(&self) -> Rect {
         Rect::new(0.0, 0.0, self.width, self.height)
     }
+}
+
+/// Drops the hits a live interactive native slot covers: the host's view is above the canvas, so the
+/// view keeps the touch and the tap could never arrive. A hit that only partly overlaps stays
+/// (it is still reachable beside the view).
+fn drop_covered_hits<A>(natives: &[NativeInfo], hits: &mut Vec<Hit<A>>) {
+    let covers = |n: &NativeInfo, r: &Rect| {
+        n.live && n.interactive && r.w > 0.0 && r.h > 0.0 && crate::geom::Rect::contains(&n.visible, r.x + r.w / 2.0, r.y + r.h / 2.0) && n.visible.intersect(r).is_some_and(|c| (c.w - r.w).abs() < 0.01 && (c.h - r.h).abs() < 0.01)
+    };
+    hits.retain(|h| !natives.iter().any(|n| covers(n, &h.rect)));
 }
 
 /// The finger's speed (points per ms) over the recent samples up to the release at (`x`, `y`).
