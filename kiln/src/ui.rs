@@ -95,6 +95,78 @@ pub struct ScrollInfo {
     /// Where the content is scrolled to (0 = start). Inside `0..=max_offset` at rest; a little
     /// outside while the user pulls past an end or the bounce settles (it matches the pixels).
     pub offset: f32,
+    /// True for a variable-height list that has rows it never measured: `content_len` (and so the
+    /// range) counts those at the list's estimated height and can change as rows are built.
+    pub estimated: bool,
+}
+
+/// What a variable-height list has learned about its rows. The runtime keeps one per list between
+/// frames (a `Ui` lives for one frame); apps never touch it.
+#[derive(Clone, Debug, Default)]
+pub struct ListMeasure {
+    /// Width the heights were measured at: a different width measures everything again.
+    width: f32,
+    estimate: f32,
+    /// Measured height of each row, `NAN` until the row has been built once.
+    heights: Vec<f32>,
+    /// `tops[i]` is where row `i` starts (`tops[count]` is the total); recomputed when `dirty`.
+    tops: Vec<f32>,
+    dirty: bool,
+    unmeasured: usize,
+}
+
+impl ListMeasure {
+    fn height(&self, i: usize) -> f32 {
+        let h = self.heights[i];
+        if h.is_nan() { self.estimate } else { h }
+    }
+
+    fn rebuild(&mut self) {
+        if !self.dirty && self.tops.len() == self.heights.len() + 1 {
+            return;
+        }
+        self.tops.clear();
+        self.tops.reserve(self.heights.len() + 1);
+        let mut y = 0.0;
+        self.unmeasured = 0;
+        for i in 0..self.heights.len() {
+            self.tops.push(y);
+            y += self.height(i);
+            self.unmeasured += usize::from(self.heights[i].is_nan());
+        }
+        self.tops.push(y);
+        self.dirty = false;
+    }
+
+    /// The row that contains row-space position `y` (the first row above it, the last row below it).
+    fn locate(&self, y: f32) -> usize {
+        let n = self.heights.len();
+        self.tops[..n].partition_point(|&t| t <= y).saturating_sub(1)
+    }
+
+    /// Follows the list's size: a new row count or width keeps the row at the viewport top (`top`
+    /// is its row-space position) as the anchor and forgets heights that no longer apply.
+    fn sync(&mut self, count: usize, width: f32, estimate: f32, top: &mut f32) {
+        self.rebuild();
+        if (self.width - width).abs() > 0.01 || self.estimate != estimate {
+            let n = self.heights.len();
+            let (a, within) = if n == 0 { (0, 0.0) } else { let a = self.locate(*top); (a, (*top - self.tops[a]).max(0.0)) };
+            self.heights.clear();
+            self.width = width;
+            self.estimate = estimate;
+            self.heights.resize(count, f32::NAN);
+            self.dirty = true;
+            self.rebuild();
+            if count > 0 && n > 0 {
+                let a = a.min(count - 1);
+                *top = self.tops[a] + within.min(estimate);
+            }
+        } else if self.heights.len() != count {
+            self.heights.resize(count, f32::NAN);
+            self.dirty = true;
+            self.rebuild();
+        }
+    }
 }
 
 impl ScrollInfo {
@@ -140,6 +212,11 @@ pub struct Ui<A> {
     pub focus: Option<String>,
     /// Scroll position of each scroll area by id (the runtime owns it; areas clamp it).
     pub scroll_offsets: HashMap<String, f32>,
+    /// Row heights of the variable-height lists, handed in and out by the runtime.
+    pub lists: HashMap<String, ListMeasure>,
+    /// Offset corrections a list made this frame (it measured a row above the viewport top): the
+    /// runtime adds each to its scroll state so the content keeps still instead of jumping.
+    pub scroll_shifts: HashMap<String, f32>,
     pub fields: Vec<FieldInfo>,
     pub scrolls: Vec<ScrollInfo>,
 }
@@ -166,6 +243,8 @@ impl<A: Clone + PartialEq> Ui<A> {
             pressed,
             focus: None,
             scroll_offsets: HashMap::new(),
+            lists: HashMap::new(),
+            scroll_shifts: HashMap::new(),
             fields: Vec::new(),
             scrolls: Vec::new(),
         }
@@ -434,7 +513,7 @@ impl<A: Clone + PartialEq> Ui<A> {
             };
             self.fill(thumb, 1.5, with_alpha(muted, 0.6));
         }
-        self.scrolls.push(ScrollInfo { id: id.to_string(), axis, rect: r, content_len, offset });
+        self.scrolls.push(ScrollInfo { id: id.to_string(), axis, rect: r, content_len, offset, estimated: false });
         let mut n = Node::new(Role::ScrollArea, r);
         n.label = Some(id.to_string());
         n.id = Some(id.to_string());
@@ -459,6 +538,94 @@ impl<A: Clone + PartialEq> Ui<A> {
                 row(ui, i, Rect::new(content.x, content.y + i as f32 * row_h, content.w, row_h));
             }
         });
+    }
+
+    /// A scrolling list whose rows differ in height, e.g. wrapped text. Only the rows in view are
+    /// built, and `height(i, width)` is only asked for those (it must return what `row` will draw
+    /// for row `i` at that width; `ui::paragraph_height` is the usual building block).
+    ///
+    /// Rows that were never in view count as `estimate_h`, so the scroll range is an estimate until
+    /// they are reached (`describe()` marks it `"estimated"`). When a row is measured above the
+    /// viewport's top edge (scrolling up into new rows, or a row there changed height) the offset is
+    /// corrected by the difference, so what is on screen stays where it is. A different width
+    /// (rotation) measures everything again around the row at the top. Heights are kept by row
+    /// index: after inserting or removing rows above the viewport they are corrected as rows come
+    /// into view again.
+    pub fn list_var(&mut self, id: &str, r: Rect, count: usize, estimate_h: f32, height: impl FnMut(usize, f32) -> f32, row: impl FnMut(&mut Self, usize, Rect)) {
+        self.list_var_padded(id, r, 0.0, 0.0, count, estimate_h, height, row);
+    }
+
+    /// `list_var` with padding before the first and after the last row (see `scroll_area_padded`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn list_var_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, count: usize, estimate_h: f32, mut height: impl FnMut(usize, f32) -> f32, mut row: impl FnMut(&mut Self, usize, Rect)) {
+        let estimate = estimate_h.max(1.0);
+        let mut m = self.lists.remove(id).unwrap_or_default();
+        let offset_in = self.scroll_offsets.get(id).copied().unwrap_or(0.0);
+        // `top`: the viewport's top edge in row space (0 = the first row's top edge).
+        let mut top = offset_in - pad_top;
+        m.sync(count, r.w, estimate, &mut top);
+
+        // Measure the rows in view, top to bottom, starting at the one cut by the top edge. Only that
+        // row can move what is at or above the edge, so only it corrects the offset (keeping the
+        // rows below it still). If that makes the edge cut an earlier row, which was never built,
+        // start again from there: the rows already measured this frame are not asked twice.
+        let mut fresh: Vec<(usize, f32)> = Vec::with_capacity(16);
+        let mut changed = false;
+        let mut built = Vec::new();
+        if count > 0 {
+            loop {
+                let first = m.locate(top);
+                let mut y = m.tops[first];
+                built = Vec::with_capacity(16);
+                let mut moved_top = false;
+                for i in first..count {
+                    let h = match fresh.iter().find(|(j, _)| *j == i) {
+                        Some(&(_, h)) => h,
+                        None => {
+                            let h = height(i, r.w).max(0.0);
+                            fresh.push((i, h));
+                            let before = m.height(i);
+                            if h != before || m.heights[i].is_nan() {
+                                if y < top {
+                                    top += h - before;
+                                    moved_top = true;
+                                }
+                                changed = true;
+                            }
+                            m.heights[i] = h;
+                            h
+                        }
+                    };
+                    built.push((i, y, h));
+                    y += h;
+                    if y >= top + r.h {
+                        break;
+                    }
+                }
+                if changed {
+                    m.dirty = true;
+                    m.rebuild();
+                }
+                if !(moved_top && first > 0 && top < m.tops[first]) {
+                    break;
+                }
+            }
+        }
+        let offset = top + pad_top;
+        if (offset - offset_in).abs() > 1e-4 {
+            self.scroll_shifts.insert(id.to_string(), offset - offset_in);
+        }
+        self.scroll_offsets.insert(id.to_string(), offset);
+        let total = m.tops[count];
+        self.scroll_area_padded(id, r, pad_top, pad_bottom, total, |ui, content| {
+            for (i, y, h) in built {
+                row(ui, i, Rect::new(content.x, content.y + y, content.w, h));
+            }
+        });
+        if let Some(info) = self.scrolls.last_mut() {
+            info.estimated = m.unmeasured > 0;
+        }
+        self.lists.insert(id.to_string(), m);
     }
 
     /// A bottom tab bar (clears the home indicator). Returns the content area above it, inset by 16.
@@ -537,5 +704,35 @@ mod tests {
         assert_eq!(last, 19);
         assert_eq!(y + 100.0, 800.0 - 34.0, "last row rests above the home indicator");
         assert!(rows[0].1 < 0.0 || rows[0].0 > 0, "earlier rows scroll under the top bar");
+    }
+
+    #[test]
+    fn a_variable_list_builds_from_the_top_with_padding_and_counts_unseen_rows_at_the_estimate() {
+        let mut ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 0.0, bottom: 34.0, right: 0.0 }, Theme::new(false), 0, None);
+        let mut rows = Vec::new();
+        // Rows alternate 100 / 200 pt; the estimate is 120.
+        ui.list_var_padded("v", ui.viewport, 50.0, 34.0, 100, 120.0, |i, _| if i % 2 == 0 { 100.0 } else { 200.0 }, |_, i, r| rows.push((i, r.y, r.h)));
+        assert_eq!(rows[0], (0, 50.0, 100.0), "the first row starts below the status bar");
+        assert_eq!(rows[1], (1, 150.0, 200.0));
+        let n = rows.len();
+        assert!(n < 10, "only what fits is built: {n}");
+        let info = &ui.scrolls[0];
+        let measured = [100.0, 200.0, 100.0, 200.0, 100.0, 200.0][..n.min(6)].iter().sum::<f32>();
+        assert!(info.estimated);
+        assert!(info.content_len > measured, "{} unseen rows count too", 100 - n);
+        let seen: f32 = rows.iter().map(|r| r.2).sum();
+        assert_eq!(info.content_len, 50.0 + 34.0 + seen + (100 - n) as f32 * 120.0);
+        assert!(ui.scroll_shifts.is_empty(), "nothing was above the top edge, so nothing moves");
+    }
+
+    #[test]
+    fn a_variable_list_that_knows_every_row_is_not_an_estimate() {
+        let mut ui = Ui::<u8>::new(400.0, 800.0, Insets::default(), Theme::new(false), 0, None);
+        ui.list_var("v", ui.viewport, 3, 50.0, |_, _| 70.0, |_, _, _| {});
+        assert!(!ui.scrolls[0].estimated);
+        assert_eq!(ui.scrolls[0].content_len, 210.0);
+        ui.scrolls.clear();
+        ui.list_var("none", ui.viewport, 0, 50.0, |_, _| 70.0, |_, _, _| panic!("no rows"));
+        assert_eq!((ui.scrolls[0].content_len, ui.scrolls[0].estimated), (0.0, false));
     }
 }

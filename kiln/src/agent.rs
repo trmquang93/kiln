@@ -124,6 +124,10 @@ impl<A: App> Runtime<A> {
                     "viewport_size": round1(s.viewport_len()),
                     "rect": rect_json(s.rect),
                 });
+                // A variable-height list that has unmeasured rows: its size is an estimate for now.
+                if s.estimated {
+                    v["estimated"] = json!(true);
+                }
                 // Vertical areas keep the original height keys.
                 if s.axis == Axis::Vertical {
                     v["content_height"] = json!(round1(s.content_len));
@@ -301,7 +305,12 @@ impl<A: App> Runtime<A> {
         let Some(target) = target else {
             return json!({ "ok": false, "error": "usage: scroll <area> <offset|top|bottom|by dy>", "areas": ids }).to_string();
         };
-        self.scroll_to(&id, target);
+        if matches!(&args[1..], ["bottom"]) {
+            self.scroll_to_end(&id);
+        } else {
+            self.scroll_to(&id, target);
+        }
+        let max = self.frame().scrolls.iter().find(|s| s.id == id).map_or(max, |s| s.max_offset());
         json!({ "ok": true, "area": id, "offset": round1(self.scroll_offset(&id)), "max_offset": round1(max) }).to_string()
     }
 

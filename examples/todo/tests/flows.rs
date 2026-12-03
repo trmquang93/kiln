@@ -671,8 +671,11 @@ fn touching_a_bouncing_list_catches_it_and_is_not_a_tap() {
     let held = offset(&mut a, "tasks");
     assert!(held < 0.0);
     a.pointer(Phase::Down, x, y + 100.0); // on a row's check box area
-    a.pointer(Phase::Up, x, y + 100.0);
     a.clock.skip(2_000);
-    assert_eq!(offset(&mut a, "tasks"), held, "it stayed where the finger caught it");
+    assert_eq!(offset(&mut a, "tasks"), held, "it stays where the finger caught it while the finger is down");
+    a.pointer(Phase::Up, x, y + 100.0);
+    assert!(a.is_animating(), "lifting a list held past its end lets it spring back");
+    a.clock.skip(2_000);
+    assert_eq!(offset(&mut a, "tasks"), 0.0);
     assert_eq!(ls(&mut a)["state"]["tasks"].as_array().unwrap().iter().filter(|t| t["done"] == true).count(), 0);
 }
