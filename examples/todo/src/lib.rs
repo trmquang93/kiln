@@ -3,7 +3,7 @@
 use kiln::anim::{ease_out, progress};
 use kiln::theme::with_alpha;
 use kiln::layout::{column, item, row, Align};
-use kiln::{App, ButtonKind, Cx, Env, Input, Insets, Rect, TextAlign, Ui};
+use kiln::{App, ButtonKind, Cx, Edit, Env, Input, Insets, Rect, TextAlign, Ui};
 use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
@@ -209,6 +209,15 @@ impl App for Todo {
             Input::Submit => self.add_draft(),
             edit => edit.apply(&mut self.draft),
         }
+    }
+
+    // The new-task field is edited at the caret: tap to move it, long press to select, Cut / Copy / Paste.
+    fn caret_editing() -> bool {
+        true
+    }
+
+    fn on_edit(&mut self, field: &str, edit: Edit, _cx: &mut Cx) -> bool {
+        field == NEW_TASK && edit.apply(&mut self.draft)
     }
 
     fn action_id(a: &Action) -> String {

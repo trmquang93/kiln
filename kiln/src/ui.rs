@@ -751,10 +751,12 @@ impl<A: Clone + PartialEq> Ui<A> {
             n.selected_text = Some(value[lo..hi].to_string());
         }
         self.interactive(n, Target::Focus(id.to_string()));
-        if let Some((lo, hi, from, menu)) = selection {
-            // A long press selects a word (or shows the menu on an empty spot); handles and bubble come after the
-            // field's own hit so they are on top of it.
+        // A long press selects a word (or shows the menu on an empty spot), also in a field that has no focus yet.
+        if self.caret_edits {
             self.gesture(&format!("{}{id}", region::FIELD_TEXT), r, Kinds::LONG_PRESS);
+        }
+        if let Some((lo, hi, from, menu)) = selection {
+            // Handles and bubble come after the field's own hit so they are on top of it.
             let mut info = view;
             if let (Some(first), Some(last)) = (info.sel_rects.first().copied(), info.sel_rects.last().copied()) {
                 let mut ends = Vec::new();

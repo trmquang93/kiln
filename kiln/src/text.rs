@@ -511,7 +511,7 @@ pub(crate) fn enter(engine: &Arc<TextEngine>) -> Scope {
     Scope(CURRENT.with(|c| c.replace(Some(engine.clone()))))
 }
 
-pub(crate) struct Scope(Option<Arc<TextEngine>>);
+pub struct Scope(Option<Arc<TextEngine>>);
 
 impl Drop for Scope {
     fn drop(&mut self) {

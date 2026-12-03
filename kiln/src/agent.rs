@@ -120,12 +120,6 @@ impl<A: App> Runtime<A> {
         for s in frame.selectables.iter().filter(|s| s.visible) {
             actions.push(json!({ "id": format!("Select:{}", s.id), "label": "select text", "rect": rect_json(s.rect) }));
         }
-        // A text field of an app that edits at the caret can be selected too (`Select:<field>` = all of it).
-        if A::caret_editing() {
-            for f in &frame.fields {
-                actions.push(json!({ "id": format!("Select:{}", f.id), "label": "select text", "rect": rect_json(f.rect) }));
-            }
-        }
         let selection = self.selection_json(&frame);
         let gestures: Vec<Value> = frame.gestures.iter().map(|g| json!({ "id": g.id, "rect": rect_json(g.rect), "kinds": g.kinds.names() })).collect();
         let focus = self.focus().map(str::to_string);

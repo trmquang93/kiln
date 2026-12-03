@@ -748,3 +748,27 @@ fn longpress_reflex_commands_pin_by_id_and_by_point() {
     assert_eq!(pinned(&ls(&mut a)), vec![3]);
     assert_eq!(cmd(&mut a, "longpress Toggle:1")["ok"], false);
 }
+
+#[test]
+fn the_new_task_field_edits_at_the_caret_selects_a_word_and_pastes() {
+    let mut a = app();
+    cmd(&mut a, "focus new_task");
+    cmd(&mut a, "type Buy bread");
+    // Select a word by offsets, replace it by typing, the draft is edited in place.
+    assert_eq!(cmd(&mut a, "select new_task \"bread\"")["caret"]["start"], 4);
+    cmd(&mut a, "type milk");
+    assert_eq!(ls(&mut a)["fields"][0]["value"], "Buy milk");
+    // A tap in the field puts the caret there: the field is the first of the screen, tap its left part.
+    let f = ls(&mut a)["fields"][0]["rect"].clone();
+    let (x, y) = (f[0].as_f64().unwrap() + 20.0, f[1].as_f64().unwrap() + f[3].as_f64().unwrap() / 2.0);
+    a.pointer(Phase::Down, x as f32, y as f32);
+    a.pointer(Phase::Up, x as f32, y as f32);
+    cmd(&mut a, "type >");
+    let value = ls(&mut a)["fields"][0]["value"].as_str().unwrap().to_string();
+    assert!(value.contains('>') && !value.ends_with('>') && value.replace('>', "") == "Buy milk", "inserted at the tap, not at the end: {value}");
+    // Paste from the clipboard goes through the menu and lands in the field.
+    cmd(&mut a, "plugin clipboard set {\"text\":\" now\"}");
+    cmd(&mut a, "select new_task 0 0");
+    cmd(&mut a, "paste");
+    assert!(ls(&mut a)["fields"][0]["value"].as_str().unwrap().starts_with(" now"));
+}

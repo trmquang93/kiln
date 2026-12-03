@@ -588,7 +588,6 @@ impl<A: App> Runtime<A> {
         }
         // The caret follows the focused field (only for apps that edit at the caret). A change that the frame
         // did not draw yet (a caret just created, a clamp) asks for one more pass.
-        let mut again = again;
         if A::caret_editing() {
             let before = self.caret.clone();
             self.check_caret(&ui.fields);
@@ -1049,6 +1048,7 @@ impl<A: App> Runtime<A> {
             return;
         }
         let Some(field) = self.field_view(id) else { return };
+        let _text = crate::text::enter(&self.text);
         let at = field.view.point_index(x, y);
         self.caret = Some(Caret { from: field.view.lines.first().map_or(0, |l| l.start), ..Caret::at(&field.id, at, field.value.len()) });
     }
@@ -1248,6 +1248,8 @@ impl<A: App> Runtime<A> {
     /// Gestures on the runtime's own regions: a long press on selectable text selects the word under the
     /// finger and holding on extends it; a handle moves one end of the selection. True if anything changed.
     fn selection_gesture(&mut self, region_id: &str, event: GestureEvent) -> bool {
+        // Touch points become byte offsets with this app's font, not the approximate fallback.
+        let _text = crate::text::enter(&self.text);
         let (kind, id) = match region_id.split_once(':') {
             Some((k, id)) => (k, id.to_string()),
             None => return false,
@@ -1361,6 +1363,12 @@ impl<A: App> Runtime<A> {
             },
             SelOp::Cut | SelOp::Paste => false,
         }
+    }
+
+    /// Makes this app's text engine the current one on this thread while the guard lives: what `SelectableInfo::
+    /// point_index` / `caret_point` need to measure with the app's font when called outside a frame (tests, agents).
+    pub fn text_scope(&self) -> crate::text::Scope {
+        crate::text::enter(&self.text)
     }
 
     pub fn viewport(&self) -> Rect {
