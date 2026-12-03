@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 
 /// The only view in the app. It reports its size, forwards touches and keys to the Rust `UiApp`,
@@ -20,9 +21,14 @@ struct ContentView: View {
     @State private var keyboardHeight: CGFloat = 0
     /// Rust builds the accessibility tree only while VoiceOver is on.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// Device pixels per point: Rust rounds its touch slop up to whole device pixels with it.
+    @Environment(\.displayScale) private var displayScale
+    /// The project's font (from the app bundle), shared with Rust so it measures what is drawn here.
+    private let fonts: HostFonts
 
     init() {
         let app = UiApp(dataDir: ContentView.dataDir())
+        fonts = HostFonts(for: app)
         _app = State(initialValue: app)
         _images = State(initialValue: Dictionary(uniqueKeysWithValues: app.images().compactMap { asset in
             UIImage(data: asset.png).map { (asset.name, $0) }
@@ -60,17 +66,22 @@ struct ContentView: View {
                 .overlay(alignment: .topLeading) {
                     if voiceOver { accessibilityLayer }
                 }
-                // Edge swipe from the left = Rust's system back (the Android back press does the same).
-                .background(EdgeSwipe {
+                // Edge swipe from the left = Rust's system back (the Android back press does the same);
+                // pointer / trackpad scrolling = Rust's wheel.
+                .background(WindowGestures(onBack: {
                     touching = false
                     _ = app.pointer(phase: .cancel, x: 0, y: 0)  // drop the touch the swipe started
                     if app.back() { frame += 1 }
                     sync()
-                })
+                }, onWheel: { p, dx, dy in
+                    if app.wheel(x: Float(p.x), y: Float(p.y), dx: Float(dx), dy: Float(dy)) { frame += 1 }
+                    sync()
+                }))
                 // Hidden view that owns the keyboard: Rust decides when it is needed.
                 .background(KeyCatcher(active: keyboard, onText: { if app.textInput(text: $0) { frame += 1 }; sync() }, onKey: { if app.key(key: $0) { frame += 1 }; sync() })
                     .frame(width: 1, height: 1).opacity(0.01))
                 .onAppear {
+                    app.setDensity(pixelsPerPoint: Float(displayScale))
                     resize(geo.size, outer.safeAreaInsets)
                     sync()
                     // Rust only learns how long the first frame animates once it has been painted.
@@ -93,6 +104,7 @@ struct ContentView: View {
                     let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
                     keyboardHeight = max(0, geo.size.height - end.minY)
                 }
+                .onChange(of: displayScale) { app.setDensity(pixelsPerPoint: Float(displayScale)) }
                 .onChange(of: geo.size) { resize(geo.size, outer.safeAreaInsets) }
                 .onChange(of: insets) { resize(geo.size, outer.safeAreaInsets) }
                 .onChange(of: keyboardHeight) { resize(geo.size, outer.safeAreaInsets) }
@@ -199,7 +211,7 @@ struct ContentView: View {
             ctx.draw(resolved, in: CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)))
         case let .text(text, x, y, w, h, size, bold, color, align):
             let label = Text(text)
-                .font(.system(size: CGFloat(size), weight: bold ? .bold : .regular))
+                .font(fonts.font(size: CGFloat(size), bold: bold))
                 .foregroundColor(Color(argb: color))
             let midY = CGFloat(y + h / 2)
             switch align {
@@ -213,31 +225,99 @@ struct ContentView: View {
     }
 }
 
-/// Reports a swipe in from the left screen edge. The recognizer lives on the window (a SwiftUI
-/// background gets no touches) and does not cancel the canvas's own touches.
-struct EdgeSwipe: UIViewRepresentable {
-    var onBack: () -> Void
+/// The project's font, from the app bundle: any `.ttf` / `.otf` the build copied next to the app (a file
+/// named `*Bold*` is the bold face, one file serves for both; the same rule as `kiln/src/text.rs`). Rust gets
+/// the bytes to measure with (`UiApp.setFonts`) and this view draws with the same faces, so a device matches
+/// the headless PNG. No font file, or an unreadable one: the system font and Rust's approximate metrics.
+struct HostFonts {
+    private var regular: String?
+    private var bold: String?
 
-    func makeUIView(context: Context) -> EdgeView { EdgeView() }
-    func updateUIView(_ view: EdgeView, context: Context) { view.onBack = onBack }
+    init(for app: UiApp) {
+        let urls = ["otf", "ttf"]
+            .flatMap { Bundle.main.urls(forResourcesWithExtension: $0, subdirectory: nil) ?? [] }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let isBold = { (u: URL) in u.lastPathComponent.lowercased().contains("bold") }
+        guard let r = urls.first(where: { !isBold($0) }) ?? urls.first, let regularData = try? Data(contentsOf: r) else { return }
+        let b = urls.first(where: isBold)
+        guard app.setFonts(regular: regularData, bold: b.flatMap { try? Data(contentsOf: $0) }) else { return }
+        regular = HostFonts.register(r)
+        bold = b.flatMap(HostFonts.register) ?? regular
+    }
+
+    /// Makes the file usable by name in this process and returns its PostScript name.
+    private static func register(_ url: URL) -> String? {
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)  // false if already registered: fine
+        let d = (CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor])?.first
+        return d.flatMap { CTFontDescriptorCopyAttribute($0, kCTFontNameAttribute) as? String }
+    }
+
+    func font(size: CGFloat, bold isBold: Bool) -> Font {
+        if let name = isBold ? bold : regular { return .custom(name, fixedSize: size) }
+        return .system(size: size, weight: isBold ? .bold : .regular)
+    }
 }
 
-final class EdgeView: UIView {
+/// Window-level gestures the canvas cannot see: a swipe in from the left screen edge (system back) and
+/// pointer / trackpad scrolling (wheel). The recognizers live on the window (a SwiftUI background gets no
+/// touches) and do not cancel the canvas's own touches.
+struct WindowGestures: UIViewRepresentable {
+    var onBack: () -> Void
+    var onWheel: (CGPoint, CGFloat, CGFloat) -> Void
+
+    func makeUIView(context: Context) -> GestureView { GestureView() }
+    func updateUIView(_ view: GestureView, context: Context) {
+        view.onBack = onBack
+        view.onWheel = onWheel
+    }
+}
+
+final class GestureView: UIView, UIGestureRecognizerDelegate {
     var onBack: () -> Void = {}
-    private lazy var pan: UIScreenEdgePanGestureRecognizer = {
-        let g = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panned(_:)))
-        g.edges = .left
+    var onWheel: (CGPoint, CGFloat, CGFloat) -> Void = { _, _, _ in }
+    /// A plain pan that only receives touches landing within `edgeWidth` of the left edge:
+    /// `UIScreenEdgePanGestureRecognizer` never begins for touches the simulator or UI tests synthesize.
+    private static let edgeWidth: CGFloat = 24
+    private lazy var edge: UIPanGestureRecognizer = {
+        let g = UIPanGestureRecognizer(target: self, action: #selector(edged(_:)))
+        g.maximumNumberOfTouches = 1
+        g.cancelsTouchesInView = false
+        g.delegate = self
+        return g
+    }()
+    /// Only scroll events (mouse wheel, trackpad), never touches.
+    private lazy var wheel: UIPanGestureRecognizer = {
+        let g = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
+        g.allowedScrollTypesMask = .all
+        g.allowedTouchTypes = []
         g.cancelsTouchesInView = false
         return g
     }()
 
     override func willMove(toWindow window: UIWindow?) {
-        pan.view?.removeGestureRecognizer(pan)
-        window?.addGestureRecognizer(pan)
+        for g in [edge, wheel] { g.view?.removeGestureRecognizer(g) }
+        window?.addGestureRecognizer(edge)
+        window?.addGestureRecognizer(wheel)
     }
 
-    @objc private func panned(_ g: UIScreenEdgePanGestureRecognizer) {
-        if g.state == .ended && g.translation(in: nil).x > 60 { onBack() }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touch.location(in: nil).x < GestureView.edgeWidth
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// Released after moving right, mostly horizontally: back.
+    @objc private func edged(_ g: UIPanGestureRecognizer) {
+        let t = g.translation(in: nil)
+        if g.state == .ended && t.x > 60 && t.x > abs(t.y) { onBack() }
+    }
+
+    /// The pan's translation is where the content went; Rust wants where to scroll to, so it is negated.
+    @objc private func scrolled(_ g: UIPanGestureRecognizer) {
+        guard g.state == .began || g.state == .changed else { return }
+        let t = g.translation(in: nil)
+        g.setTranslation(.zero, in: nil)
+        onWheel(g.location(in: nil), -t.x, -t.y)
     }
 }
 

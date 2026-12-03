@@ -50,7 +50,7 @@ Add `--ui canvas` when Rust should own the whole UI (layout, input, animation, s
 
 Pick `canvas` for games, custom-drawn or highly interactive UIs, and anything an agent must test end to end; pick `native` for form/list apps that should feel platform-native (accessibility, text input, system controls).
 
-It copies `templates/`; for `--ui canvas` it also copies the starter app (`examples/counter`), its flow tests, the `reflex` CLI and the host views (`hosts/`) from this repo, and points the crate at `kiln` by path (set `KILN=<path to a kiln checkout>` when the skill was copied out of the repo). It substitutes names, creates the Android package directories and (best effort) the Gradle wrapper. It never runs `git init`, builds, or installs anything.
+It copies `templates/`; for `--ui canvas` it also copies the starter app (`examples/counter`), its flow tests, the `reflex` CLI, the host views (`hosts/`) and the project's font files (copied into each app bundle; the host views draw with them) from this repo, and points the crate at `kiln` by path (set `KILN=<path to a kiln checkout>` when the skill was copied out of the repo). It substitutes names, creates the Android package directories and (best effort) the Gradle wrapper. It never runs `git init`, builds, or installs anything.
 
 ## 4. Verify before reporting done
 
