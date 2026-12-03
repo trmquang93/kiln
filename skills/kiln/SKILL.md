@@ -34,7 +34,7 @@ Five required items, the rest have defaults:
 | `action_id(&Action) -> String` | stable string id (the agent/test API) |
 | `parse_action(&str) -> Option<Action>` | inverse; lowercase it so casing never trips agents |
 
-Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `back()` (the action for the system back press, see section 3b), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`, `plugins()` + `on_host(PluginEvent, cx)` (platform features, section 3c).
+Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `on_gesture(id, GestureEvent, cx)` (regions from `ui.gesture`, section 3d), `back()` (the action for the system back press, see section 3b), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`, `plugins()` + `on_host(PluginEvent, cx)` (platform features, section 3c).
 
 A complete minimal app (compiled and tested; copy `examples/counter` for the full crate layout):
 
@@ -114,6 +114,7 @@ Coordinates are points. Draw and hit region are registered in the same call.
 | Text | `ui.label(s, r, size, bold)`, `ui.muted(..)`, `ui.paragraph(s, r, size, color)` (wraps, returns height), `ui.text(.., TextAlign)`; layout `text(s, size)` nodes wrap too. Measured with the project's font (`App::fonts()` / `assets/fonts`); `describe()["text_metrics"]` is `font` or `approximate` |
 | Shapes, icons | `ui.card(r)`, `ui.fill(r, radius, color)`, `ui.image(name, r, tint)` (PNG from `App::images`) |
 | Tappable | `ui.button(r, label, ButtonKind::{Primary,Secondary,Danger}, action)`, `ui.toggle_row(r, label, on, action)`, `ui.hit(r, action)` on any region, `ui.tab_bar(&[(label, action, selected)])` returns the content rect |
+| Long press | `ui.hit_long(r, tap, long_action)` (tap runs one action, a 500 ms hold runs another; both ordinary actions with ids), `ui.hit_checkbox_long(..)`, `ui.gesture(id, r, Kinds::LONG_PRESS \| Kinds::DRAG)` for custom handling in `on_gesture` |
 | Not tappable | `ui.disabled_button(r, label)`: not an action, so agents do not see it |
 | Text input | `ui.text_field(id, r, &value, placeholder)`; app edits its own string in `on_input` (`input.apply(&mut s)`; `Input::Submit` on Enter); agent: `focus <id>`, `type`, `key Enter` |
 | Scrolling | `ui.scroll_area(id, r, content_h, \|ui, content\| ..)`, `ui.list(id, r, row_h, count, \|ui, i, row\| ..)` (builds only visible rows); `_padded` variants scroll under the bars; `ui.list_var(id, r, count, estimate_h, \|i, width\| height, \|ui, i, row\| ..)` for rows as tall as their content (`ui::paragraph_height`); `ui.hscroll_area` sideways |
@@ -126,7 +127,7 @@ Pattern: **offer an action only when it can do something** (Tally hides Reset at
 - The id is the contract: `Toggle:1`, `Filter:Active`, `Tab:Settings`, `Reset`. Pick `Name` or `Name:arg`; rename deliberately.
 - `describe()` lists an action only if its widget is on screen and not clipped. Each entry is `{id, label, rect}`; `label` is the text drawn inside the rect.
 - `do <id>` is refused unless that exact id is listed: `Add:2` fails if only `Add:1` is on screen. The reply `{"ok":false,"error":..,"available":[..]}` names what is valid: read it, do not guess.
-- Text fields appear as `Focus:<field>`; apps with `handles_swipes()` get `Swipe:<Dir>`.
+- Text fields appear as `Focus:<field>`; apps with `handles_swipes()` get `Swipe:<Dir>`. A `hit_long` action is listed too, with `"via":"long_press"` (`do <id>` runs it; `longpress <id>` presses the real region for 500 ms).
 - Put facts worth asserting in `state()` (`{"total": 2}`), not only in drawn text.
 
 ## 3b. Screens and navigation (`kiln/src/nav.rs`)
@@ -144,6 +145,19 @@ fn screen(&self) -> String { format!("{:?}", self.nav.top()) }                  
 - Draw a Back button on every pushed screen with the id `Back`; `describe()` then also has `"back": "Back"`, and `do Back` / the `back` command work. Only the top screen's actions are listed: the screens below are not tappable.
 - During a transition the screen on its way out is drawn but inert; the top one is tappable where it is drawn. Give each screen distinct scroll-area and text-field ids.
 - `describe` / `perform` / `screenshot` settle transitions first. To test mid-transition, pin `rt.clock.set(t)`, dispatch, `rt.clock.skip(140)`, then use `rt.frame()` / `rt.pointer(..)` (never `describe()`, which settles). Example: `examples/counter/tests/flows.rs` (Settings > Details).
+
+## 3d. Long press and drag (`kiln/src/gesture.rs`, arena in `runtime.rs`)
+
+```rust
+ui.hit_long(row, Action::Toggle(id), Action::Pin(id));          // tap = Toggle, hold 500 ms = Pin (medium haptic by itself)
+ui.gesture("note", rect, Kinds::LONG_PRESS | Kinds::DRAG);      // handled in on_gesture
+fn on_gesture(&mut self, id: &str, ev: GestureEvent, cx: &mut Cx) -> bool {
+    match ev { GestureEvent::LongPress { x, y } => .., GestureEvent::HoldMove { .. } | GestureEvent::HoldEnd { .. } => ..,
+               GestureEvent::DragStart { .. } | GestureEvent::DragMove { dx, dy, .. } | GestureEvent::DragEnd { vx, vy, .. } => .., }
+    true
+}
+```
+Rules: a long press fires once when the finger stays within 10 pt for 500 ms of the Rust clock; the tap is cancelled; later moves are `HoldMove`, the lift `HoldEnd` (scroll cannot take the touch). Moving past 10 pt first kills it and the scroll area or `DRAG` region under the finger (innermost) wins. Touching a coasting list never starts a long press. `Kinds::GRAB` claims a drag at touch-down. Register regions where you draw them (inside a scroll area they clip and scroll with it); the innermost long press region wins. Give long actions ids like any action (`Pin:1`). Agent: `longpress <x> <y>`, `longpress <action id>`, `hold <x> <y> <dx> <dy>`; `describe()["gestures"]` lists `{id, rect, kinds}`; a node's `long_action` is its long press action. Example: `examples/todo` (long press pins a row), tests `kiln/tests/longpress.rs`.
 
 ## 3c. Plugins: haptics, clipboard, share, ... (`kiln/src/plugin.rs`)
 
@@ -183,10 +197,10 @@ fn on_host(&mut self, ev: PluginEvent, cx: &mut Cx) -> bool {
 | `rt.perform("Toggle:1")` | `{"ok":true,"screen":..}` or the refusal with `available` |
 | `rt.run_command(line)` | one command line (below) |
 | `rt.back()` | the system back press: runs `App::back`; false when there is nothing to go back to |
-| `rt.pointer(Phase::Down/Move/Up, x, y)` | real hit-testing, scroll and swipe handling |
+| `rt.pointer(Phase::Down/Move/Up/Cancel, x, y)` | real hit-testing, scroll, swipe, long press (pin the clock; `rt.clock.set(t + 500)` then `rt.frame()` or `Up` fires it) and drag regions |
 | `rt.clock.set(ms)` / `.skip(ms)`, `rt.is_animating()`, `rt.frame()` | test the animation clock |
 
-Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | wheel x y dx dy | a11y | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
+Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | longpress x y|<action id> | hold x y dx dy | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | wheel x y dx dy | a11y | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
 
 Loop: `ls` (read `actions` and `state`), `do <id>`, `ls` again and check `state`/`texts`. A change is done only when the second `ls` shows it.
 
@@ -283,6 +297,7 @@ Text and scroll flows: see `examples/todo/tests/flows.rs`; swipes and animation:
 | `sleep`, polling or wall-clock time in tests, hosts or `view` | `rt.clock.set/skip`; animate from `ui.now` and `cx.animate(ms)`; `describe`/`perform` already fast-forward |
 | Rect math, text wrapping or insets in a Swift/Kotlin host | hosts only paint; layout in `view` from `ui.safe` / `ui.insets`, text via `ui.paragraph` |
 | Hard-coded pixel sizes for one phone | derive from `ui.safe`; test `320x568` and landscape |
+| Calling `describe()` / `perform` while a test finger is down (it fast-forwards the clock 10 s, so a long press fires) | read rects first, then `rt.clock.set(..)`, `pointer(Down)`, advance the clock, `Up`; assert afterwards |
 | `do` an id that is off screen, or with an argument not listed | scroll first (`scroll <area> bottom`); read `available` |
 | Asserting on pixels or drawn text only | assert `state()` plus `actions`; text can be clipped |
 | Mutating state in `view` | `view` is called every frame; change state only in `update` / `on_input` / `on_swipe` |
