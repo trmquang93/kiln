@@ -3,6 +3,8 @@ package __BUNDLE_ID__
 import android.app.Activity
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.os.FileObserver
 import android.os.Handler
@@ -10,6 +12,7 @@ import android.os.Looper
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +84,9 @@ fun RustView(dataDir: String, autoplay: Int) {
     val images = remember {
         app.images().associate { it.name to BitmapFactory.decodeByteArray(it.png, 0, it.png.size).asImageBitmap() }
     }
+    // The project's font (assets/fonts), shared with Rust so it measures what is drawn here.
+    val context = LocalContext.current
+    val fonts = remember { loadFonts(context, app) }
     // One paint for all text: allocating one per text command per frame is what made frames slow.
     val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     // The size and insets Rust was last told (not state: only the draw pass reads it).
@@ -91,6 +98,12 @@ fun RustView(dataDir: String, autoplay: Int) {
     val layoutDir = LocalLayoutDirection.current
 
     val d = density.density
+    // Rust rounds its touch slop up to whole device pixels with this (runs at start and when it changes).
+    remember(d) { app.setDensity(d) }
+    // dp scrolled per mouse-wheel / trackpad notch (Compose reports those deltas in notches).
+    val wheelDp = remember(d) {
+        (if (Build.VERSION.SDK_INT >= 26) ViewConfiguration.get(context).scaledVerticalScrollFactor else 64f * d) / d
+    }
 
     // True while a Rust text field has focus: the keyboard is up.
     var keyboard by remember { mutableStateOf(false) }
@@ -161,6 +174,12 @@ fun RustView(dataDir: String, autoplay: Int) {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.first()
+                        if (event.type == PointerEventType.Scroll) {
+                            val s = change.scrollDelta
+                            if (app.wheel(change.position.x / d, change.position.y / d, s.x * wheelDp, s.y * wheelDp)) frame++
+                            change.consume()
+                            continue
+                        }
                         val phase = when {
                             change.pressed && !change.previousPressed -> PointerPhase.DOWN
                             change.pressed -> PointerPhase.MOVE
@@ -186,10 +205,10 @@ fun RustView(dataDir: String, autoplay: Int) {
             lastLayout.value = layout
             app.resize(w, h, Insets(top = top, left = left, bottom = bottom, right = right))
         }
-        for (cmd in app.scene()) draw(cmd, d, images, textPaint)
+        for (cmd in app.scene()) draw(cmd, d, images, textPaint, fonts)
     }
     // TalkBack: Rust's accessibility nodes as invisible semantic boxes over the canvas (Rust works in dp).
-    val touchExploration = (LocalContext.current.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
+    val touchExploration = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
     if (touchExploration) {
         for (n in remember(frame) { app.accessibility() }) {
             Box(Modifier.offset(n.x.dp, n.y.dp).size(n.w.dp, n.h.dp).semantics(mergeDescendants = true) {
@@ -291,7 +310,30 @@ class KeyCatcher(context: Context) : View(context) {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = handleKey(event) || super.onKeyDown(keyCode, event)
 }
 
-private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint) {
+/** The project's regular and bold faces; the same pair Rust measures with. */
+class HostFonts(val regular: Typeface, val bold: Typeface)
+
+/**
+ * Loads the font files in `assets/fonts` (a file named `*Bold*` is the bold face, one file serves for both:
+ * the rule in `kiln/src/text.rs`), hands their bytes to Rust and returns the faces to paint with. Null (system
+ * font, Rust measures approximately) when there is no font or Rust cannot read it.
+ */
+fun loadFonts(context: Context, app: UiApp): HostFonts? = try {
+    val files = (context.assets.list("fonts") ?: emptyArray()).filter { it.endsWith(".ttf", true) || it.endsWith(".otf", true) }.sorted()
+    val boldFile = files.firstOrNull { it.contains("bold", true) }
+    val regularFile = files.firstOrNull { !it.contains("bold", true) } ?: files.firstOrNull()
+    if (regularFile == null) null else {
+        fun bytes(name: String) = context.assets.open("fonts/$name").use { it.readBytes() }
+        if (!app.setFonts(bytes(regularFile), boldFile?.let { bytes(it) })) null else {
+            val regular = Typeface.createFromAsset(context.assets, "fonts/$regularFile")
+            HostFonts(regular, boldFile?.let { Typeface.createFromAsset(context.assets, "fonts/$it") } ?: regular)
+        }
+    }
+} catch (e: Exception) {
+    null
+}
+
+private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint, fonts: HostFonts?) {
     when (cmd) {
         is DrawCmd.PushClip -> drawIntoCanvas { canvas ->
             canvas.save()
@@ -326,7 +368,8 @@ private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitm
                     TextAlign.LEFT -> android.graphics.Paint.Align.LEFT
                     TextAlign.RIGHT -> android.graphics.Paint.Align.RIGHT
                 }
-                typeface = if (cmd.bold) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+                typeface = if (fonts != null) (if (cmd.bold) fonts.bold else fonts.regular)
+                    else if (cmd.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             }
             // Center the glyphs vertically in the box.
             val baseline = (cmd.y + cmd.h / 2) * d - (paint.ascent() + paint.descent()) / 2

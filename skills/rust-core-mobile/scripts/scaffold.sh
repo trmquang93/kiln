@@ -104,6 +104,9 @@ EOF
   # host views (one canvas view per platform); placeholders are substituted below
   [ "$IOS" = 1 ] && cp "$KILN/hosts/ios/ContentView.swift" "$DEST/ios/__APP_NAME__/ContentView.swift"
   [ "$ANDROID" = 1 ] && cp "$KILN/hosts/android/MainActivity.kt" "$DEST/android/app/src/main/kotlin/__BUNDLE_PATH__/MainActivity.kt"
+  # the same font in each app bundle: the host views register it and hand it to Rust (system font if absent)
+  [ "$IOS" = 1 ] && mkdir -p "$DEST/ios/__APP_NAME__/Fonts" && cp "$C"/assets/fonts/*.otf "$DEST/ios/__APP_NAME__/Fonts/"
+  [ "$ANDROID" = 1 ] && mkdir -p "$DEST/android/app/src/main/assets/fonts" && cp "$C"/assets/fonts/*.otf "$DEST/android/app/src/main/assets/fonts/"
   mkdir -p "$DEST/scripts" && cp "$SRC/../scripts/fetch-icons.sh" "$DEST/scripts/fetch-icons.sh"
 fi
 [ "$IOS" = 1 ] || rm -rf "$DEST/ios" "$DEST/build-ios.sh"
