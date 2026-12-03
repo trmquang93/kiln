@@ -9,6 +9,10 @@ pub struct Fail {
     pub log_tail: Vec<String>,
     /// 2 = bad usage, 1 = anything else.
     pub code: i32,
+    /// Lines for a person, printed after the error (not part of the JSON; the JSON has `extra`).
+    pub lines: Vec<String>,
+    /// More JSON fields for the failure object (a report that explains what happened, e.g. `plugin check`).
+    pub extra: Option<Value>,
 }
 
 impl Fail {
@@ -18,6 +22,8 @@ impl Fail {
             step: None,
             log_tail: vec![],
             code: 1,
+            lines: vec![],
+            extra: None,
         }
     }
     pub fn usage(msg: impl Into<String>) -> Fail {
@@ -34,11 +40,25 @@ impl Fail {
         self.log_tail = lines;
         self
     }
+    pub fn lines(mut self, lines: Vec<String>) -> Fail {
+        self.lines = lines;
+        self
+    }
+    pub fn extra(mut self, extra: Value) -> Fail {
+        self.extra = Some(extra);
+        self
+    }
     pub fn to_json(&self, command: &str) -> Value {
-        json!({
+        let mut v = json!({
             "ok": false, "command": command, "error": self.msg, "step": self.step,
             "log_tail": self.log_tail, "exit_code": self.code,
-        })
+        });
+        if let (Some(Value::Object(extra)), Some(obj)) = (&self.extra, v.as_object_mut()) {
+            for (k, x) in extra {
+                obj.insert(k.clone(), x.clone());
+            }
+        }
+        v
     }
 }
 

@@ -1,0 +1,15 @@
+[package]
+name = "kiln-plugin-battery"
+version = "0.1.0"
+edition = "2021"
+description = "Battery level and charging state for kiln apps"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/your-name/kiln-plugin-battery"
+readme = "README.md"
+keywords = ["kiln", "plugin"]
+# Keep the Swift and Kotlin halves in the crate: `kiln plugin add <crate>` reads kiln-plugin.toml from the published package.
+include = ["src/**", "tests/**", "kiln-plugin.toml", "README.md", "Package.swift", "ios/**", "android/**", "Cargo.toml"]
+
+[dependencies]
+kiln = { version = "0.1.0", path = "../../kiln" }
+serde_json = "1"

@@ -132,13 +132,11 @@ pub fn names(name: &str) -> Result<(String, String), Fail> {
 }
 
 fn is_kiln_root(p: &Path) -> bool {
-    p.join("skills/kiln/scripts/scaffold.sh")
-        .is_file()
-        && p.join("kiln/Cargo.toml").is_file()
+    p.join("skills/kiln/scripts/scaffold.sh").is_file() && p.join("kiln/Cargo.toml").is_file()
 }
 
 /// kiln checkout: --kiln, $KILN, the checkout this binary was built from, or an ancestor of the binary.
-fn kiln_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
+pub fn kiln_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
     if let Some(p) = flag {
         let p = PathBuf::from(p);
         return if is_kiln_root(&p) {

@@ -7,6 +7,7 @@ mod build;
 mod dev;
 mod fail;
 mod new;
+mod plugin;
 mod proc;
 mod project;
 
@@ -22,6 +23,7 @@ USAGE
   kiln build ios|android [--release] [--device --team ID]
   kiln dev [ios|android] [--device ID] [--then \"<commands>\"]
   kiln agent ios|android \"<commands>\" [--device ID]
+  kiln plugin new|add|list|check|publish ...      (kiln plugin --help)
 
 Run `kiln <command> --help` for details. Every command accepts --json (one JSON object on stdout; tool output goes to
 stderr) and --project DIR (default: the nearest parent directory that holds build-ios.sh / build-android.sh).
@@ -32,7 +34,12 @@ fn main() {
     let json = tokens.iter().any(|t| t == "--json");
     tokens.retain(|t| t != "--json");
     let t0 = Instant::now();
-    let command = tokens.first().cloned().unwrap_or_default();
+    let mut command = tokens.first().cloned().unwrap_or_default();
+    if command == "plugin" {
+        if let Some(sub) = tokens.get(1).filter(|t| !t.starts_with('-')) {
+            command = format!("plugin {sub}");
+        }
+    }
     let result = dispatch(&tokens);
     let ms = t0.elapsed().as_millis() as u64;
     let code = match result {
@@ -52,6 +59,9 @@ fn main() {
                 println!("{v}");
             } else {
                 eprintln!("error: {}", f.msg);
+                for l in &f.lines {
+                    eprintln!("{l}");
+                }
             }
             f.code
         }
@@ -82,6 +92,7 @@ fn dispatch(tokens: &[String]) -> Result<Option<Done>, Fail> {
         "build" => (build::USAGE, build::run),
         "dev" => (dev::USAGE, dev::run),
         "agent" => (agent::USAGE, agent::run),
+        "plugin" => (plugin::USAGE, plugin::run),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             return Ok(None);
