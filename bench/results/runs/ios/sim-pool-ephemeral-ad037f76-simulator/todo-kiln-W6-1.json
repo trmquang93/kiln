@@ -1,0 +1,109 @@
+{
+ "app": "todo",
+ "impl": "kiln",
+ "platform": "ios",
+ "device": "sim-pool-ephemeral-ad037f76-simulator",
+ "workload": "W6",
+ "run": 1,
+ "touch": {
+  "median_ms": 25.6,
+  "mean_ms": 25.7,
+  "p90_ms": 31.2,
+  "min_ms": 17.7,
+  "max_ms": 36.5,
+  "n": 30,
+  "misses": 0,
+  "taps": [
+   {
+    "latency_ms": 31.2
+   },
+   {
+    "latency_ms": 23.9
+   },
+   {
+    "latency_ms": 21.8
+   },
+   {
+    "latency_ms": 25.9
+   },
+   {
+    "latency_ms": 28.9
+   },
+   {
+    "latency_ms": 25.3
+   },
+   {
+    "latency_ms": 23.9
+   },
+   {
+    "latency_ms": 22.8
+   },
+   {
+    "latency_ms": 27.5
+   },
+   {
+    "latency_ms": 19.8
+   },
+   {
+    "latency_ms": 18.0
+   },
+   {
+    "latency_ms": 17.7
+   },
+   {
+    "latency_ms": 30.4
+   },
+   {
+    "latency_ms": 28.3
+   },
+   {
+    "latency_ms": 30.4
+   },
+   {
+    "latency_ms": 28.8
+   },
+   {
+    "latency_ms": 26.8
+   },
+   {
+    "latency_ms": 22.2
+   },
+   {
+    "latency_ms": 27.1
+   },
+   {
+    "latency_ms": 18.8
+   },
+   {
+    "latency_ms": 17.7
+   },
+   {
+    "latency_ms": 33.5
+   },
+   {
+    "latency_ms": 33.7
+   },
+   {
+    "latency_ms": 27.1
+   },
+   {
+    "latency_ms": 24.0
+   },
+   {
+    "latency_ms": 23.3
+   },
+   {
+    "latency_ms": 23.5
+   },
+   {
+    "latency_ms": 22.5
+   },
+   {
+    "latency_ms": 29.4
+   },
+   {
+    "latency_ms": 36.5
+   }
+  ]
+ }
+}

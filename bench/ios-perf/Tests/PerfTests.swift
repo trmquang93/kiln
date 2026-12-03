@@ -105,6 +105,27 @@ final class PerfTests: XCTestCase {
         }
     }
 
+    /// W6: touch latency. Thirty taps on the Active / All filter chips (alternating, 0.7 s apart) with the
+    /// TouchProbe compiled into both apps (`-touchprobe 1`); the app reports touch-up to commit times in ms
+    /// through the accessibility label of the `touchprobe` view, reported here as the failure message `TOUCHPROBE <impl> <ms,ms,...>` (the only text of a test that reaches xcodebuild's log).
+    func testW6Touch() throws {
+        try XCTSkipIf(appKind != "todo")
+        let app = XCUIApplication(bundleIdentifier: bundleId)
+        app.launchArguments = ["-touchprobe", "1", "-rows", "40"]
+        app.launch()
+        sleep(2)
+        for k in 0..<30 {
+            at(app, k % 2 == 0 ? 200 : 70, top + 170).tap()
+            usleep(700_000)
+        }
+        let probe = app.descendants(matching: .any)["touchprobe"].firstMatch
+        XCTAssertTrue(probe.waitForExistence(timeout: 5))
+        // xcodebuild does not forward a test's print(); a failure message reaches its log on every device and
+        // simulator, so the result travels as one. The test is "failed" by design; touch_ios.py parses the line.
+        XCTFail("TOUCHPROBE \(impl) \(probe.label)")
+        app.terminate()
+    }
+
     /// W5: cold start.
     func testW5ColdStart() throws {
         let app = makeApp(rows: 0)

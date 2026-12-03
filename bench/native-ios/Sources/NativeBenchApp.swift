@@ -7,7 +7,7 @@ import SwiftUI
 struct NativeBenchApp: App {
     var body: some Scene {
         WindowGroup {
-            Root().preferredColorScheme(.light)
+            Root().preferredColorScheme(.light).onAppear { TouchProbe.install() }
         }
     }
 }

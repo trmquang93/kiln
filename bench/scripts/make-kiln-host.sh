@@ -89,6 +89,26 @@ k = k.replace("        setContent { RustView(", """        val rows = intent.get
 open(kt, "w").write(k)
 PY
 
+# Benchmark-only touch-latency probe (iOS, see bench/native-ios/Sources/TouchProbe.swift): inert unless the app is
+# launched with `-touchprobe 1`. Hooks: install at launch, `changed()` when a touch-up changed Rust's scene,
+# `rendered()` inside the canvas draw closure.
+cp "$REPO/bench/native-ios/Sources/TouchProbe.swift" "$DEST/ios/$NAME/TouchProbe.swift"
+python3 - "$DEST/ios/$NAME/ContentView.swift" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+def sub(a, b):
+    global s
+    if s.count(a) != 1:
+        sys.exit(f"touch probe patch: expected exactly one match of {a!r} in {p}")
+    s = s.replace(a, b)
+sub("                .onAppear {\n", "                .onAppear {\n                    TouchProbe.install()\n")
+sub("                        _ = timeline.date\n", "                        _ = timeline.date\n                        TouchProbe.rendered()\n")
+sub("        if app.pointer(phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1 }\n",
+    "        if app.pointer(phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1; if phase == .up { TouchProbe.changed() } }\n")
+open(p, "w").write(s)
+PY
+
 # Gradle wrapper (the template has none): needs any Gradle install or cached distribution, like the skill's scaffold.sh.
 GRADLE="$(command -v gradle || ls -d "$HOME"/.gradle/wrapper/dists/gradle-*-bin/*/gradle-*/bin/gradle 2>/dev/null | tail -1 || true)"
 if [ -n "$GRADLE" ]; then

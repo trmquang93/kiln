@@ -258,7 +258,8 @@ measured as interleaved kiln/native rounds). Full tables, raw runs and the metho
 | A20 todo fling, p95 | 1.25x | 21 vs 21 ms (1.00x) | pass |
 | CPU while flinging | 1.5x | A20 1.06x; iPhone 1.50x (native fling runs 2x longer, not like-for-like) | pass / borderline |
 | Cold start | native + 100 ms | A20 362 vs 481 ms; iPhone 185 vs 188 ms | pass |
-| Touch-to-pixel latency | native + 1 frame | not measured | open |
+| Touch-to-pixel latency, A20 (tap on a todo chip / 2048 New game) | native + 1 frame | kiln 10 / 14 ms earlier than native (95% CI -12..-8 / -17..-12 ms) | pass |
+| Touch-to-pixel latency, iPhone 15 | native + 1 frame | not measured on the device (phone off USB); simulator, relative only: kiln +10 ms (+0.6 frame) | open |
 
 On the A20 the same build flips between a fast and a slow state, so single rounds disagree widely (kiln 9%-74%, native 5%-54%
 janky on the fling); the medians say kiln is close to native there, not better. Rust is never the bottleneck. The gaps

@@ -52,6 +52,7 @@ struct TodoView: View {
     init(rows: Int) { _model = State(initialValue: TodoModel(rows: rows)) }
 
     var body: some View {
+        let _ = TouchProbe.rendered()  // bench probe: the view was re-evaluated (inert without -touchprobe 1)
         VStack(alignment: .leading, spacing: 0) {
             Text("Todo").font(.system(size: 28, weight: .bold)).foregroundStyle(Palette.text)
                 .frame(height: 40, alignment: .leading)
@@ -79,7 +80,7 @@ struct TodoView: View {
 
             HStack(spacing: 8) {
                 ForEach(Filter.allCases, id: \.self) { f in
-                    Button(f.rawValue) { model.filter = f }
+                    Button(f.rawValue) { model.filter = f; TouchProbe.changed() }
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(model.filter == f ? .white : Palette.text)
                         .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40)
