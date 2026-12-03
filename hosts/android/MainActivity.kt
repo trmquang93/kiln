@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import dev.kiln.plugin.KilnPluginHost
 import uniffi.__CRATE__.A11yRole
 import uniffi.__CRATE__.HostKey
 import uniffi.__CRATE__.UiApp
@@ -68,7 +69,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Debug aid for screenshots: `am start ... --ei autoplay N` presses "+" N times.
         val autoplay = intent.getIntExtra("autoplay", 0)
-        setContent { RustView(filesDir.absolutePath, autoplay) }
+        setContent { RustView(filesDir.absolutePath, autoplay, intent.getStringExtra("kilnOmit")) }
     }
 }
 
@@ -78,14 +79,16 @@ class MainActivity : ComponentActivity() {
  * Rust works in dp, so every coordinate is divided / multiplied by the screen density.
  */
 @Composable
-fun RustView(dataDir: String, autoplay: Int) {
+fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
     val app = remember { UiApp(dataDir).also { if (autoplay > 0) it.autoplay(autoplay.toUInt()) } }
+    // Runs plugin calls (haptics, clipboard, ...) on the native side; see KilnPlugins.kt (generated). Before the first scene().
+    val context = LocalContext.current
+    val plugins = remember { KilnPluginHost(context as Activity, kilnApp(app), kilnPlugins, kilnOmit) }
     // Rust's bundled PNG icons, decoded once.
     val images = remember {
         app.images().associate { it.name to BitmapFactory.decodeByteArray(it.png, 0, it.png.size).asImageBitmap() }
     }
     // The project's font (assets/fonts), shared with Rust so it measures what is drawn here.
-    val context = LocalContext.current
     val fonts = remember { loadFonts(context, app) }
     // One paint for all text: allocating one per text command per frame is what made frames slow.
     val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
@@ -115,6 +118,13 @@ fun RustView(dataDir: String, autoplay: Int) {
     // True when Rust picked the dark theme (read in composition, so it only recomposes on change).
     var dark by remember { mutableStateOf(false) }
 
+    // Plugin events arrived: repaint. A deep link the activity was opened with is the lifecycle plugin's `Url`.
+    DisposableEffect(Unit) {
+        plugins.onWake = { frame++ }
+        (context as Activity).intent?.data?.let { plugins.deepLink(it) }
+        onDispose { plugins.stop() }
+    }
+
     // While Rust animates, ask for a frame, repaint, and ask again; it stops by itself.
     // `frame` is read inside snapshotFlow, not in composition: a new frame only repaints the canvas
     // instead of recomposing the whole view and restarting an effect every frame.
@@ -124,6 +134,7 @@ fun RustView(dataDir: String, autoplay: Int) {
             if (status.keyboard != keyboard) keyboard = status.keyboard
             if (status.dark != dark) dark = status.dark
             if (status.back != canGoBack) canGoBack = status.back
+            plugins.pump(status.calls) // zero on idle frames: no extra call into Rust
             if (status.animating) {
                 withFrameNanos { }
                 frame++

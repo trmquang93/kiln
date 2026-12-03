@@ -1,4 +1,5 @@
 import CoreText
+import KilnPluginKit
 import SwiftUI
 
 /// The only view in the app. It reports its size, forwards touches and keys to the Rust `UiApp`,
@@ -25,11 +26,14 @@ struct ContentView: View {
     @Environment(\.displayScale) private var displayScale
     /// The project's font (from the app bundle), shared with Rust so it measures what is drawn here.
     private let fonts: HostFonts
+    /// Runs plugin calls (haptics, clipboard, ...) on the native side; see `KilnPlugins.swift` (generated).
+    @State private var plugins: KilnPluginHost
 
     init() {
         let app = UiApp(dataDir: ContentView.dataDir())
         fonts = HostFonts(for: app)
         _app = State(initialValue: app)
+        _plugins = State(initialValue: KilnPluginHost(app: app, plugins: kilnPlugins))  // before the first scene()
         _images = State(initialValue: Dictionary(uniqueKeysWithValues: app.images().compactMap { asset in
             UIImage(data: asset.png).map { (asset.name, $0) }
         }))
@@ -81,6 +85,7 @@ struct ContentView: View {
                 .background(KeyCatcher(active: keyboard, onText: { if app.textInput(text: $0) { frame += 1 }; sync() }, onKey: { if app.key(key: $0) { frame += 1 }; sync() })
                     .frame(width: 1, height: 1).opacity(0.01))
                 .onAppear {
+                    plugins.onWake = { frame += 1; sync() }  // plugin events arrived: repaint
                     app.setDensity(pixelsPerPoint: Float(displayScale))
                     resize(geo.size, outer.safeAreaInsets)
                     sync()
@@ -104,6 +109,7 @@ struct ContentView: View {
                     let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
                     keyboardHeight = max(0, geo.size.height - end.minY)
                 }
+                .onOpenURL { plugins.deepLink($0) }
                 .onChange(of: displayScale) { app.setDensity(pixelsPerPoint: Float(displayScale)) }
                 .onChange(of: geo.size) { resize(geo.size, outer.safeAreaInsets) }
                 .onChange(of: insets) { resize(geo.size, outer.safeAreaInsets) }
@@ -165,6 +171,7 @@ struct ContentView: View {
         animating = status.animating
         if status.keyboard != keyboard { keyboard = status.keyboard }
         if status.dark != dark { dark = status.dark }
+        plugins.pump(status.calls)  // zero on idle frames: no extra call into Rust
     }
 
     private func resize(_ size: CGSize, _ safe: EdgeInsets) {
