@@ -1,6 +1,6 @@
 //! `kiln plugin new <name>`: renders `skills/kiln/templates/plugin/`.
 
-use super::{rel_path, KIT_MAVEN, KIT_SWIFT_URL, KIT_VERSION};
+use super::{placeholder_owner, rel_path, unpublished, KIT_MAVEN, KIT_SWIFT_URL, KIT_VERSION};
 use crate::args::Args;
 use crate::fail::{Done, Fail};
 use crate::proc::{capture, cmd};
@@ -56,8 +56,7 @@ pub fn names(input: &str) -> Result<Names, Fail> {
         .map(|w| w[..1].to_ascii_uppercase() + &w[1..])
         .collect();
     Ok(Names {
-        crate_name: format!("kiln-plugin-{}", ns.replace('_', "-")),
-        crate_ident: format!("kiln_plugin_{ns}"),
+        crate_name: format!("kiln-plugin-{}", ns.replace('_', "-")),        crate_ident: format!("kiln_plugin_{ns}"),
         swift_pkg: format!("Kiln{type_name}"),
         swift_class: format!("{type_name}Plugin"),
         artifact: format!("kiln-{}", ns.replace('_', "-")),
@@ -99,7 +98,7 @@ fn valid_group(g: &str) -> bool {
 pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let a = Args::parse(
         tokens,
-        &["dest", "group", "kiln"],
+        &["dest", "group", "kiln", "owner"],
         &["no-ios", "no-android"],
     )?;
     let [name] = a.pos.as_slice() else {
@@ -112,6 +111,22 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     if !valid_group(&group) {
         return Err(Fail::usage(format!(
             "--group '{group}' must be a lowercase dotted Maven group id, e.g. com.acme"
+        )));
+    }
+    // The manifest and Cargo.toml name the repository the Swift package is fetched from. There is no default owner: a
+    // guessed one (`your-name`) produces a URL that looks real and 404s, so the author is asked to name it instead.
+    let owner = match a.value("owner") {
+        Some(o) => o.to_string(),
+        None => {
+            return Err(Fail::usage(format!(
+                "--owner <github-user-or-org> is required: it becomes the repository URL of {}, and only you know it.\n        e.g. kiln plugin new {} --owner octocat --group com.acme",
+                n.crate_name, name
+            )))
+        }
+    };
+    if let Some(bad) = placeholder_owner(&owner) {
+        return Err(Fail::usage(format!(
+            "--owner '{owner}' looks like a placeholder ({bad}); use your real GitHub user or organisation"
         )));
     }
     let (ios, android) = (!a.flag("no-ios"), !a.flag("no-android"));
@@ -160,6 +175,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         ("__ARTIFACT__", n.artifact.clone()),
         ("__KILN_PATH__", kiln_path),
         ("__KILN_VERSION__", kiln_version),
+        ("__OWNER__", owner.clone()),
         ("__KIT_URL__", KIT_SWIFT_URL.to_string()),
         ("__KIT_MAVEN__", KIT_MAVEN.to_string()),
         ("__KIT_VERSION__", KIT_VERSION.to_string()),
@@ -173,19 +189,28 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     std::fs::write(dest.join("kiln-plugin.toml"), manifest)?;
 
     let wrapper = android && gradle_wrapper(&dest.join("android"));
+    // A plugin built inside an app resolves the kit from the app's own copy; on its own it needs the kit published.
+    // Say which one this is, with the fact and who acts, rather than letting the first `swift build` fail on a URL.
+    let kit = unpublished();
+    let mut human = vec![format!(
+        "created {} (plugin {}, ns {}, {files} files); next: cd {} && cargo test && kiln plugin check, then `kiln plugin add {}` in an app",
+        dest.display(),
+        n.crate_name,
+        n.ns,
+        dest.display(),
+        dest.display()
+    )];
+    if let Some(kit) = &kit {
+        human.push(format!("unpublished dependency: {kit}"));
+    }
     Ok(Done {
-        human: format!(
-            "created {} (plugin {}, ns {}, {files} files); next: cd {} && cargo test && kiln plugin check, then `kiln plugin add {}` in an app",
-            dest.display(),
-            n.crate_name,
-            n.ns,
-            dest.display(),
-            dest.display()
-        ),
+        human: human.join("\n"),
         json: json!({
             "dir": dest, "name": n.crate_name, "ns": n.ns, "crate_ident": n.crate_ident, "version": "0.1.0",
             "ios": ios.then_some(&n.swift_pkg), "android": android.then(|| format!("{group}:{}", n.artifact)),
-            "files": files, "gradle_wrapper": wrapper, "kiln": root,
+            "files": files, "gradle_wrapper": wrapper, "kiln": root, "owner": owner,
+            "repository": format!("https://github.com/{owner}/{}", n.crate_name),
+            "kit": { "url": KIT_SWIFT_URL, "maven": KIT_MAVEN, "version": KIT_VERSION, "unpublished": kit.clone() },
         }),
     })
 }
