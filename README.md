@@ -86,16 +86,21 @@ SIL OFL) or pass `--fonts DIR` / set `KILN_FONTS`. The renderer lives in `kiln/s
 feature: the reflex binaries have it on by default, device builds pass `--no-default-features` (the scaffolded
 build scripts do) so the app does not carry it. `Runtime::screenshot(scale)` returns the pixels to tests.
 Shapes, clips and images match the hosts. **Text matches the layout, not a device's glyph pixels**: lines are wrapped,
-sized and aligned by the same shaped metrics `describe()` reports, but the hosts still paint each line with the system
-font unless they load the project's font (roadmap item 1), so glyph shapes and widths on a device differ slightly,
-and symbols the font lacks show as a close glyph or an empty square. Read the PNG for layout, wrapping, clipping,
-colors and what is on screen; do not compare text pixels with a device screenshot.
+sized and aligned by the same shaped metrics `describe()` reports, and the reference hosts paint with the same font
+file when the app bundle has it (see Text), but a device rasterizes glyphs itself, so edges and sub-point positions
+differ slightly, and symbols the font lacks show as a close glyph or an empty square (an app without a bundled font is
+drawn in the system font). Read the PNG for layout, wrapping, clipping, colors and what is on screen; do not compare
+text pixels with a device screenshot.
 
 ## Adopt it in your project
 
 or your project's `.claude/skills/`): it teaches the agent the App trait, widgets, action ids, the `describe` / `perform`
 loop, the reflex CLI and flow tests. For a new app, copy an example crate (`examples/counter` is the smallest), point its
 `Cargo.toml` at `kiln`, and copy the host views from `hosts/` into an Xcode / Gradle project.
+
+The host views draw with the project's font, so also put the `.ttf`/`.otf` files from `<crate>/assets/fonts/` into each app
+(iOS: any folder of the Xcode target, e.g. `ios/<App>/Fonts/`; Android: `app/src/main/assets/fonts/`); without them the
+hosts use the system font and Rust measures approximately.
 
 To scaffold the whole iOS + Android project instead, `skills/rust-core-mobile/` is an agent skill (starter app, flow
 tests, `reflex` CLI, host views, Xcode and Gradle wired to rebuild Rust; the `kiln new` command runs it). It reads everything
@@ -145,9 +150,16 @@ all use it, so the widget API is unchanged. Where the font comes from: `App::fon
 the old approximation (half the size per character) and `describe()["text_metrics"]` says `"approximate"` instead of
 `"font"`: check that first when wrapping looks off. The headless PNG draws exactly the glyphs the engine shaped. Variable-height rows (`ui.list_var`) get their heights from `ui::paragraph_height`, so they follow the same engine; handing over a font (`set_fonts`) re-measures them.
 
-What still differs from a device: the hosts paint each line with the system font (SF / Roboto) unless they load the same
-file, so on a device lines are never re-wrapped, but glyph widths can be a few percent off and a line can end a few points
-earlier or later than in the PNG; vertical metrics (baseline inside the line box) are the host's. An agent should trust the
+**Hosts.** The reference hosts look for the font files in the app bundle (iOS: any `.ttf`/`.otf` at the bundle root, the
+Xcode target's resources; Android: `assets/fonts/`; a file named `*Bold*` is the bold face, one file serves for both, the
+same rule as `FontSource::from_dir`), pass the bytes to `UiApp::set_fonts` before the first frame (so `text_metrics` is
+`"font"`) and draw every line with that face (iOS: registered with `CTFontManagerRegisterFontsForURL`, `Font.custom`;
+Android: `Typeface.createFromAsset`). `skills/rust-core-mobile/scripts/scaffold.sh` copies the counter's fonts into both
+projects. No file, or one Rust cannot read: the system font and approximate metrics.
+
+What still differs from a device: glyph rasterization (hinting, anti-aliasing) and vertical metrics (the baseline inside
+the line box, which the host centers) are the platform's, so a line can sit a fraction of a point off the PNG; lines are
+never re-wrapped on a device. A host without the font (or an app that never bundled it) draws in SF / Roboto, whose widths can be a few percent off. An agent should trust the
 PNG and `describe()` rects for wrapping, line count, heights and what fits, and not for exact glyph shapes or sub-point
 positions. The cargo feature `shaping` (default) is the size cost: `todo`'s arm64 iOS release library goes from 1.04 MB to 1.55 MB
 (+0.5 MB; 0.99 to 1.44 MB size-optimised, stripped, LTO). `kiln = { default-features = false }` drops it (+4% over the
@@ -171,7 +183,8 @@ visible rows. The runtime owns offsets: release flings with exponential decay (a
 fast-forward it), touching a moving area stops it. Past an end the content follows the finger with rubber-band resistance
 and springs back on release (a fling that reaches an end overshoots a little and settles; same clock, no timers).
 `ui.hscroll_area(id, rect, content_w, ..)` is the horizontal twin (`scroll_area_axis` takes the `Axis`). Hosts forward
-wheel / trackpad events with `UiApp::wheel(x, y, dx, dy)` (points toward the end; it clamps, no bounce). Agents:
+wheel / trackpad events with `UiApp::wheel(x, y, dx, dy)` (points toward the end; it clamps, no bounce): the Android host does for mouse
+wheel / touchpad scroll (`PointerEventType.Scroll`), the iOS host for pointer and trackpad scrolling (a scroll-only pan on the window). Agents:
 `describe()` lists `scrolls` (axis, offset, max_offset, content/viewport size; vertical areas also keep
 content/viewport height) and `texts`/`actions` only include what is inside the clip; `scroll <area> <offset|top|bottom|by dy>`
 jumps and `wheel <x> <y> <dx> <dy>` sends a wheel event.
@@ -199,8 +212,8 @@ are asked for the rows in view every frame, and the offset table is rebuilt (O(r
 4. Otherwise the touch stays open and is decided again on every move; an open touch that ends on its widget is still a tap.
 
 A touch that lands on a coasting or bouncing area catches it (no tap) and holds it where it is until the finger lifts.
-Not built: scroll chaining to an outer area at the inner one's end, long press, pinch, and a draggable-widget recognizer
-(the hosts do not call `set_density` yet either).
+Not built: scroll chaining to an outer area at the inner one's end, long press, pinch, and a draggable-widget recognizer.
+The reference hosts call `set_density` at start and when the screen scale changes.
 
 ## Safe area
 
@@ -238,8 +251,8 @@ Back is an ordinary action with a stable id: override `App::back` to return it (
 and `do Back` works. `describe()` then lists `"back": "Back"`, `do Back` is allowed even without a button on screen, and
 the reflex command `back` is the system back press. Hosts forward the system back through `UiApp::back()` (false = nothing
 to go back to; the host lets the system handle it) and `HostStatus.back`: the Android back press (`BackHandler`, enabled
-only while Rust can go back) and the iOS edge swipe from the left (a screen-edge pan that calls `back()` once it is
-released) do exactly what the Back button does. The swipe pops with the normal slide; it does not yet follow the finger.
+only while Rust can go back) and the iOS edge swipe from the left (a pan that must start within 24 pt of the left edge and calls `back()` once it is
+released after moving more than 60 pt right) do exactly what the Back button does. The swipe pops with the normal slide; it does not yet follow the finger.
 `examples/counter` pushes a Details screen from Settings.
 
 ## Performance vs native
@@ -317,10 +330,9 @@ booted simulators / attached devices and says so. `--device` for iOS builds for 
 
 Ordered by how much each helps "agent builds, human verifies the result".
 
-1. **Hosts draw with the project's font.** Text is measured and shaped in Rust (see Text), but the iOS and Android hosts
-   still paint with the system font. They should bundle the font file, pass its bytes to `UiApp::set_fonts` (exists, no
-   host calls it yet) and paint with it, so device glyphs match the PNG; also an `App::fonts()` that avoids embedding the
-   font twice.
+1. **One copy of the font.** The hosts bundle the font file, hand it to `UiApp::set_fonts` and paint with it (see Text), so
+   the font is in the app twice if an app also embeds it with `App::fonts()`. Left: a way for the host to take the bytes from
+   `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
 3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining), haptics, system APIs via a plugin trait.

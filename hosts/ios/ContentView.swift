@@ -272,13 +272,17 @@ struct WindowGestures: UIViewRepresentable {
     }
 }
 
-final class GestureView: UIView {
+final class GestureView: UIView, UIGestureRecognizerDelegate {
     var onBack: () -> Void = {}
     var onWheel: (CGPoint, CGFloat, CGFloat) -> Void = { _, _, _ in }
-    private lazy var edge: UIScreenEdgePanGestureRecognizer = {
-        let g = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edged(_:)))
-        g.edges = .left
+    /// A plain pan that only receives touches landing within `edgeWidth` of the left edge:
+    /// `UIScreenEdgePanGestureRecognizer` never begins for touches the simulator or UI tests synthesize.
+    private static let edgeWidth: CGFloat = 24
+    private lazy var edge: UIPanGestureRecognizer = {
+        let g = UIPanGestureRecognizer(target: self, action: #selector(edged(_:)))
+        g.maximumNumberOfTouches = 1
         g.cancelsTouchesInView = false
+        g.delegate = self
         return g
     }()
     /// Only scroll events (mouse wheel, trackpad), never touches.
@@ -296,8 +300,16 @@ final class GestureView: UIView {
         window?.addGestureRecognizer(wheel)
     }
 
-    @objc private func edged(_ g: UIScreenEdgePanGestureRecognizer) {
-        if g.state == .ended && g.translation(in: nil).x > 60 { onBack() }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touch.location(in: nil).x < GestureView.edgeWidth
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// Released after moving right, mostly horizontally: back.
+    @objc private func edged(_ g: UIPanGestureRecognizer) {
+        let t = g.translation(in: nil)
+        if g.state == .ended && t.x > 60 && t.x > abs(t.y) { onBack() }
     }
 
     /// The pan's translation is where the content went; Rust wants where to scroll to, so it is negated.
