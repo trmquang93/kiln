@@ -322,7 +322,7 @@ mod tests {
     #[test]
     fn pop_at_the_root_does_nothing_and_pop_to_root_is_one_transition() {
         let mut r = rt();
-        let mut cx = Cx { now: T0, busy_until: 0 };
+        let mut cx = Cx::new(T0);
         assert!(!r.app.nav.pop(&mut cx) && !r.app.nav.pop_to_root(&mut cx));
         assert_eq!(cx.busy_until, 0, "no transition was started");
         r.app.nav.push(Screen::B, &mut cx);

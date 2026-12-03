@@ -34,7 +34,7 @@ Five required items, the rest have defaults:
 | `action_id(&Action) -> String` | stable string id (the agent/test API) |
 | `parse_action(&str) -> Option<Action>` | inverse; lowercase it so casing never trips agents |
 
-Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `back()` (the action for the system back press, see section 3b), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`.
+Optional: `on_input(field, Input, cx)` text fields, `on_swipe(dir, cx)` + `handles_swipes()`, `back()` (the action for the system back press, see section 3b), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`, `plugins()` + `on_host(PluginEvent, cx)` (platform features, section 3c).
 
 A complete minimal app (compiled and tested; copy `examples/counter` for the full crate layout):
 
@@ -145,6 +145,33 @@ fn screen(&self) -> String { format!("{:?}", self.nav.top()) }                  
 - During a transition the screen on its way out is drawn but inert; the top one is tappable where it is drawn. Give each screen distinct scroll-area and text-field ids.
 - `describe` / `perform` / `screenshot` settle transitions first. To test mid-transition, pin `rt.clock.set(t)`, dispatch, `rt.clock.skip(140)`, then use `rt.frame()` / `rt.pointer(..)` (never `describe()`, which settles). Example: `examples/counter/tests/flows.rs` (Settings > Details).
 
+## 3c. Plugins: haptics, clipboard, share, ... (`kiln/src/plugin.rs`)
+
+Platform features are calls in `update` and events in `on_host`; the host never gets app logic. Built in: `haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`.
+
+```rust
+fn update(&mut self, a: Action, cx: &mut Cx) {
+    match a {
+        Action::Copy => { cx.copy(&self.note); cx.haptic(Haptic::Light); cx.announce("Copied"); }
+        Action::Paste => self.waiting = Some(cx.paste()),          // answer arrives in on_host
+        Action::Share => cx.share(&self.note),
+        _ => {}
+    }
+}
+fn on_host(&mut self, ev: PluginEvent, cx: &mut Cx) -> bool {
+    match (ev.ns.as_str(), ev.name.as_str()) {
+        ("clipboard", "reply" | "fail") if ev.token() == self.waiting => { self.note = ev.str("text").unwrap_or_default(); true }
+        ("lifecycle", "Background") => { /* save */ true }
+        _ => false,
+    }
+}
+```
+- A call with an answer returns a `Token` (`cx.plugin("ns").call(op, json)`); the `reply` / `fail` event carries it (`ev.token()`). Fire-and-forget calls use `notify`. Replies arrive at the **next frame**, never inside `update`.
+- Another crate's plugin: `fn plugins() -> Plugins { Plugins::builtin().with(my_plugin::Battery::new()) }` (static hook, like `images()`).
+- Headless runs use each plugin's `fake`, so `cargo test` and `reflex` need no device. Agent view: `describe()["plugins"]` (ns, api, status, state, pending, last 20 calls); reflex `host` (log), `plugin <ns> <op> [json]` (play the platform: `plugin lifecycle Background`, `plugin clipboard set {"text":"x"}`), `host hold on|off`, `host reply|fail <token>`.
+- Tests: `rt.plugin::<Clipboard>().unwrap().text`, `rt.host_log()` (redacted: the clipboard shows `<10 chars>`), `rt.frame()` to deliver a reply. Model: `kiln/tests/plugin_flows.rs`, app `kiln/examples/plugin_demo/app.rs`.
+- Device status: hosts do not run native halves yet; on a device these calls still hit the fakes (the host glue is the next phase).
+
 ## 4. The loop: describe, perform, verify
 
 `Runtime<A>` (`kiln/src/runtime.rs`, `kiln/src/agent.rs`):
@@ -158,7 +185,7 @@ fn screen(&self) -> String { format!("{:?}", self.nav.top()) }                  
 | `rt.pointer(Phase::Down/Move/Up, x, y)` | real hit-testing, scroll and swipe handling |
 | `rt.clock.set(ms)` / `.skip(ms)`, `rt.is_animating()`, `rt.frame()` | test the animation clock |
 
-Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | wheel x y dx dy | a11y | back | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
+Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | wheel x y dx dy | a11y | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
 
 Loop: `ls` (read `actions` and `state`), `do <id>`, `ls` again and check `state`/`texts`. A change is done only when the second `ls` shows it.
 

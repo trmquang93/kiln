@@ -10,10 +10,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -146,6 +146,7 @@ impl<A: App> Runtime<A> {
             "fields": fields,
             "scrolls": scrolls,
             "nodes": nodes,
+            "plugins": self.describe_plugins(),
             "keyboard": focus.is_some(),
             "text_metrics": self.text.metrics_name(),
             "state": self.app.state(),
@@ -243,6 +244,8 @@ impl<A: App> Runtime<A> {
             "scroll" => self.scroll_command(&args),
             "wheel" => self.wheel_command(&args),
             "back" => self.back_command(),
+            "host" => self.host_command(rest),
+            "plugin" => self.plugin_command(rest),
             #[cfg(feature = "render")]
             "screenshot" => self.screenshot_command(&args),
             #[cfg(not(feature = "render"))]

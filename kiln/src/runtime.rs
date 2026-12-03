@@ -4,6 +4,7 @@ use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
+use crate::plugin::Host;
 use crate::theme::Theme;
 use crate::a11y::Node;
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
@@ -231,7 +232,7 @@ pub struct Runtime<A: App> {
     pub(crate) height: f32,
     pub(crate) insets: Insets,
     pub clock: Clock,
-    busy_until: u64,
+    pub(crate) busy_until: u64,
     drag: Option<Drag<A::Action>>,
     /// The focused text field (validated every frame: it must still be on screen).
     pub(crate) focus: Option<String>,
@@ -244,12 +245,16 @@ pub struct Runtime<A: App> {
     lists: HashMap<String, ListMeasure>,
     /// Device pixels per point, if the host said (1 = unknown).
     density: f32,
+    /// Plugin calls, events and log (see `plugin`).
+    pub(crate) host: Host,
 }
 
 impl<A: App> Runtime<A> {
     pub fn new(data_dir: &str) -> Self {
+        let env = Env { data_dir: data_dir.to_string() };
         Runtime {
-            app: A::new(&Env { data_dir: data_dir.to_string() }),
+            host: Host::new::<A>(&env),
+            app: A::new(&env),
             data_dir: data_dir.to_string(),
             width: 0.0,
             height: 0.0,
@@ -303,7 +308,7 @@ impl<A: App> Runtime<A> {
 
     /// True while something is moving: the host keeps requesting frames until this is false.
     pub fn is_animating(&self) -> bool {
-        self.now() < self.busy_until
+        self.now() < self.busy_until || self.host.has_events()
     }
 
     /// Fast-forwards every animation (agents and tests; results are always the settled state).
@@ -311,22 +316,22 @@ impl<A: App> Runtime<A> {
         self.clock.skip(10_000);
     }
 
-    fn cx(&self) -> Cx {
-        Cx { now: self.now(), busy_until: self.busy_until }
+    pub(crate) fn cx(&self) -> Cx {
+        Cx { now: self.now(), busy_until: self.busy_until, calls: Vec::new(), next_token: self.host.next_token }
     }
 
     /// Applies a user action (tap or agent) to the app.
     pub fn dispatch(&mut self, action: A::Action) -> bool {
         let mut cx = self.cx();
         self.app.update(action, &mut cx);
-        self.busy_until = cx.busy_until;
+        self.end_cx(cx);
         true
     }
 
     pub fn autoplay(&mut self, n: u32) {
         let mut cx = self.cx();
         self.app.autoplay(n, &mut cx);
-        self.busy_until = cx.busy_until;
+        self.end_cx(cx);
     }
 
     // ---- scrolling ----------------------------------------------------------------------------
@@ -427,6 +432,7 @@ impl<A: App> Runtime<A> {
     /// out of range (the content got shorter, or a list learned its true length), the frame is built
     /// again with the corrected offset, so the one returned is never a frame that is about to change.
     pub fn frame(&mut self) -> Frame<A::Action> {
+        self.deliver_events();
         let mut passes = 0;
         loop {
             let (frame, again) = self.build_frame();
@@ -613,7 +619,7 @@ impl<A: App> Runtime<A> {
                     Some(dir) => {
                         let mut cx = self.cx();
                         let did = self.app.on_swipe(dir, &mut cx);
-                        self.busy_until = cx.busy_until;
+                        self.end_cx(cx);
                         did
                     }
                     // A tap on empty space dismisses the keyboard.
@@ -664,7 +670,7 @@ impl<A: App> Runtime<A> {
     pub fn swipe(&mut self, dir: Dir) -> bool {
         let mut cx = self.cx();
         let did = self.app.on_swipe(dir, &mut cx);
-        self.busy_until = cx.busy_until;
+        self.end_cx(cx);
         did
     }
 
@@ -707,7 +713,7 @@ impl<A: App> Runtime<A> {
         let Some(field) = self.focus.clone() else { return false };
         let mut cx = self.cx();
         let did = self.app.on_input(&field, input, &mut cx);
-        self.busy_until = cx.busy_until;
+        self.end_cx(cx);
         did
     }
 

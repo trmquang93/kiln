@@ -1,6 +1,7 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
 use crate::draw::{Dir, ImageAsset, Input};
+use crate::plugin::{PluginCall, PluginEvent, Plugins, Token};
 use crate::text::FontSource;
 use crate::ui::Ui;
 use serde_json::Value;
@@ -15,9 +16,17 @@ pub struct Env {
 pub struct Cx {
     pub now: u64,
     pub(crate) busy_until: u64,
+    /// Plugin calls made during this callback (see `plugin`), sent when it ends.
+    pub(crate) calls: Vec<PluginCall>,
+    pub(crate) next_token: Token,
 }
 
 impl Cx {
+    /// A context at time `now`, for calling `App::update` and friends outside a `Runtime`.
+    pub fn new(now: u64) -> Self {
+        Cx { now, busy_until: 0, calls: Vec::new(), next_token: 0 }
+    }
+
     /// Something animates for the next `ms`: hosts keep drawing frames until then.
     pub fn animate(&mut self, ms: f32) {
         self.busy_until = self.busy_until.max(self.now + ms.ceil() as u64);
@@ -100,6 +109,18 @@ pub trait App: Send + Sized + 'static {
     /// The host must draw with the same font for pixels to match; see README "Text".
     fn fonts() -> Option<FontSource> {
         None
+    }
+
+    /// The plugins this app uses: `Plugins::builtin().with(my_crate::Battery::new())`. A static hook like
+    /// `images()` so headless runs and tests see the same plugins as a device. See `plugin`.
+    fn plugins() -> Plugins {
+        Plugins::builtin()
+    }
+
+    /// An event from a plugin: the answer to a call (`reply` / `fail` with the call's token) or something
+    /// the platform reports on its own. Return true if anything changed.
+    fn on_host(&mut self, _event: PluginEvent, _cx: &mut Cx) -> bool {
+        false
     }
 
     /// Debug aid for screenshots: `-autoplay N` on iOS, `--ei autoplay N` on Android.

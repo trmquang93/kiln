@@ -5,7 +5,8 @@ Where things live and which test guards them. Code and tests are the source of t
 ## kiln/src
 | Path | Role |
 | --- | --- |
-| `app.rs` | `App` trait (incl. `back`, the system-back action), `Cx` (animation requests), `Env` |
+| `app.rs` | `App` trait (incl. `back`, the system-back action, the `plugins()` and `on_host` plugin hooks), `Cx` (animation requests, plugin calls), `Env` |
+| `plugin.rs` | plugins: `Plugin` trait, `Plugins` registry, `PluginCall` / `PluginEvent` envelope, `Cx` sugar (`haptic`, `copy`, `paste`, ...), headless and queue transports, host log, built-ins (`haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`), reflex `host` / `plugin`, `describe()["plugins"]` |
 | `nav.rs` | `Nav<S>` navigation stack: push / pop / replace, slide and fade transitions from the Rust clock, `Nav::show` |
 | `ui.rs` | immediate-mode `Ui`: draw commands + hit regions, widgets, scroll areas, lists (fixed `list` and variable-height `list_var` with its `ListMeasure` row-height cache), safe-area helpers, `snapshot` / `shift_since` / `inert_since` (used by `Nav`) |
 | `runtime.rs` | `Runtime<A>`: frame build, the gesture arena (`Drag`/`Claim`: tap, scroll, swipe), scroll motion (fling, bounce), `list_var` offset corrections, keyboard, system `back`, clock, `describe`/`perform` |
@@ -20,6 +21,7 @@ Where things live and which test guards them. Code and tests are the source of t
 | Path | Role |
 | --- | --- |
 | `examples/counter`, `todo`, `game2048` | sample apps; `game2048/src/game.rs` holds the rules separately from the UI |
+| `kiln/examples/plugin_demo` | notes app that uses the built-in plugins; reflex example and the app under test in `kiln/tests/plugin_flows.rs` |
 | `hosts/ios/ContentView.swift`, `hosts/android/MainActivity.kt` | canvas host views (paint with the bundled project font, pointer, wheel, keyboard, `set_density`, system back: iOS edge swipe, Android `BackHandler`) |
 | `skills/kiln/` | the one agent skill: `SKILL.md` (write/test an app), `scaffold.md`, `scripts/` + `templates/` (iOS+Android scaffold; canvas mode copies from `examples/counter` and `hosts/`) |
 | `bench/src/main.rs` | headless frame-cost benchmark; `bench/ios-perf`, `native-*`, `scripts/` are device harnesses |
@@ -36,6 +38,7 @@ Where things live and which test guards them. Code and tests are the source of t
 | renderer: pixels of round rects, clips, text, tinted images | `#[cfg(test)]` in `kiln/src/render.rs` |
 | `screenshot` against `describe()`, small/landscape sizes | `screenshot_*` tests in `examples/<app>/tests/flows.rs` |
 | navigation stack, transitions, hit-tests mid-transition | `#[cfg(test)]` in `kiln/src/nav.rs`; the `examples/counter/tests/flows.rs` navigation tests (Settings > Details, three sizes) |
+| plugins: calls, replies at the next frame, native events, redaction, hold/reply/fail, queue vs headless transport, missing plugin, third-party registration (three sizes) | `kiln/tests/plugin_flows.rs` (`plugin_*`) |
 | agent command parsing | `#[cfg(test)]` in `kiln/src/agent.rs` |
 | `kiln` CLI arg parsing, name derivation, project detection | `#[cfg(test)]` in `tools/kiln-cli/src/*.rs` (the build/dev/agent steps need Xcode/Gradle: see testing-guide §7) |
 | each app's flows, small/landscape layout, inbox file | `examples/<app>/tests/flows.rs` |
