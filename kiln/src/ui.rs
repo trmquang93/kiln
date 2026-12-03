@@ -782,9 +782,18 @@ impl<A: Clone + PartialEq> Ui<A> {
         let t = &self.theme;
         let (card, text, muted, accent) = (t.card, t.text, t.muted, t.accent);
         if focused {
-            self.fill(r.inset(-2.0), 14.0, accent);
+            // The ring sits 2 pt outside the field. A field as wide as its scroll area (or the screen) would have
+            // the outer half cut off by that clip, so the ring then goes inside the field instead.
             let bg = self.theme.bg;
-            self.fill(r, 12.0, bg);
+            let out = r.inset(-2.0);
+            let room = self.native_clip();
+            if out.x >= room.x && out.y >= room.y && out.right() <= room.right() && out.bottom() <= room.bottom() {
+                self.fill(out, 14.0, accent);
+                self.fill(r, 12.0, bg);
+            } else {
+                self.fill(r, 12.0, accent);
+                self.fill(r.inset(2.0), 10.0, bg);
+            }
         } else {
             self.fill(r, 12.0, card);
         }

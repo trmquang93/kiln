@@ -152,3 +152,55 @@ fn hiding_the_web_view_removes_the_slot_and_destroys_the_view_and_showing_it_cre
     a.scene();
     assert_eq!(ops(&a.take_calls()), ["webview.native.props"], "a new view for the returning slot");
 }
+
+/// The focus ring of a text field must be fully visible: the field spans the page's whole width, so a ring
+/// drawn outside the field would be clipped away at the scroll viewport's left and right edges.
+#[test]
+fn the_focused_fields_ring_is_not_cut_off_by_the_scroll_viewport_at_every_size() {
+    for size in 0..3 {
+        let a = host(size);
+        // The theme accent is the colour of the primary button; read it before focusing (the page may scroll to the field).
+        let before = ls(&a);
+        let open = rect(&before["actions"].as_array().unwrap().iter().find(|x| x["id"] == "Open").unwrap()["rect"]);
+        let accent = a
+            .scene()
+            .iter()
+            .find_map(|c| match c {
+                DrawCmd::RoundRect { x, y, w, h, color, .. } if [*x, *y, *w, *h].iter().zip(open).all(|(a, b)| (a - b).abs() < 0.1) => Some(*color),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the Open button {open:?} is drawn: {:?}", a.scene().iter().filter(|c| matches!(c, DrawCmd::RoundRect { .. })).take(6).collect::<Vec<_>>()));
+        assert!(a.run_command("focus note".into()).contains("\"ok\":true"), "size {size}");
+        let d = ls(&a);
+        let field = rect(&d["fields"][0]["rect"]);
+        let page = rect(&d["scrolls"].as_array().unwrap().iter().find(|s| s["id"] == "page").unwrap()["rect"]);
+        let rounds: Vec<(f32, f32, f32, f32, u32)> = a
+            .scene()
+            .iter()
+            .filter_map(|c| match c {
+                DrawCmd::RoundRect { x, y, w, h, color, .. } => Some((*x, *y, *w, *h, *color)),
+                _ => None,
+            })
+            .collect();
+        let ring = rounds
+            .iter()
+            .find(|r| r.4 == accent && r.0 <= field[0] + 0.01 && r.1 <= field[1] + 0.01 && r.0 + r.2 >= field[0] + field[2] - 0.01 && r.1 + r.3 >= field[1] + field[3] - 0.01)
+            .unwrap_or_else(|| panic!("size {size}: a focused field draws an accent ring around itself"));
+        assert!(ring.0 >= page[0] - 0.01 && ring.0 + ring.2 <= page[0] + page[2] + 0.01, "size {size}: ring x {}..{} must lie inside the page {}..{}", ring.0, ring.0 + ring.2, page[0], page[0] + page[2]);
+    }
+}
+
+/// The page paints its own red frame; the slot clips the view to its corner radius, so the page's frame must
+/// use the same radius or its square inner corners show white inside the rounded border.
+#[test]
+fn the_pages_frame_uses_the_slots_corner_radius() {
+    let a = host(0);
+    let d = ls(&a);
+    let radius = d["natives"][0]["radius"].as_f64().unwrap();
+    let html = d["natives"][0]["props"]["html"].as_str().unwrap();
+    assert!(radius > 0.0, "the slot is rounded");
+    // The rule that draws the red frame (from its colour to the closing brace).
+    let frame = &html[html.find("#e00000").expect("the page draws the red probe frame")..];
+    let frame = &frame[..frame.find('}').unwrap()];
+    assert!(frame.contains(&format!("border-radius:{radius}px")), "the frame rule needs border-radius:{radius}px to follow the slot clip: {frame}");
+}

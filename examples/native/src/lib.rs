@@ -16,10 +16,11 @@ use kiln::{App, ButtonKind, Cx, Env, Input, Nav, Plugins, PluginEvent, Ui};
 use kiln_webview::{Web, WebEvent};
 use serde_json::{json, Value};
 
-/// The page the web view shows: a red frame (the alignment probe) and one button that posts a message.
+/// The page the web view shows: a red frame (the alignment probe; its radius is the slot's, 12, so the frame
+/// stays even where the slot clips the view's corners) and one button that posts a message.
 pub const PAGE: &str = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>\
 <style>html,body{margin:0;height:100%}\
-body{box-sizing:border-box;border:4px solid #e00000;background:#fff;font:600 17px -apple-system,Roboto,sans-serif;\
+body{box-sizing:border-box;border:4px solid #e00000;border-radius:12px;background:#fff;font:600 17px -apple-system,Roboto,sans-serif;\
 display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}\
 button{font:inherit;padding:14px 28px;border:0;border-radius:12px;background:#1a73e8;color:#fff}</style>\
 <p style='margin:0'>Web view</p><button onclick='kiln.postMessage({tap:true})'>Tap me</button>";
