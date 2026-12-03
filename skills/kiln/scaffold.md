@@ -50,7 +50,7 @@ Add `--ui canvas` when Rust should own the whole UI (layout, input, animation, s
 
 Pick `canvas` for games, custom-drawn or highly interactive UIs, and anything an agent must test end to end; pick `native` for form/list apps that should feel platform-native (accessibility, text input, system controls).
 
-It copies `templates/`; for `--ui canvas` it also copies the starter app (`examples/counter`), its flow tests, the `reflex` CLI, the host views (`hosts/`) and the project's font files (copied into each app bundle; the host views draw with them) from this repo, and points the crate at `kiln` by path (set `KILN=<path to a kiln checkout>` when the skill was copied out of the repo). It substitutes names, creates the Android package directories and (best effort) the Gradle wrapper. It never runs `git init`, builds, or installs anything.
+It copies `templates/`; for `--ui canvas` it also copies the starter app (`examples/counter`), its flow tests, the `reflex` CLI, the host views (`hosts/`) and the project's font files (copied into each app bundle; the host views draw with them) from this repo, plus the plugin channel's native side (`hosts/ios/KilnPluginKit`, `hosts/android/kiln-plugin-kit`, `kiln-plugins.toml`, generated `KilnPlugins.swift` / `.kt`; `scripts/add-plugin-kit.sh`), and points the crate at `kiln` by path (set `KILN=<path to a kiln checkout>` when the skill was copied out of the repo). It substitutes names, creates the Android package directories and (best effort) the Gradle wrapper. It never runs `git init`, builds, or installs anything.
 
 ## 4. Verify before reporting done
 
@@ -91,7 +91,7 @@ Take screenshots as evidence. `simctl io` cannot write to external volumes in so
 | New or changed Rust API | same; bindings regenerate only when they differ | a few s more |
 | Release | Xcode Release config / `assembleRelease` (LTO, both iOS slices) | ~1 min |
 
-In `canvas` mode, do UI work in Rust (`cargo test`, `reflex`) and rarely touch the hosts (they come from kiln's `hosts/`; to update one, copy it again); a Rust-only change still needs one iOS/Android rebuild to see it on screen. Host gotchas (insets, keyboard, repaint, text baseline) are already handled there.
+In `canvas` mode, do UI work in Rust (`cargo test`, `reflex`) and rarely touch the hosts (they come from kiln's `hosts/`; to update one, copy it again together with the plugin kit: host views call `KilnPluginHost` and need `KilnPlugins.*`, see `scripts/add-plugin-kit.sh`); a Rust-only change still needs one iOS/Android rebuild to see it on screen. Host gotchas (insets, keyboard, repaint, text baseline) are already handled there.
 
 Scripts: `build-ios.sh [dev|release]`, `build-android.sh [dev|release]`. Dev = debug profile, one slice. Output: iOS `build/lib/<sdk>/lib<crate>.a` + `build/headers`; Android `jniLibs/arm64-v8a/lib<crate>.so`. Generated bindings (`ios/<App>/Generated`, `android/.../java/uniffi`) are gitignored and recreated by the scripts.
 

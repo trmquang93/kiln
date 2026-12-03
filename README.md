@@ -154,8 +154,17 @@ Register plugins with the static hook `fn plugins() -> Plugins { Plugins::builti
   lifecycle Background`, `plugin clipboard set {"text":".."}`), `host hold on|off`, `host reply|fail <token>`.
 - **Private values.** `Plugin::redact` hides them from `describe()` and logs (the clipboard shows `<10 chars>`);
   `rt.plugin::<Clipboard>()` gives raw access in tests.
-- **Status.** The Rust core is built and tested headless. Not yet: the host side (`host!` surface, `KilnPluginKit`, native
-  halves on iOS and Android), so on a device these calls still run their fakes; see the Roadmap.
+- **On a device.** The host view creates a `KilnPluginHost` (about five lines, see `hosts/`): it hands the linked native halves
+  to `UiApp::register_native` (version handshake), then runs `take_calls()` once per burst, only when `HostStatus.calls` (in
+  the `status()` call the host already makes per frame) is non-zero, and answers with `deliver`. Idle frames cost no extra
+  foreign call. The native halves of the built-ins live in `hosts/ios/KilnPluginKit` (Swift package) and
+  `hosts/android/kiln-plugin-kit` (Gradle module); the list of linked halves is the generated `KilnPlugins.swift` / `.kt`
+  (from `kiln-plugins.toml`, `skills/kiln/scripts/gen-plugins.py`).
+- **Missing or mismatched native half.** A required plugin without a matching native half (or with another `api`, or needing a
+  newer kiln) replaces the app with one Rust-drawn error screen, readable in `describe()` (`screen: "PluginError"`,
+  `plugin_problems`); an optional plugin (`Plugin::requires`) is marked `missing` and its calls are dropped and logged.
+- **Status.** Rust core, headless transport, host glue and the built-in native halves are done (iOS simulator and Android
+  emulator run the `plugin_demo` app end to end). Not yet: the `kiln plugin` CLI and third-party plugin packaging.
 
 ## Text
 
@@ -354,5 +363,5 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text, paragraph-level accessibility elements and announcements (the accessibility tree itself is built,
    see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining). System APIs via plugins: the Rust core, the headless transport and the built-in fakes are done (see Plugins); left: the host glue and native halves (`host!` calls, Swift package, Gradle module), startup handshake and the `kiln plugin` CLI.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Also gestures (long press, pinch, draggable widgets, scroll chaining). System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); left: the `kiln plugin` CLI and third-party packaging.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments).

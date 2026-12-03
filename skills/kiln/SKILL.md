@@ -169,8 +169,9 @@ fn on_host(&mut self, ev: PluginEvent, cx: &mut Cx) -> bool {
 - A call with an answer returns a `Token` (`cx.plugin("ns").call(op, json)`); the `reply` / `fail` event carries it (`ev.token()`). Fire-and-forget calls use `notify`. Replies arrive at the **next frame**, never inside `update`.
 - Another crate's plugin: `fn plugins() -> Plugins { Plugins::builtin().with(my_plugin::Battery::new()) }` (static hook, like `images()`).
 - Headless runs use each plugin's `fake`, so `cargo test` and `reflex` need no device. Agent view: `describe()["plugins"]` (ns, api, status, state, pending, last 20 calls); reflex `host` (log), `plugin <ns> <op> [json]` (play the platform: `plugin lifecycle Background`, `plugin clipboard set {"text":"x"}`), `host hold on|off`, `host reply|fail <token>`.
-- Tests: `rt.plugin::<Clipboard>().unwrap().text`, `rt.host_log()` (redacted: the clipboard shows `<10 chars>`), `rt.frame()` to deliver a reply. Model: `kiln/tests/plugin_flows.rs`, app `kiln/examples/plugin_demo/app.rs`.
-- Device status: hosts do not run native halves yet; on a device these calls still hit the fakes (the host glue is the next phase).
+- Tests: `rt.plugin::<Clipboard>().unwrap().text`, `rt.host_log()` (redacted: the clipboard shows `<10 chars>`), `rt.frame()` to deliver a reply. Model: `kiln/tests/plugin_flows.rs`, app `examples/plugin_demo/src/app.rs`.
+- On a device the host runs the native halves (`KilnPluginKit` / `kiln-plugin-kit`, copied into scaffolded projects; the linked list is the generated `KilnPlugins.swift` / `.kt` from `kiln-plugins.toml`, never hand-edit). Hosts only pump: no app logic. A required plugin without a native half (or another `api`) shows a Rust-drawn "Plugin setup problem" screen (`describe()["screen"] == "PluginError"`, `plugin_problems`); mark a plugin optional with `Plugin::requires()` -> `Requires { kiln_api: 1, required: false }` to drop its calls instead. `register_native` switches the runtime to the queue transport; a host that never calls it keeps the fakes.
+- A host test of the channel: `examples/plugin_demo/tests/flows.rs` (`UiApp` surface: `status().calls`, `take_calls`, `deliver`).
 
 ## 4. The loop: describe, perform, verify
 
