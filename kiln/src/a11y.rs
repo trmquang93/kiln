@@ -56,11 +56,13 @@ pub struct Node<A> {
     pub id: Option<String>,
     pub target: Option<Target<A>>,
     pub scroll: Option<(f32, f32)>,
+    /// What a long press on this node does (`Ui::hit_long`).
+    pub long: Option<A>,
 }
 
 impl<A> Node<A> {
     pub fn new(role: Role, rect: Rect) -> Self {
-        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None }
+        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None, long: None }
     }
 }
 
@@ -81,6 +83,8 @@ pub struct A11yNode {
     pub action: Option<String>,
     pub offset: Option<f32>,
     pub max_offset: Option<f32>,
+    /// Action id a long press runs (a custom action for VoiceOver / TalkBack); None when there is none.
+    pub long_action: Option<String>,
 }
 
 fn round1(v: f32) -> f64 {
@@ -118,6 +122,9 @@ impl A11yNode {
         }
         if let Some(v) = self.max_offset {
             m.insert("max_offset".into(), json!(round1(v)));
+        }
+        if let Some(v) = &self.long_action {
+            m.insert("long_action".into(), json!(v));
         }
         o
     }
@@ -165,13 +172,14 @@ impl<A: App> Runtime<A> {
                 action,
                 offset: n.scroll.map(|s| s.0),
                 max_offset: n.scroll.map(|s| s.1),
+                long_action: n.long.as_ref().filter(|_| n.enabled).map(A::action_id),
             });
         }
         // Text that no button, switch or field already speaks for.
         let leaves: Vec<Rect> = frame.nodes.iter().filter(|n| n.role != Role::ScrollArea).map(|n| n.rect).collect();
         for (s, t) in texts {
             if !leaves.iter().any(|r| inside(r, &t)) {
-                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None });
+                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None, long_action: None });
             }
         }
         // Reading order; a scroll area comes before what is inside it.

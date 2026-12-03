@@ -3,6 +3,7 @@
 //! widget is really on screen and tappable, and text that is scrolled out of view is not listed.
 use crate::app::App;
 use crate::draw::{Dir, DrawCmd, Key, Phase};
+use crate::gesture::LONG_PRESS_MS;
 use crate::geom::Rect;
 use crate::runtime::Runtime;
 use crate::ui::{Axis, Target};
@@ -10,10 +11,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | a11y | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -87,7 +88,15 @@ impl<A: App> Runtime<A> {
                 _ => None,
             })
             .collect();
-        let actions: Vec<Value> = frame
+        let label_of = |r: Rect, id: &str| {
+            seen.iter()
+                .find_map(|c| match c {
+                    DrawCmd::Text { text, x, y, w, h, .. } if r.contains(x + w / 2.0, y + h / 2.0) => Some(text.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| id.to_string())
+        };
+        let mut actions: Vec<Value> = frame
             .hits
             .iter()
             .map(|hit| {
@@ -96,16 +105,17 @@ impl<A: App> Runtime<A> {
                     Target::Action(a) => A::action_id(a),
                     Target::Focus(f) => format!("Focus:{f}"),
                 };
-                let label = seen
-                    .iter()
-                    .find_map(|c| match c {
-                        DrawCmd::Text { text, x, y, w, h, .. } if r.contains(x + w / 2.0, y + h / 2.0) => Some(text.clone()),
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| id.clone());
-                json!({ "id": id, "label": label, "rect": rect_json(r) })
+                json!({ "id": id, "label": label_of(r, &id), "rect": rect_json(r) })
             })
             .collect();
+        // The long press of a `hit_long` region is an action of its own, marked as such.
+        for hit in &frame.hits {
+            if let Some(long) = &hit.long {
+                let id = A::action_id(long);
+                actions.push(json!({ "id": id, "label": label_of(hit.rect, &id), "rect": rect_json(hit.rect), "via": "long_press" }));
+            }
+        }
+        let gestures: Vec<Value> = frame.gestures.iter().map(|g| json!({ "id": g.id, "rect": rect_json(g.rect), "kinds": g.kinds.names() })).collect();
         let focus = self.focus().map(str::to_string);
         let fields: Vec<Value> = frame
             .fields
@@ -146,6 +156,7 @@ impl<A: App> Runtime<A> {
             "actions": actions,
             "fields": fields,
             "scrolls": scrolls,
+            "gestures": gestures,
             "nodes": nodes,
             "plugins": self.describe_plugins(),
             "keyboard": focus.is_some(),
@@ -176,14 +187,12 @@ impl<A: App> Runtime<A> {
     }
 
     fn available_ids(&mut self) -> Vec<String> {
-        self.frame()
-            .hits
-            .iter()
-            .map(|h| match &h.target {
-                Target::Action(a) => A::action_id(a),
-                Target::Focus(f) => format!("Focus:{f}"),
-            })
-            .collect()
+        let frame = self.frame();
+        let taps = frame.hits.iter().map(|h| match &h.target {
+            Target::Action(a) => A::action_id(a),
+            Target::Focus(f) => format!("Focus:{f}"),
+        });
+        taps.chain(frame.hits.iter().filter_map(|h| h.long.as_ref().map(A::action_id))).collect()
     }
 
     fn field_ids(&mut self) -> Vec<String> {
@@ -241,6 +250,7 @@ impl<A: App> Runtime<A> {
             "do" => self.perform(&args.join(" ")),
             "swipe" => self.perform(&format!("Swipe:{}", args.first().unwrap_or(&""))),
             "tap" | "drag" => self.pointer_command(cmd, &args),
+            "longpress" | "hold" => self.hold_command(cmd, &args),
             "focus" => self.perform(&format!("Focus:{}", args.join(" "))),
             // The text is everything after "type ", spaces and all.
             "type" => self.type_command(rest.trim_end_matches(['\r', '\n'])),
@@ -368,6 +378,45 @@ impl<A: App> Runtime<A> {
         changed |= self.pointer(Phase::Up, to.0, to.1);
         self.settle();
         json!({ "ok": true, "changed": changed }).to_string()
+    }
+
+    /// `longpress <x> <y>` | `longpress <action id>` | `hold <x> <y> <dx> <dy>`: a real touch that stays down
+    /// for `LONG_PRESS_MS` of Rust clock (skipped, never slept), so the arena decides; `hold` then moves by
+    /// (dx, dy) before it lifts. An action id is a `"via":"long_press"` action of `ls`: the press goes to
+    /// the middle of its rect. The reply says whether a long press `fired`.
+    fn hold_command(&mut self, cmd: &str, args: &[&str]) -> String {
+        let n: Vec<f32> = args.iter().filter_map(|a| a.parse().ok()).collect();
+        let (at, by) = match (cmd, n.as_slice()) {
+            ("longpress", [x, y]) => ((*x, *y), (0.0, 0.0)),
+            ("hold", [x, y, dx, dy]) => ((*x, *y), (*dx, *dy)),
+            ("longpress", []) if !args.is_empty() => {
+                let wanted = args.join(" ");
+                self.settle();
+                let frame = self.frame();
+                let hit = frame.hits.iter().rev().find(|h| h.long.as_ref().is_some_and(|l| A::action_id(l).eq_ignore_ascii_case(&wanted)));
+                match hit {
+                    Some(h) => (h.rect.center(), (0.0, 0.0)),
+                    None => {
+                        let longs: Vec<String> = frame.hits.iter().filter_map(|h| h.long.as_ref().map(A::action_id)).collect();
+                        return json!({ "ok": false, "error": format!("no long press action '{wanted}' on the {} screen right now", self.app.screen()), "available": longs }).to_string();
+                    }
+                }
+            }
+            _ => return json!({ "ok": false, "error": "usage: longpress <x> <y> | longpress <action id> | hold <x> <y> <dx> <dy>" }).to_string(),
+        };
+        self.settle();
+        self.frame();
+        let before = self.long_presses;
+        let mut changed = self.pointer(Phase::Down, at.0, at.1);
+        self.clock.skip(LONG_PRESS_MS);
+        let end = (at.0 + by.0, at.1 + by.1);
+        if by != (0.0, 0.0) {
+            changed |= self.pointer(Phase::Move, at.0 + by.0 / 2.0, at.1 + by.1 / 2.0);
+            changed |= self.pointer(Phase::Move, end.0, end.1);
+        }
+        changed |= self.pointer(Phase::Up, end.0, end.1);
+        self.settle();
+        json!({ "ok": true, "changed": changed, "long_press": self.long_presses > before }).to_string()
     }
 
     /// File inbox for a running app: runs `<data_dir>/agent-in.txt` (commands separated by `;` or

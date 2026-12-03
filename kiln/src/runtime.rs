@@ -4,7 +4,8 @@ use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
-use crate::plugin::Host;
+use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
+use crate::plugin::{Haptic, Host};
 use crate::theme::Theme;
 use crate::a11y::Node;
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
@@ -35,6 +36,7 @@ pub struct Frame<A> {
     pub nodes: Vec<Node<A>>,
     pub fields: Vec<FieldInfo>,
     pub scrolls: Vec<ScrollInfo>,
+    pub gestures: Vec<GestureInfo>,
 }
 
 /// A scroll gesture that has started (the touch moved past the slop along an area's axis).
@@ -55,16 +57,50 @@ enum Claim {
     Scroll(Active),
     /// The app's swipe (`App::on_swipe`): a drag that started on empty space. Delivered on release.
     Swipe,
+    /// A long press fired (rule 0): the region's id, or None for a `hit_long` action, which has no
+    /// further events. Nothing else can take the sequence.
+    Hold(Option<String>),
+    /// A `DRAG` gesture region follows the finger (`App::on_gesture`).
+    Drag(String),
+}
+
+/// What a long press runs when it fires.
+enum LongWhat<A> {
+    /// A `hit_long` region's action.
+    Action(A),
+    /// A `LONG_PRESS` gesture region (its id): `App::on_gesture(id, LongPress)`.
+    Region(String),
+}
+
+/// The long press candidate of a touch: due at `at` (ms on the Rust clock) if the finger stays still.
+struct LongCand<A> {
+    at: u64,
+    what: LongWhat<A>,
+}
+
+/// A recognizer that competes for the first move past the slop, innermost first (rule 2).
+enum Rival {
+    Scroll(String, Axis),
+    Drag(String),
 }
 
 /// The gesture arena's entry for one pointer sequence: the candidates found at touch-down and,
 /// once the finger has moved past the slop, the winner. The rules, in order:
 ///
+/// 0. A touch that went down on a **long press** region (`hit_long`, or `gesture` with `LONG_PRESS`; the
+///    innermost one) and did not catch a coasting list is a long press candidate. If the finger is
+///    still within the slop when the Rust clock reaches touch-down + `LONG_PRESS_MS`, it **claims**
+///    the sequence: it fires once, the tap is cancelled, a medium haptic plays, and later moves and
+///    the lift are `HoldMove` / `HoldEnd` (nothing can take it away). If the finger leaves the slop
+///    first, the candidate is dead for good and rules 2 to 4 decide. Polled by `frame()` and by
+///    every pointer event (an `Up` first), so no timer exists anywhere.
 /// 1. Within the slop nothing wins. A release there is a **tap** on the widget under the touch
 ///    (or, on empty space, the keyboard-dismissing tap).
 /// 2. The first move past the slop looks at the dominant axis of the movement from touch-down
-///    (vertical on a tie). The innermost scroll area under the touch that scrolls on that axis and
-///    has room to move **claims** the sequence. The tap is cancelled (no press look, no tap on
+///    (vertical on a tie). The innermost recognizer under the touch that can move that way claims
+///    the sequence: a scroll area that scrolls on that axis and has room to move, or a `DRAG`
+///    gesture region (any axis; it is innermost against a scroll area when its rect is smaller, a
+///    tie goes to the region). A `GRAB` region claims at touch-down instead, before any of this. The tap is cancelled (no press look, no tap on
 ///    release) and the area keeps the sequence, locked to its axis, even if the finger turns.
 /// 3. If no area scrolls that way and the touch began on empty space of an app that handles swipes,
 ///    the **swipe** claims it.
@@ -76,8 +112,10 @@ struct Drag<A> {
     current: (f32, f32),
     /// The widget under the touch-down: the **tap** candidate.
     tap: Option<Hit<A>>,
-    /// Scroll areas under the finger at touch-down, innermost first: the **scroll** candidates.
-    areas: Vec<(String, Axis)>,
+    /// The scroll areas and `DRAG` regions under the finger at touch-down, innermost first.
+    rivals: Vec<Rival>,
+    /// The **long press** candidate (None once the finger left the slop, or if there never was one).
+    long: Option<LongCand<A>>,
     /// The touch began on empty space: the **swipe** candidate.
     swipe: bool,
     /// Areas this touch caught while they were moving: held where they are while the finger is
@@ -247,6 +285,8 @@ pub struct Runtime<A: App> {
     density: f32,
     /// Plugin calls, events and log (see `plugin`).
     pub(crate) host: Host,
+    /// Long presses fired so far (agents and tests read it).
+    pub(crate) long_presses: u32,
 }
 
 impl<A: App> Runtime<A> {
@@ -267,6 +307,7 @@ impl<A: App> Runtime<A> {
             geoms: HashMap::new(),
             lists: HashMap::new(),
             density: 1.0,
+            long_presses: 0,
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
         }
     }
@@ -432,6 +473,7 @@ impl<A: App> Runtime<A> {
     /// out of range (the content got shorter, or a list learned its true length), the frame is built
     /// again with the corrected offset, so the one returned is never a frame that is about to change.
     pub fn frame(&mut self) -> Frame<A::Action> {
+        self.poll();
         self.deliver_events();
         let mut passes = 0;
         loop {
@@ -503,7 +545,7 @@ impl<A: App> Runtime<A> {
         if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
             self.focus = None;
         }
-        (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls }, again)
+        (Frame { cmds: ui.cmds, hits: ui.hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures }, again)
     }
 
     /// Moves an area's remembered position by `by` (see `Ui::scroll_shifts`).
@@ -534,23 +576,53 @@ impl<A: App> Runtime<A> {
     // ---- pointer ------------------------------------------------------------------------------
 
     /// Forward a touch / mouse event. Returns true if the scene changed. Which recognizer owns a
-    /// touch (tap, scroll, swipe) is decided by the arena rules on `Drag`.
+    /// touch (long press, tap, scroll, drag, swipe) is decided by the arena rules on `Drag`.
     pub fn pointer(&mut self, phase: Phase, x: f32, y: f32) -> bool {
         match phase {
             Phase::Down => {
                 // A touch that never got its Up or Cancel ends here, so its scroll still settles.
-                if let Some(Drag { claim: Claim::Scroll(a), .. }) = self.drag.take() {
-                    self.release_scroll(&a.id, 0.0);
+                if let Some(d) = self.drag.take() {
+                    match d.claim {
+                        Claim::Scroll(a) => self.release_scroll(&a.id, 0.0),
+                        Claim::Hold(Some(id)) => {
+                            self.gesture(&id, GestureEvent::HoldEnd { x: d.current.0, y: d.current.1 });
+                        }
+                        Claim::Drag(id) => {
+                            self.gesture(&id, GestureEvent::DragEnd { x: d.current.0, y: d.current.1, vx: 0.0, vy: 0.0 });
+                        }
+                        _ => {}
+                    }
                 }
                 let frame = self.frame();
+                // Long press candidates: the innermost (topmost) `hit_long` or `LONG_PRESS` region under the finger.
+                let long_hit = frame.hits.iter().rev().find(|h| h.long.is_some() && h.rect.contains(x, y));
+                let long_region = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::LONG_PRESS) && g.rect.contains(x, y)).max_by_key(|g| g.order);
+                let long_what = match (long_hit, long_region) {
+                    (Some(h), Some(g)) if g.order > h.order => Some(LongWhat::Region(g.id.clone())),
+                    (Some(h), _) => h.long.clone().map(LongWhat::Action),
+                    (None, Some(g)) => Some(LongWhat::Region(g.id.clone())),
+                    (None, None) => None,
+                };
+                let grab = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::GRAB) && g.rect.contains(x, y)).max_by_key(|g| g.order).map(|g| g.id.clone());
+                // Scroll areas and `DRAG` regions under the finger, innermost first. A scroll area is
+                // recorded before the one it sits in; a region goes in front of the first area that is
+                // not smaller than it.
+                let mut rivals: Vec<(Rival, f32)> = frame.scrolls.iter().filter(|s| s.rect.contains(x, y)).map(|s| (Rival::Scroll(s.id.clone(), s.axis), s.rect.w * s.rect.h)).collect();
+                let mut regions: Vec<&GestureInfo> = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::DRAG) && g.rect.contains(x, y)).collect();
+                regions.sort_by(|a, b| (b.order).cmp(&a.order));
+                for g in regions {
+                    let size = g.rect.w * g.rect.h;
+                    let at = rivals.iter().position(|(_, s)| *s >= size).unwrap_or(rivals.len());
+                    rivals.insert(at, (Rival::Drag(g.id.clone()), size));
+                }
                 let mut tap = frame.hits.into_iter().rev().find(|h| h.rect.contains(x, y));
-                // Areas under the finger, innermost first (a nested area is recorded before its parent).
-                let areas: Vec<(String, Axis)> = frame.scrolls.iter().filter(|s| s.rect.contains(x, y)).map(|s| (s.id.clone(), s.axis)).collect();
                 // Touching a coasting or bouncing list stops it, and that touch is not a tap.
                 let mut caught = Vec::new();
-                for (id, _) in &areas {
-                    if self.stop_motion(id) {
-                        caught.push(id.clone());
+                for (r, _) in &rivals {
+                    if let Rival::Scroll(id, _) = r {
+                        if self.stop_motion(id) {
+                            caught.push(id.clone());
+                        }
                     }
                 }
                 if !caught.is_empty() {
@@ -558,40 +630,91 @@ impl<A: App> Runtime<A> {
                 }
                 let pressed = tap.is_some() || !caught.is_empty();
                 let swipe = tap.is_none();
-                self.drag = Some(Drag { start: (x, y), current: (x, y), tap, areas, swipe, caught, claim: Claim::Open, samples: vec![(self.now(), x, y)] });
+                let now = self.now();
+                let long = long_what.filter(|_| caught.is_empty()).map(|what| LongCand { at: now + LONG_PRESS_MS, what });
+                if let Some(l) = &long {
+                    // Hosts keep asking for frames until the press is due, and one more: the frame at the due time polls it.
+                    self.busy_until = self.busy_until.max(l.at + 1);
+                }
+                let claim = match &grab {
+                    Some(id) => Claim::Drag(id.clone()),
+                    None => Claim::Open,
+                };
+                let rivals = rivals.into_iter().map(|(r, _)| r).collect();
+                self.drag = Some(Drag { start: (x, y), current: (x, y), tap, rivals, long, swipe, caught, claim, samples: vec![(now, x, y)] });
+                if let Some(id) = grab {
+                    self.gesture(&id, GestureEvent::DragStart { x, y });
+                    return true;
+                }
                 pressed
             }
             Phase::Move => {
+                self.poll();
                 let before = self.pressed();
                 let now = self.now();
                 let slop = self.touch_slop();
                 let Some(mut d) = self.drag.take() else { return false };
                 d.current = (x, y);
+                let moved = ((x - d.start.0).powi(2) + (y - d.start.1).powi(2)).sqrt();
+                if moved > slop {
+                    d.long = None; // the finger left the slop before the press was due: it is dead
+                }
+                let mut did = false;
                 if matches!(d.claim, Claim::Open) {
                     d.claim = self.decide(&d, slop);
+                    if let Claim::Drag(id) = &d.claim {
+                        did |= self.gesture(id, GestureEvent::DragStart { x: d.start.0, y: d.start.1 });
+                    }
                 }
                 let mut scrolled = false;
-                if let Claim::Scroll(a) = &d.claim {
-                    d.samples.push((now, x, y));
-                    d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
-                    let pos = if a.axis == Axis::Vertical { y } else { x };
-                    // Fingers move up to scroll down: the content follows the finger, past the ends with resistance.
-                    let g = self.geom(&a.id);
-                    let shown = band(a.anchor_raw - (pos - a.anchor_pos), g.max, g.view);
-                    let s = self.scrolls.entry(a.id.clone()).or_default();
-                    s.offset = shown;
-                    s.motion = None;
-                    scrolled = true;
+                match &d.claim {
+                    Claim::Scroll(a) => {
+                        d.samples.push((now, x, y));
+                        d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
+                        let pos = if a.axis == Axis::Vertical { y } else { x };
+                        // Fingers move up to scroll down: the content follows the finger, past the ends with resistance.
+                        let g = self.geom(&a.id);
+                        let shown = band(a.anchor_raw - (pos - a.anchor_pos), g.max, g.view);
+                        let s = self.scrolls.entry(a.id.clone()).or_default();
+                        s.offset = shown;
+                        s.motion = None;
+                        scrolled = true;
+                    }
+                    Claim::Hold(Some(id)) => {
+                        scrolled = self.gesture(id, GestureEvent::HoldMove { x, y });
+                    }
+                    Claim::Drag(id) => {
+                        d.samples.push((now, x, y));
+                        d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
+                        scrolled = self.gesture(id, GestureEvent::DragMove { x, y, dx: x - d.start.0, dy: y - d.start.1 });
+                    }
+                    _ => {}
                 }
                 self.drag = Some(d);
-                scrolled || before != self.pressed()
+                did || scrolled || before != self.pressed()
             }
             Phase::Up => {
+                // A long press that came due while the finger lay still fires before anything else happens.
+                self.poll();
                 // Some hosts and synthetic drags deliver only down and up: treat the jump as a move first.
                 if self.drag.as_ref().is_some_and(|d| d.current != (x, y)) {
                     self.pointer(Phase::Move, x, y);
                 }
                 let Some(d) = self.drag.take() else { return false };
+                match &d.claim {
+                    Claim::Hold(id) => {
+                        if let Some(id) = id {
+                            self.gesture(id, GestureEvent::HoldEnd { x, y });
+                        }
+                        return true;
+                    }
+                    Claim::Drag(id) => {
+                        let (vx, vy) = release_speed(&d.samples, self.now(), x, y);
+                        self.gesture(id, GestureEvent::DragEnd { x, y, vx, vy });
+                        return true;
+                    }
+                    _ => {}
+                }
                 if let Claim::Scroll(a) = &d.claim {
                     let now = self.now();
                     let at = |s: &(u64, f32, f32)| if a.axis == Axis::Vertical { s.2 } else { s.1 };
@@ -632,8 +755,15 @@ impl<A: App> Runtime<A> {
             }
             Phase::Cancel => {
                 let Some(d) = self.drag.take() else { return false };
-                if let Claim::Scroll(a) = &d.claim {
-                    self.release_scroll(&a.id, 0.0);
+                match &d.claim {
+                    Claim::Scroll(a) => self.release_scroll(&a.id, 0.0),
+                    Claim::Hold(Some(id)) => {
+                        self.gesture(id, GestureEvent::HoldEnd { x: d.current.0, y: d.current.1 });
+                    }
+                    Claim::Drag(id) => {
+                        self.gesture(id, GestureEvent::DragEnd { x: d.current.0, y: d.current.1, vx: 0.0, vy: 0.0 });
+                    }
+                    _ => {}
                 }
                 for id in &d.caught {
                     self.release_scroll(id, 0.0);
@@ -641,6 +771,43 @@ impl<A: App> Runtime<A> {
                 d.tap.is_some() || !matches!(d.claim, Claim::Open)
             }
         }
+    }
+
+    /// Fires the long press if it is due: the finger is down on a candidate, nothing has claimed the
+    /// touch, and the Rust clock has reached touch-down + `LONG_PRESS_MS`. Called first thing by
+    /// `frame()` and by every pointer event, so it fires on the first look after the due time.
+    fn poll(&mut self) {
+        let now = self.now();
+        let Some(d) = self.drag.as_mut() else { return };
+        if !matches!(d.claim, Claim::Open) || !d.long.as_ref().is_some_and(|l| now >= l.at) {
+            return;
+        }
+        let Some(LongCand { what, .. }) = d.long.take() else { return };
+        // The press claims the touch for good: the tap is gone, the finger cannot start a scroll any more.
+        d.tap = None;
+        let (x, y) = d.current;
+        d.claim = Claim::Hold(match &what {
+            LongWhat::Region(id) => Some(id.clone()),
+            LongWhat::Action(_) => None,
+        });
+        self.long_presses += 1;
+        let mut cx = self.cx();
+        cx.haptic(Haptic::Medium);
+        match what {
+            LongWhat::Action(a) => self.app.update(a, &mut cx),
+            LongWhat::Region(id) => {
+                self.app.on_gesture(&id, GestureEvent::LongPress { x, y }, &mut cx);
+            }
+        }
+        self.end_cx(cx);
+    }
+
+    /// Delivers a gesture event to the app. True if the app changed something.
+    fn gesture(&mut self, id: &str, event: GestureEvent) -> bool {
+        let mut cx = self.cx();
+        let did = self.app.on_gesture(id, event, &mut cx);
+        self.end_cx(cx);
+        did
     }
 
     /// System back (Android back press, iOS edge swipe): runs the app's `back` action. False when
@@ -659,11 +826,17 @@ impl<A: App> Runtime<A> {
             return Claim::Open;
         }
         let axis = if dy.abs() >= dx.abs() { Axis::Vertical } else { Axis::Horizontal };
-        if let Some((id, axis)) = d.areas.iter().find(|(id, a)| *a == axis && self.geoms.get(id).is_some_and(|g| g.max > 0.0)) {
-            let anchor_pos = if *axis == Axis::Vertical { d.start.1 } else { d.start.0 };
-            let g = self.geom(id);
-            let shown = self.scrolls.get(id).map_or(0.0, |s| s.offset);
-            return Claim::Scroll(Active { id: id.clone(), axis: *axis, anchor_pos, anchor_raw: unband(shown, g.max, g.view) });
+        for rival in &d.rivals {
+            match rival {
+                Rival::Drag(id) => return Claim::Drag(id.clone()),
+                Rival::Scroll(id, a) if *a == axis && self.geoms.get(id).is_some_and(|g| g.max > 0.0) => {
+                    let anchor_pos = if axis == Axis::Vertical { d.start.1 } else { d.start.0 };
+                    let g = self.geom(id);
+                    let shown = self.scrolls.get(id).map_or(0.0, |s| s.offset);
+                    return Claim::Scroll(Active { id: id.clone(), axis, anchor_pos, anchor_raw: unband(shown, g.max, g.view) });
+                }
+                Rival::Scroll(..) => {}
+            }
         }
         if d.swipe && A::handles_swipes() {
             return Claim::Swipe;
@@ -724,6 +897,16 @@ impl<A: App> Runtime<A> {
     pub fn viewport(&self) -> Rect {
         Rect::new(0.0, 0.0, self.width, self.height)
     }
+}
+
+/// The finger's speed (points per ms) over the recent samples up to the release at (`x`, `y`).
+fn release_speed(samples: &[(u64, f32, f32)], now: u64, x: f32, y: f32) -> (f32, f32) {
+    let Some(first) = samples.first() else { return (0.0, 0.0) };
+    let dt = now.saturating_sub(first.0) as f32;
+    if dt < 1.0 {
+        return (0.0, 0.0);
+    }
+    (((x - first.1) / dt).clamp(-FLING_MAX, FLING_MAX), ((y - first.2) / dt).clamp(-FLING_MAX, FLING_MAX))
 }
 
 pub fn swipe_direction(start: (f32, f32), end: (f32, f32), min: f32) -> Option<Dir> {

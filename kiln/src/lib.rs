@@ -15,6 +15,7 @@ pub mod app;
 pub mod cli;
 pub mod draw;
 pub mod geom;
+pub mod gesture;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod layout;
@@ -29,6 +30,7 @@ pub use a11y::{A11yNode, Role};
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
+pub use gesture::{GestureEvent, Kinds};
 pub use nav::Nav;
 pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};
 pub use runtime::Runtime;
