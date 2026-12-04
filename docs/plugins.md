@@ -321,7 +321,21 @@ scripts/mirror-kits.sh --tag v0.1.0              # dry run (the default): splits
 scripts/mirror-kits.sh --push --tag v0.1.0       # runs them
 ```
 
-Or push the tag `kit-v0.1.0` and let `.github/workflows/mirror-kits.yml` run the script (it needs the repository secret `KIT_MIRROR_TOKEN`: a token you create, with write access to the two mirrors only).
+Or push the tag `kit-v0.1.0` and let `.github/workflows/mirror-kits.yml` run the script. Locally the script uses your own git credentials over https; `scripts/mirror-kits.sh --print-remotes` shows the URLs it resolves, and `scripts/test-mirror-kits.sh` checks them.
+
+- **CI auth: one SSH deploy key per mirror.** GitHub allows a deploy key on one repository only, so there are two. Each is a *write* deploy key on its mirror (Settings > Deploy keys > "Allow write access"); its private half is a secret of the monorepo: `KIT_MIRROR_KEY_IOS` (on `RustCanvasPluginKit`) and `KIT_MIRROR_KEY_ANDROID` (on `RustCanvasPluginKit-Android`). The workflow writes them to a temp dir outside the checkout (mode 0600), pins github.com's published ed25519 host key, gives each key its own ssh `Host` alias with `IdentitiesOnly`, checks both authenticate, and pushes to `git@github-kit-ios:trmquang93/RustCanvasPluginKit.git` / `git@github-kit-android:trmquang93/RustCanvasPluginKit-Android.git` (the script reads the aliases from `MIRROR_IOS_SSH_HOST` / `MIRROR_ANDROID_SSH_HOST`). The directory is deleted at the end of the job, also on failure. Nothing is printed but the ssh greeting.
+- **Rotate a key** (per mirror; do both for a full rotation):
+
+  ```bash
+  ssh-keygen -t ed25519 -N "" -C "kit-mirror-ios" -f /tmp/kit-ios            # use kit-android for the other mirror
+  gh repo deploy-key list -R trmquang93/RustCanvasPluginKit                  # note the old key's id
+  gh repo deploy-key add /tmp/kit-ios.pub -w -t "kit-mirror" -R trmquang93/RustCanvasPluginKit   # -w = write access
+  gh secret set KIT_MIRROR_KEY_IOS -R trmquang93/rustcanvas < /tmp/kit-ios   # KIT_MIRROR_KEY_ANDROID for the Android one
+  gh repo deploy-key delete <old id> -R trmquang93/RustCanvasPluginKit       # only after the add above
+  shred -u /tmp/kit-ios /tmp/kit-ios.pub 2>/dev/null || rm -P /tmp/kit-ios /tmp/kit-ios.pub
+  ```
+
+  Then run the workflow by hand (Actions > mirror-kits > Run workflow, empty tag): the "Load the deploy keys" step fails with `deploy key for <alias> was not accepted` if a key is wrong, and the mirror step reports "nothing to push" when the mirrors are already current. A leaked key can push only to its own mirror; delete it in that repository's Deploy keys at once.
 
 - **How.** `git subtree split --prefix=<folder>` per kit, then `scripts/kit-overlay/<kit>` is added to every split commit (same files, same dates and authors, so the result is deterministic and a re-run is a no-op). Swift: a README and `.gitignore`. Kotlin: the monorepo folder has no Gradle settings (an app includes it), so the mirror root gets `settings.gradle.kts`, the Gradle wrapper, `jitpack.yml` and a `maven-publish` block appended to `build.gradle.kts`. That makes it a standalone single-module project, which is what gives JitPack the short coordinate (artifact = repository name).
 - **Tags.** `--tag vX.Y.Z` puts the same tag on both mirrors (SwiftPM and JitPack both take the version from it). An existing tag on a different commit is never moved. Keep the tag in step with `KIT_VERSION` in `tools/rustcanvas-cli/src/plugin/mod.rs` and with `rustcanvas/Cargo.toml`.
