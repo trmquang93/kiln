@@ -5,6 +5,7 @@ Navigation aids. Code and tests are the source of truth; fix the page if it disa
 | Page | Use it to |
 | --- | --- |
 | [codebase-map.md](codebase-map.md) | find the owner of a module and the test that guards it |
+| [ci.md](ci.md) | see what CI runs (jobs, blocking or not), the same commands locally, and what CI does not cover |
 | [publishing.md](publishing.md) | publish `rustcanvas` and `rustcanvas-cli` to crates.io (order, commands, what cannot be undone) |
 | [testing-guide.md](testing-guide.md) | run, drive and test apps headless and on devices without getting stuck |
 

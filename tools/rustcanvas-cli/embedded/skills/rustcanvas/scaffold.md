@@ -44,7 +44,7 @@ skills/rustcanvas/scripts/scaffold.sh \
   --name MyApp --bundle-id com.acme.myapp --crate my_core --dest ~/Projects/MyApp
 ```
 
-The `rustcanvas` CLI (`tools/rustcanvas-cli` in the RustCanvas repo) wraps this script for canvas projects: `rustcanvas new <name>` runs it with `--ui canvas` and derives the names, and `rustcanvas build|dev|agent` then drive the generated `build-*.sh` / Xcode / Gradle; it reads `CRATE=` / `APP=` from `build-*.sh`, the bundle id from `ios/project.yml` or `android/app/build.gradle.kts`, so keep those lines. The script stays the single source of the scaffold logic and keeps working when copied out (`RUSTCANVAS=<checkout>`).
+The `rustcanvas` CLI (`cargo install rustcanvas-cli`; source in `tools/rustcanvas-cli` of the RustCanvas repo; 0.1.1 embeds the scaffold, so no clone is needed) wraps this script for canvas projects: `rustcanvas new <name>` runs it with `--ui canvas` and derives the names, and `rustcanvas build|dev|agent` then drive the generated `build-*.sh` / Xcode / Gradle; it reads `CRATE=` / `APP=` from `build-*.sh`, the bundle id from `ios/project.yml` or `android/app/build.gradle.kts`, so keep those lines. The script stays the single source of the scaffold logic and keeps working when copied out (`RUSTCANVAS=<checkout>`).
 
 Add `--ui canvas` when Rust should own the whole UI (layout, input, animation, screens) and each host is a single canvas view; this also gives agents a way to drive and test the app (headless `reflex` CLI, `describe`/`perform`, flow tests). The app is then a RustCanvas app: this skill stores none of the framework. Read the repo's `README.md` (design, agent API, widgets) and `examples/` before writing UI. Default `native` keeps SwiftUI/Compose screens over a Rust logic core.
 
