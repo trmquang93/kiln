@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Runs the instrumented pinch test (bench/android-gestures/PinchTest.kt) against the `gestures` example host on one
+# emulator or phone, and pulls its screenshots.
+#   make-rustcanvas-host.sh gestures /tmp/x && android-gestures-test.sh <adb-serial> [host-root=/tmp/x] [evidence-dir]
+# Needs network the first time (androidx.test and UiAutomator are not in the host's offline cache).
+set -euo pipefail
+SERIAL="${1:?usage: android-gestures-test.sh <adb-serial> [host-root] [evidence-dir]}"
+ROOT="${2:-/tmp/rustcanvas-bench}"
+OUT="${3:-/tmp/pinch-evidence-android}"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+A="$ROOT/gestures/android"
+PKG=io.github.trmquang93.rustcanvas.bench.gestures
+T="$A/app/src/androidTest/kotlin/${PKG//.//}"
+mkdir -p "$T"
+cp "$REPO/bench/android-gestures/PinchTest.kt" "$T/"
+grep -q androidx.test.runner "$A/app/build.gradle.kts" || {
+  sed -i '' 's|^    buildFeatures { compose = true }|    buildFeatures { compose = true }\n    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }|' "$A/app/build.gradle.kts"
+  cat >> "$A/app/build.gradle.kts" <<'GRADLE'
+
+dependencies {
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+}
+GRADLE
+}
+( cd "$A" && ANDROID_SERIAL="$SERIAL" JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :app:connectedDebugAndroidTest -q )
+mkdir -p "$OUT"
+adb -s "$SERIAL" pull "/sdcard/Android/data/$PKG/files/evidence/." "$OUT/" >/dev/null
+ls "$OUT"

@@ -149,7 +149,7 @@ fn screen(&self) -> String { format!("{:?}", self.nav.top()) }                  
 - During a transition the screen on its way out is drawn but inert; the top one is tappable where it is drawn. Give each screen distinct scroll-area and text-field ids.
 - `describe` / `perform` / `screenshot` settle transitions first. To test mid-transition, pin `rt.clock.set(t)`, dispatch, `rt.clock.skip(140)`, then use `rt.frame()` / `rt.pointer(..)` (never `describe()`, which settles). Example: `examples/counter/tests/flows.rs` (Settings > Details).
 
-## 3d. Long press and drag (`rustcanvas/src/gesture.rs`, arena in `runtime.rs`)
+## 3d. Long press, drag and pinch (`rustcanvas/src/gesture.rs`, arena in `runtime.rs`)
 
 ```rust
 ui.hit_long(row, Action::Toggle(id), Action::Pin(id));          // tap = Toggle, hold 500 ms = Pin (medium haptic by itself)
@@ -159,8 +159,11 @@ fn on_gesture(&mut self, id: &str, ev: GestureEvent, cx: &mut Cx) -> bool {
                GestureEvent::DragStart { .. } | GestureEvent::DragMove { dx, dy, .. } | GestureEvent::DragEnd { vx, vy, .. } => .., }
     true
 }
+ui.gesture("photo", rect, Kinds::PINCH);                         // two fingers: GestureEvent::Pinch { phase: PinchPhase::Begin|Change|End, scale, rotation, cx, cy }
 ```
 Rules: a long press fires once when the finger stays within 10 pt for 500 ms of the Rust clock; the tap is cancelled; later moves are `HoldMove`, the lift `HoldEnd` (scroll cannot take the touch). Moving past 10 pt first kills it and the scroll area or `DRAG` region under the finger (innermost) wins. Touching a coasting list never starts a long press. `Kinds::GRAB` claims a drag at touch-down. Register regions where you draw them (inside a scroll area they clip and scroll with it); the innermost long press region wins. Give long actions ids like any action (`Pin:1`). Agent: `longpress <x> <y>`, `longpress <action id>`, `hold <x> <y> <dx> <dy>`; `describe()["gestures"]` lists `{id, rect, kinds}`; a node's `long_action` is its long press action. Example: `examples/todo` (long press pins a row), tests `rustcanvas/tests/longpress.rs`.
+
+**Pinch.** A second finger that goes down while nothing owns the first finger's touch, with the midpoint of both inside a `Kinds::PINCH` region, claims it (tap and long press cancelled). `Pinch` values are cumulative since `Begin`: `scale` (1 = unchanged), `rotation` in radians (positive = clockwise on screen, not wrapped), `cx`/`cy` the midpoint. Keep your own zoom state: at `Begin` remember the current value, then `zoom = base * scale`, `angle = base + rotation`. A second finger while a scroll, drag or long press owns the touch, a third finger, or no `PINCH` region under the midpoint is ignored (a scroll in progress is never disturbed); a one-finger app needs nothing. The pinch ends when either finger lifts. Agent: `pinch <cx> <cy> <scale> [deg]` (two touches 40 pt either side of the centre, three moves; the reply has `began`; the app's `state()` shows the result). Example: `examples/gestures` (zoom and turn a card above a scrolling list), tests `examples/gestures/tests/flows.rs`.
 
 ## 3c. Plugins: haptics, clipboard, share, ... (`rustcanvas/src/plugin.rs`)
 
@@ -203,9 +206,10 @@ fn on_host(&mut self, ev: PluginEvent, cx: &mut Cx) -> bool {
 | `rt.run_command(line)` | one command line (below) |
 | `rt.back()` | the system back press: runs `App::back`; false when there is nothing to go back to |
 | `rt.pointer(Phase::Down/Move/Up/Cancel, x, y)` | real hit-testing, scroll, swipe, long press (pin the clock; `rt.clock.set(t + 500)` then `rt.frame()` or `Up` fires it) and drag regions |
+| `rt.touch(id, Phase::.., x, y)` | one finger of several (`pointer` is id 0): a second finger on a `Kinds::PINCH` region pinches; see 3d |
 | `rt.clock.set(ms)` / `.skip(ms)`, `rt.is_animating()`, `rt.frame()` | test the animation clock |
 
-Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | longpress x y|<action id> | hold x y dx dy | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [start end|"text"] | deselect | paste | wheel x y dx dy | a11y | announcements | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
+Commands (`run_command`, the CLI `-c`, the on-device inbox): `ls | do <id> | swipe <dir> | tap x y | drag x1 y1 x2 y2 | longpress x y|<action id> | hold x y dx dy | pinch cx cy scale [deg] | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [start end|"text"] | deselect | paste | wheel x y dx dy | a11y | announcements | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit`. `;` or newline separates commands (`\;` is a literal `;`). `describe`/`perform` fast-forward animations, so replies are settled states.
 
 Loop: `ls` (read `actions` and `state`), `do <id>`, `ls` again and check `state`/`texts`. A change is done only when the second `ls` shows it.
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds the rustcanvas host project (iOS + Android) for one example crate, outside the repo.
-#   make-rustcanvas-host.sh <todo|game2048|counter|plugin_demo|native_widget|native> [dest-root]   (default: /tmp/rustcanvas-bench)
+#   make-rustcanvas-host.sh <todo|game2048|counter|gestures|plugin_demo|native_widget|native> [dest-root]   (default: /tmp/rustcanvas-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
 # repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/rustcanvas/templates/ (shared with the scaffold).
 set -euo pipefail
 EX="${1:-}"   # the folder under examples/ (the crate is named like it, except `native`, which is the crate `native_app`)
-CRATE="${1:?usage: make-rustcanvas-host.sh <todo|game2048|counter|plugin_demo|native_widget|native> [dest-root]}"
+CRATE="${1:?usage: make-rustcanvas-host.sh <todo|game2048|counter|gestures|plugin_demo|native_widget|native> [dest-root]}"
 ROOT="${2:-/tmp/rustcanvas-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TEMPLATE="$REPO/skills/rustcanvas/templates"
@@ -13,6 +13,7 @@ case "$CRATE" in
   todo) NAME=RustCanvasTodo ;;
   game2048) NAME=RustCanvasGame ;;
   counter) NAME=RustCanvasCounter ;;
+  gestures) NAME=RustCanvasGestures ;;
   plugin_demo) NAME=RustCanvasPluginDemo ;;
   native_widget) NAME=RustCanvasNativeWidget ;;
   native) NAME=RustCanvasNative; CRATE=native_app ;;
@@ -118,8 +119,8 @@ def sub(a, b):
     s = s.replace(a, b)
 sub("                .onAppear {\n", "                .onAppear {\n                    TouchProbe.install()\n")
 sub("                        _ = timeline.date\n", "                        _ = timeline.date\n                        TouchProbe.rendered()\n")
-sub("        if app.pointer(phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1 }\n",
-    "        if app.pointer(phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1; if phase == .up { TouchProbe.changed() } }\n")
+sub("        if app.touch(id: id, phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1 }\n",
+    "        if app.touch(id: id, phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1; if phase == .up { TouchProbe.changed() } }\n")
 open(p, "w").write(s)
 PY
 

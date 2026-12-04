@@ -10,7 +10,8 @@ struct ContentView: View {
     @State private var images: [String: UIImage]
     /// Bumped when Rust says the scene changed, so the canvas repaints.
     @State private var frame = 0
-    @State private var touching = false
+    /// The touch layer, so a system back swipe can cancel the fingers it took over.
+    @State private var touchHandle = TouchHandle()
     /// True while Rust is animating: drives the per-frame timeline.
     @State private var animating = false
     /// True when Rust picked the dark theme. Kept as state (not read from `frame` in `body`), so a new
@@ -57,17 +58,8 @@ struct ContentView: View {
                     }
                     .onChange(of: timeline.date) { sync() }
                 }
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { v in
-                            send(touching ? .move : .down, v.location)
-                            touching = true
-                        }
-                        .onEnded { v in
-                            touching = false
-                            send(.up, v.location)
-                        }
-                )
+                // Every finger goes to Rust with a stable id; Rust decides what they mean (tap, scroll, pinch).
+                .overlay { TouchSurface(handle: touchHandle) { id, phase, p in send(id, phase, p) } }
                 // Native widgets (a web view, a map): their real views sit above the canvas, empty space stays the canvas's.
                 .overlay { NativeOverlay(layer: plugins.native) }
                 // VoiceOver: Rust's accessibility nodes as invisible native elements over the canvas.
@@ -77,8 +69,7 @@ struct ContentView: View {
                 // Edge swipe from the left = Rust's system back (the Android back press does the same);
                 // pointer / trackpad scrolling = Rust's wheel.
                 .background(WindowGestures(onBack: {
-                    touching = false
-                    _ = app.pointer(phase: .cancel, x: 0, y: 0)  // drop the touch the swipe started
+                    touchHandle.view?.cancelAll()  // drop the touches the swipe started
                     if app.back() { frame += 1 }
                     sync()
                 }, onWheel: { p, dx, dy in
@@ -189,8 +180,8 @@ struct ContentView: View {
         frame += 1
     }
 
-    private func send(_ phase: PointerPhase, _ p: CGPoint) {
-        if app.pointer(phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1 }
+    private func send(_ id: UInt32, _ phase: PointerPhase, _ p: CGPoint) {
+        if app.touch(id: id, phase: phase, x: Float(p.x), y: Float(p.y)) { frame += 1 }
         sync()
     }
 
@@ -290,6 +281,71 @@ struct NativeOverlay: UIViewRepresentable {
     let layer: RustCanvasNativeLayer
     func makeUIView(context: Context) -> RustCanvasNativeLayer { layer }
     func updateUIView(_ view: RustCanvasNativeLayer, context: Context) {}
+}
+
+/// Lets the host reach the touch layer (to cancel its fingers).
+final class TouchHandle {
+    weak var view: TouchView?
+}
+
+/// A transparent view over the canvas that forwards raw touches: one `(id, phase, point)` per finger and
+/// event, the id stable from the finger's down to its up. No gesture recognizers: Rust decides what
+/// the fingers mean (tap, scroll, drag, long press, pinch).
+struct TouchSurface: UIViewRepresentable {
+    let handle: TouchHandle
+    var onTouch: (UInt32, PointerPhase, CGPoint) -> Void
+
+    func makeUIView(context: Context) -> TouchView {
+        let v = TouchView()
+        handle.view = v
+        return v
+    }
+    func updateUIView(_ view: TouchView, context: Context) { view.onTouch = onTouch }
+}
+
+final class TouchView: UIView {
+    var onTouch: (UInt32, PointerPhase, CGPoint) -> Void = { _, _, _ in }
+    private var ids: [ObjectIdentifier: UInt32] = [:]
+    private var nextId: UInt32 = 0
+
+    init() {
+        super.init(frame: .zero)
+        isMultipleTouchEnabled = true
+        backgroundColor = .clear
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            ids[ObjectIdentifier(t)] = nextId
+            onTouch(nextId, .down, t.location(in: self))
+            nextId &+= 1
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            if let id = ids[ObjectIdentifier(t)] { onTouch(id, .move, t.location(in: self)) }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            if let id = ids.removeValue(forKey: ObjectIdentifier(t)) { onTouch(id, .up, t.location(in: self)) }
+        }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for t in touches {
+            if let id = ids.removeValue(forKey: ObjectIdentifier(t)) { onTouch(id, .cancel, .zero) }
+        }
+    }
+
+    /// Ends every finger that is down (the system took the touches over).
+    func cancelAll() {
+        for id in ids.values { onTouch(id, .cancel, .zero) }
+        ids.removeAll()
+    }
 }
 
 /// Window-level gestures the canvas cannot see: a swipe in from the left screen edge (system back) and
