@@ -97,10 +97,11 @@ overlay() { # overlay <split tip> <overlay dir> -> prints the rewritten tip
     for p in $(git rev-list --parents -n1 "$c" | awk '{for(i=2;i<=NF;i++)print $i}'); do
       mapped="$(cat "$TMP/map/$p")"; parents="$parents -p $mapped"
     done
+    git log -1 --format=%B "$c" > "$TMP/msg"
     new="$(
       GIT_AUTHOR_NAME="$(git log -1 --format=%an "$c")" GIT_AUTHOR_EMAIL="$(git log -1 --format=%ae "$c")" GIT_AUTHOR_DATE="$(git log -1 --format=%aI "$c")" \
       GIT_COMMITTER_NAME="$(git log -1 --format=%cn "$c")" GIT_COMMITTER_EMAIL="$(git log -1 --format=%ce "$c")" GIT_COMMITTER_DATE="$(git log -1 --format=%cI "$c")" \
-      git log -1 --format=%B "$c" | git commit-tree "$tree" $parents
+      git commit-tree "$tree" $parents -F "$TMP/msg"
     )"
     printf '%s' "$new" > "$TMP/map/$c"
   done
