@@ -134,7 +134,7 @@ fetches the git tag.
 | a Maven target: **Central** (`--maven central`), **GitHub Packages** (`--maven github`) or a local folder (`--maven local`, for trying it) | |
 | for Central: a verified namespace (`io.github.<user>` or a domain you own), a Portal user token, a GPG key | proving you own a namespace and creating keys is done by you, on their sites |
 | the kit published (maintainer only): `scripts/mirror-kits.sh --push --tag v0.1.0` (see [Publishing the kits](#publishing-the-kits)) | `rustcanvas plugin publish` refuses until the tag is on both mirrors; the plugin's own Swift and Kotlin halves resolve the kit by these coordinates |
-| the name `rustcanvas` on crates.io | it belongs to an **unrelated 2019 crate** (a relational database), so `cargo publish` of the RustCanvas framework — and therefore of any plugin that depends on it — fails under that name. A naming decision, not a yank to wait out |
+| the `rustcanvas` crate on crates.io | `cargo publish` of a plugin needs `rustcanvas` published first; see [publishing.md](publishing.md) (the maintainer runs it) |
 
 Credentials are read **only from environment variables**, checked for presence, and never printed or written to a file
 (logs show the variable names):
