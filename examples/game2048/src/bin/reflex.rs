@@ -1,3 +1,3 @@
 fn main() {
-    kiln::cli::run::<game2048::Game2048>()
+    rustcanvas::cli::run::<game2048::Game2048>()
 }

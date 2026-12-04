@@ -1,5 +1,5 @@
 use counter::Counter;
-use kiln::{App, DrawCmd, Insets, Phase, Rect, Runtime};
+use rustcanvas::{App, DrawCmd, Insets, Phase, Rect, Runtime};
 use serde_json::Value;
 
 fn app() -> Runtime<Counter> {
@@ -73,7 +73,7 @@ fn every_action_is_on_screen_and_big_enough_to_tap_on_small_and_landscape_views(
 
 #[test]
 fn inbox_file_drives_a_running_app() {
-    let dir = std::env::temp_dir().join(format!("kiln-counter-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rustcanvas-counter-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut a = Runtime::<Counter>::new(dir.to_str().unwrap());
     a.resize(393.0, 852.0, Insets::default());
@@ -121,7 +121,7 @@ fn screenshot_draws_what_describe_lists() {
 
 #[test]
 fn screenshot_command_writes_a_png_and_reports_its_size() {
-    let dir = std::env::temp_dir().join(format!("kiln-shot-counter-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rustcanvas-shot-counter-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("shot.png");
     let mut a = app();

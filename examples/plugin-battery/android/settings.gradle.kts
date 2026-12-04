@@ -1,4 +1,4 @@
-// Only used when this module is built on its own (CI, `kiln plugin publish`). Inside an app, the app's settings win.
+// Only used when this module is built on its own (CI, `rustcanvas plugin publish`). Inside an app, the app's settings win.
 pluginManagement {
     repositories {
         google()
@@ -17,4 +17,4 @@ dependencyResolutionManagement {
         mavenLocal()
     }
 }
-rootProject.name = "kiln-battery"
+rootProject.name = "rustcanvas-battery"

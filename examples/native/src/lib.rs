@@ -1,4 +1,4 @@
-//! A real native view on screen: a web view (`kiln-webview`) placed by `ui.widget`, in a scrolling page, with a
+//! A real native view on screen: a web view (`rustcanvas-webview`) placed by `ui.widget`, in a scrolling page, with a
 //! text field (the keyboard), a pushed screen (navigation) and a counter that only the web view can change.
 //!
 //! This is the phase-3 device app of the native widgets (`docs/plugins.md`, "Plugins with a native widget"):
@@ -9,11 +9,11 @@
 //!   view reached the app as an event that changed app state;
 //! * scroll, push / pop, the keyboard and rotation all move the slot, and the view follows.
 //!
-//! Hand-wired: the plugin is listed in `plugins()` and, on a device, in `kiln-plugins.toml` (`kiln plugin add`
+//! Hand-wired: the plugin is listed in `plugins()` and, on a device, in `rustcanvas-plugins.toml` (`rustcanvas plugin add`
 //! writes both once the widget template lands).
-use kiln::layout::{column, item, row};
-use kiln::{App, ButtonKind, Cx, Env, Input, Nav, Plugins, PluginEvent, Ui};
-use kiln_webview::{Web, WebEvent};
+use rustcanvas::layout::{column, item, row};
+use rustcanvas::{App, ButtonKind, Cx, Env, Input, Nav, Plugins, PluginEvent, Ui};
+use rustcanvas_webview::{Web, WebEvent};
 use serde_json::{json, Value};
 
 /// The page the web view shows: a red frame (the alignment probe; its radius is the slot's, 12, so the frame
@@ -23,7 +23,7 @@ pub const PAGE: &str = "<!doctype html><meta name=viewport content='width=device
 body{box-sizing:border-box;border:4px solid #e00000;border-radius:12px;background:#fff;font:600 17px -apple-system,Roboto,sans-serif;\
 display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}\
 button{font:inherit;padding:14px 28px;border:0;border-radius:12px;background:#1a73e8;color:#fff}</style>\
-<p style='margin:0'>Web view</p><button onclick='kiln.postMessage({tap:true})'>Tap me</button>";
+<p style='margin:0'>Web view</p><button onclick='rustcanvas.postMessage({tap:true})'>Tap me</button>";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -110,8 +110,8 @@ impl App for NativeApp {
 
     fn plugins() -> Plugins {
         Plugins::builtin()
-            .with(kiln_webview::Webview::new())
-            // kiln:plugins
+            .with(rustcanvas_webview::Webview::new())
+            // rustcanvas:plugins
     }
 
     fn action_id(a: &Action) -> String {
@@ -191,4 +191,4 @@ impl NativeApp {
     }
 }
 
-kiln::host!(NativeApp);
+rustcanvas::host!(NativeApp);

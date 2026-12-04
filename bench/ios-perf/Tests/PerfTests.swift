@@ -1,16 +1,16 @@
 import XCTest
 
-/// Drives either implementation (kiln host or native SwiftUI) of the todo or 2048 app with the same
+/// Drives either implementation (rustcanvas host or native SwiftUI) of the todo or 2048 app with the same
 /// gestures and measures it. Pick the cell with environment variables passed through xcodebuild as
-/// `TEST_RUNNER_KILN_APP=todo|game2048` and `TEST_RUNNER_KILN_IMPL=kiln|native`.
+/// `TEST_RUNNER_RUSTCANVAS_APP=todo|game2048` and `TEST_RUNNER_RUSTCANVAS_IMPL=rustcanvas|native`.
 /// Coordinates are points in the window, derived from the layout both apps share (16 pt padding,
 /// 40/22 pt header, 48 pt field, 40 pt chips, 64 pt rows); `TOP` is the top safe-area inset.
 final class PerfTests: XCTestCase {
-    let appKind = ProcessInfo.processInfo.environment["KILN_APP"] ?? "todo"
-    let impl = ProcessInfo.processInfo.environment["KILN_IMPL"] ?? "kiln"
+    let appKind = ProcessInfo.processInfo.environment["RUSTCANVAS_APP"] ?? "todo"
+    let impl = ProcessInfo.processInfo.environment["RUSTCANVAS_IMPL"] ?? "rustcanvas"
     let top: CGFloat = 59
 
-    var bundleId: String { impl == "native" ? "dev.kiln.bench.native" : "dev.kiln.bench.\(appKind)" }
+    var bundleId: String { impl == "native" ? "io.github.trmquang93.rustcanvas.bench.native" : "io.github.trmquang93.rustcanvas.bench.\(appKind)" }
 
     func launchArgs(rows: Int) -> [String] {
         var a: [String] = []

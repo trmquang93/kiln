@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs one benchmark workload on a connected Android device/emulator and writes a run record.
 
-  perf_android.py <todo|game2048> <kiln|native> <W1|W2|W3|W4|W5> [--runs 5] [--out bench/results] [--top-dp 49]
+  perf_android.py <todo|game2048> <rustcanvas|native> <W1|W2|W3|W4|W5> [--runs 5] [--out bench/results] [--top-dp 49]
 
 Same gestures for both implementations (`adb shell input`), coordinates derived from the layout the
 two apps share (16 dp padding, 40/22 dp header, 48 dp field, ...). `--top-dp` is the top system inset
@@ -21,7 +21,7 @@ def sh(cmd):
     return adb("shell", cmd)
 
 def pkg_of(app, impl):
-    return "dev.kiln.bench.nativeapp" if impl == "native" else f"dev.kiln.bench.{app}"
+    return "io.github.trmquang93.rustcanvas.bench.nativeapp" if impl == "native" else f"io.github.trmquang93.rustcanvas.bench.{app}"
 
 def launch(app, impl, rows):
     pkg = pkg_of(app, impl)
@@ -125,7 +125,7 @@ def run_cell(args, s, n):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("app", choices=["todo", "game2048"]); ap.add_argument("impl", choices=["kiln", "native"]); ap.add_argument("workload", choices=["W1", "W2", "W3", "W4", "W5"])
+    ap.add_argument("app", choices=["todo", "game2048"]); ap.add_argument("impl", choices=["rustcanvas", "native"]); ap.add_argument("workload", choices=["W1", "W2", "W3", "W4", "W5"])
     ap.add_argument("--runs", type=int, default=5); ap.add_argument("--out", default="bench/results"); ap.add_argument("--top-dp", type=float, default=49)
     ap.add_argument("--run-start", type=int, default=1, help="number of the first recorded run (for interleaved A/B rounds)")
     args = ap.parse_args()

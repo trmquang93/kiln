@@ -1,0 +1,152 @@
+//! The one trait an app implements. Everything else (layout helpers, input, animation clock,
+//! hit-testing, agent API, host bindings) is the framework's job.
+use crate::draw::{Dir, Edit, ImageAsset, Input};
+use crate::gesture::GestureEvent;
+use crate::plugin::{PluginCall, PluginEvent, Plugins, Token};
+use crate::text::FontSource;
+use crate::ui::Ui;
+use serde_json::Value;
+
+/// Passed to `App::new`.
+pub struct Env {
+    /// Writable folder for settings and saves ("" = keep in memory). Also hosts the agent inbox.
+    pub data_dir: String,
+}
+
+/// Passed to `App::update`: lets an action start an animation.
+pub struct Cx {
+    pub now: u64,
+    pub(crate) busy_until: u64,
+    /// Plugin calls made during this callback (see `plugin`), sent when it ends.
+    pub(crate) calls: Vec<PluginCall>,
+    pub(crate) next_token: Token,
+}
+
+impl Cx {
+    /// A context at time `now`, for calling `App::update` and friends outside a `Runtime`.
+    pub fn new(now: u64) -> Self {
+        Cx { now, busy_until: 0, calls: Vec::new(), next_token: 0 }
+    }
+
+    /// Something animates for the next `ms`: hosts keep drawing frames until then.
+    pub fn animate(&mut self, ms: f32) {
+        self.busy_until = self.busy_until.max(self.now + ms.ceil() as u64);
+    }
+}
+
+pub trait App: Send + Sized + 'static {
+    /// Everything a user can do. Carry data when needed (`Toggle(TaskId)`).
+    type Action: Clone + PartialEq + Send + 'static;
+
+    fn new(env: &Env) -> Self;
+
+    /// Draw the whole screen. Called every frame, so keep it cheap and side-effect free.
+    /// Register tappable regions with `ui.button(..)` / `ui.hit(..)`.
+    fn view(&self, ui: &mut Ui<Self::Action>);
+
+    /// Change state in response to an action (a tap, or an agent's `perform`).
+    fn update(&mut self, action: Self::Action, cx: &mut Cx);
+
+    /// Stable string id for an action: the contract with agents, tests and the CLI.
+    fn action_id(action: &Self::Action) -> String;
+
+    /// Inverse of `action_id`. Be lenient (case-insensitive) so agents can't trip on casing.
+    fn parse_action(id: &str) -> Option<Self::Action>;
+
+    /// Keyboard input for the focused text field `field` (the id given to `ui.text_field`).
+    /// The app owns the text: apply it with `input.apply(&mut self.text)`, react to `Input::Submit`.
+    /// Return true if anything changed.
+    fn on_input(&mut self, _field: &str, _input: Input, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// Does this app edit its text fields at a caret? If true the runtime keeps a caret (or range) in the
+    /// focused field: a tap moves it, a long press selects a word and shows Cut / Copy / Paste / Select All,
+    /// and typed, deleted or pasted text arrives in `on_edit` with the range it replaces instead of
+    /// `on_input`'s "append at the end" (`Input::Submit` still goes to `on_input`). If false (the default)
+    /// the caret is always at the end and nothing below changes.
+    fn caret_editing() -> bool {
+        false
+    }
+
+    /// With `caret_editing`: replace `edit.range` of the focused field `field`'s value with `edit.text`
+    /// (`edit.apply(&mut self.text)` does it). Return true if the value changed; the caret then moves
+    /// after the new text.
+    fn on_edit(&mut self, _field: &str, _edit: Edit, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// A swipe that started on empty space (not on a widget). Return true if it did something.
+    fn on_swipe(&mut self, _dir: Dir, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// A gesture on a region the app registered with `ui.gesture(id, rect, kinds)`: a long press, its hold
+    /// moves and end, or a drag (see `GestureEvent`). Return true if anything changed. A `hit_long`
+    /// region does not come here: its long press runs the ordinary action.
+    fn on_gesture(&mut self, _id: &str, _event: GestureEvent, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// Does this app react to swipes? If true, `describe()` lists `Swipe:<dir>` actions.
+    fn handles_swipes() -> bool {
+        false
+    }
+
+    /// Minimum finger travel, in points, for a swipe. Make it a user setting if you like.
+    fn swipe_min(&self) -> f32 {
+        20.0
+    }
+
+    /// What the system "back" does: Android's back press, the iOS edge swipe, the CLI's `back`.
+    /// Return the action to run (usually a `Back` that pops a `Nav`), or None when there is nothing
+    /// to go back to (Android then leaves the app). `do <id>` of this action is always allowed,
+    /// even when no button for it is on screen.
+    fn back(&self) -> Option<Self::Action> {
+        None
+    }
+
+    /// Name of the current screen, for `describe()`.
+    fn screen(&self) -> String {
+        "Main".into()
+    }
+
+    /// Per-screen facts worth asserting on. This is what agents read instead of pixels.
+    fn state(&self) -> Value {
+        Value::Null
+    }
+
+    /// Dark theme? Drives `Theme` and the host's system bar style.
+    fn dark(&self) -> bool {
+        false
+    }
+
+    /// Bundled PNG icons (white on transparent), referenced by name from `ui.image`.
+    fn images() -> Vec<ImageAsset> {
+        Vec::new()
+    }
+
+    /// The project's font files (TTF/OTF; rustcanvas embeds none), so layout wraps and sizes text with
+    /// real glyph metrics instead of the approximate `GLYPH_WIDTH` per character:
+    /// `Some(FontSource::new(include_bytes!("../assets/fonts/Inter-Regular.otf"), None))`.
+    /// Headless runs (`reflex`, `cargo test`) also pick up `<crate>/assets/fonts` when this is `None`.
+    /// The host must draw with the same font for pixels to match; see README "Text".
+    fn fonts() -> Option<FontSource> {
+        None
+    }
+
+    /// The plugins this app uses: `Plugins::builtin().with(my_crate::Battery::new())`. A static hook like
+    /// `images()` so headless runs and tests see the same plugins as a device. See `plugin`.
+    fn plugins() -> Plugins {
+        Plugins::builtin()
+    }
+
+    /// An event from a plugin: the answer to a call (`reply` / `fail` with the call's token) or something
+    /// the platform reports on its own. Return true if anything changed.
+    fn on_host(&mut self, _event: PluginEvent, _cx: &mut Cx) -> bool {
+        false
+    }
+
+    /// Debug aid for screenshots: `-autoplay N` on iOS, `--ei autoplay N` on Android.
+    fn autoplay(&mut self, _n: u32, _cx: &mut Cx) {}
+}

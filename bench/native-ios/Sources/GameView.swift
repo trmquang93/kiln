@@ -154,7 +154,7 @@ struct Popup: Identifiable { let id: Int; let text: String }
     }
 }
 
-// MARK: layout and view (same constants as the kiln example)
+// MARK: layout and view (same constants as the rustcanvas example)
 
 private let gaps: [CGFloat] = [6, 16, 24]
 

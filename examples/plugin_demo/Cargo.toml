@@ -12,11 +12,11 @@ name = "plugin_demo-reflex"
 path = "src/bin/reflex.rs"
 
 [dependencies]
-kiln = { path = "../../kiln" }
+rustcanvas = { path = "../../rustcanvas" }
 serde_json = { workspace = true }
 uniffi = { workspace = true }
 
 [features]
 # Headless `screenshot` command in the reflex binary. Device builds: `cargo build --no-default-features`.
 default = ["render"]
-render = ["kiln/render"]
+render = ["rustcanvas/render"]

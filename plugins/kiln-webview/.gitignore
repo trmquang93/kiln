@@ -1,9 +1,0 @@
-.DS_Store
-/target
-/Cargo.lock
-.kiln-publish.json
-.build/
-.swiftpm/
-android/.gradle/
-android/build/
-android/local.properties

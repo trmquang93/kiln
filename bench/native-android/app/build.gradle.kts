@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.kiln.bench.nativeapp"
+    namespace = "io.github.trmquang93.rustcanvas.bench.nativeapp"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.kiln.bench.nativeapp"
+        applicationId = "io.github.trmquang93.rustcanvas.bench.nativeapp"
         minSdk = 24
         targetSdk = 36
         versionCode = 1

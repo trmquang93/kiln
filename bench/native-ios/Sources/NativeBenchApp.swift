@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The native SwiftUI baseline for the kiln benchmark: the same todo and 2048 screens, built the
+/// The native SwiftUI baseline for the rustcanvas benchmark: the same todo and 2048 screens, built the
 /// way an iOS developer would (ScrollView + LazyVStack, withAnimation), with the same constants.
 /// Launch arguments: `-screen todo|game` (default todo), `-rows N` (todo rows, default 3).
 @main

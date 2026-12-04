@@ -1,7 +1,7 @@
 .DS_Store
 /target
 /Cargo.lock
-.kiln-publish.json
+.rustcanvas-publish.json
 .build/
 .swiftpm/
 android/.gradle/

@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
-"""Touch latency of the todo app on an iOS device/simulator, kiln vs native: one round (30 taps) per call.
+"""Touch latency of the todo app on an iOS device/simulator, rustcanvas vs native: one round (30 taps) per call.
 
-  touch_ios.py todo <kiln|native> --udid UDID --run N [--out bench/results] [--dd DERIVED_DATA]
+  touch_ios.py todo <rustcanvas|native> --udid UDID --run N [--out bench/results] [--dd DERIVED_DATA]
 
 XCUITest (`PerfTests.testW6Touch`) taps the Active / All filter chips 30 times with the TouchProbe compiled into
 both apps (`-touchprobe 1`, see bench/native-ios/Sources/TouchProbe.swift). The probe measures, inside the app,
 the time from the touch-up UIEvent's timestamp to the end of the first Core Animation commit that contains the
 change, and hands the list to the test as an accessibility label; the test reports `TOUCHPROBE <impl> <ms,...>` as its failure message.
-The tap loop's own timing (XCUITest, usleep) is not part of the number. Run kiln and native interleaved with
+The tap loop's own timing (XCUITest, usleep) is not part of the number. Run rustcanvas and native interleaved with
 `ab-touch-ios.sh` (same reason as on Android: one implementation must not get all the warm or all the hot rounds).
 """
 import argparse, json, os, re, signal, statistics, subprocess, sys
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("app", choices=["todo"]); ap.add_argument("impl", choices=["kiln", "native"])
+    ap.add_argument("app", choices=["todo"]); ap.add_argument("impl", choices=["rustcanvas", "native"])
     ap.add_argument("--udid", required=True); ap.add_argument("--run", type=int, default=1)
     ap.add_argument("--out", default="bench/results"); ap.add_argument("--dd", default=None)
     a = ap.parse_args()
     sim = "-" in a.udid and len(a.udid) == 36 and a.udid.count("-") == 4
     if a.dd is None:
-        a.dd = "/tmp/kiln-bench-touch-ios/perf-dd" if sim else "/tmp/kiln-bench-touch-ios/perf-dd-device"
-    env = dict(os.environ, TEST_RUNNER_KILN_APP=a.app, TEST_RUNNER_KILN_IMPL=a.impl)
+        a.dd = "/tmp/rustcanvas-bench-touch-ios/perf-dd" if sim else "/tmp/rustcanvas-bench-touch-ios/perf-dd-device"
+    env = dict(os.environ, TEST_RUNNER_RUSTCANVAS_APP=a.app, TEST_RUNNER_RUSTCANVAS_IMPL=a.impl)
     cmd = ["xcodebuild", "test-without-building", "-project", "bench/ios-perf/PerfHarness.xcodeproj", "-scheme", "PerfHarness",
            "-destination", f"id={a.udid}", "-derivedDataPath", a.dd, "-only-testing:PerfUITests/PerfTests/testW6Touch"]
     # A run takes about 45 s; XCUITest sometimes hangs launching the app, so a run is killed after 150 s and retried

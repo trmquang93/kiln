@@ -1,21 +1,21 @@
-//! A native view (a "map") placed by a kiln app, plus the widget plugin that provides it.
+//! A native view (a "map") placed by a rustcanvas app, plus the widget plugin that provides it.
 //!
 //! This is the phase-2 proof app and the device test of the widget channel:
 //!
 //! * `MapPlugin` is the Rust half a plugin crate would ship: `ns`, `api`, `widgets()` (the view kinds
 //!   its native half provides) and the `fake` that plays that native half headless.
 //! * The screen places the view with `ui.native(..)` (the typed `ui.widget(&Map::new(..), rect)` path
-//!   is exercised by `kiln/tests/native.rs`) and shows what the view reports back, so a screenshot
+//!   is exercised by `rustcanvas/tests/native.rs`) and shows what the view reports back, so a screenshot
 //!   proves the whole round trip: create (`native.props`) -> the view speaks (`native.event`) -> the
 //!   app shows the new center.
 //! * The buttons make the two other kinds of traffic visible: a new center (one more `native.props`)
 //!   and an imperative command (`native.cmd`).
 //!
-//! Hosts: `kiln::host!(NativeDemo)` generates the Swift / Kotlin surface. The reference hosts log every
+//! Hosts: `rustcanvas::host!(NativeDemo)` generates the Swift / Kotlin surface. The reference hosts log every
 //! take, call and deliver, so the device log is the evidence (`docs/testing-guide.md`).
-use kiln::layout::{column, item, row};
-use kiln::plugin::{Fake, PluginCall, OP_CMD, OP_DESTROY, OP_PROPS};
-use kiln::{App, ButtonKind, Cx, Env, Plugin, PluginEvent, Plugins, Ui};
+use rustcanvas::layout::{column, item, row};
+use rustcanvas::plugin::{Fake, PluginCall, OP_CMD, OP_DESTROY, OP_PROPS};
+use rustcanvas::{App, ButtonKind, Cx, Env, Plugin, PluginEvent, Plugins, Ui};
 use serde_json::{json, Value};
 use std::any::Any;
 
@@ -124,7 +124,7 @@ impl App for NativeDemo {
             if self.shown {
                 // The whole point: one call places the view, registers the node and the slot.
                 let label = format!("Map {:.2},{:.2}", self.center.0, self.center.1);
-                ui.native("m", "maps", "map", l["map"], json!({ "center": [self.center.0, self.center.1], "zoom": 12 }), &label, kiln::Touch::Native);
+                ui.native("m", "maps", "map", l["map"], json!({ "center": [self.center.0, self.center.1], "zoom": 12 }), &label, rustcanvas::Touch::Native);
             }
         });
     }
@@ -161,11 +161,11 @@ impl App for NativeDemo {
         false
     }
 
-    /// The plugins this app uses. The marker is where `kiln plugin add` appends `.with(..)` lines
+    /// The plugins this app uses. The marker is where `rustcanvas plugin add` appends `.with(..)` lines
     /// (and it tells `add-plugin-kit.sh` this app already has its registration point).
     fn plugins() -> Plugins {
         Plugins::none().with(Maps::default())
-        // kiln:plugins
+        // rustcanvas:plugins
     }
 
     fn action_id(a: &Action) -> String {
@@ -187,4 +187,4 @@ impl App for NativeDemo {
     }
 }
 
-kiln::host!(NativeDemo);
+rustcanvas::host!(NativeDemo);

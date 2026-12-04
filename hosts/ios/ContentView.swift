@@ -1,5 +1,5 @@
 import CoreText
-import KilnPluginKit
+import RustCanvasPluginKit
 import SwiftUI
 
 /// The only view in the app. It reports its size, forwards touches and keys to the Rust `UiApp`,
@@ -26,14 +26,14 @@ struct ContentView: View {
     @Environment(\.displayScale) private var displayScale
     /// The project's font (from the app bundle), shared with Rust so it measures what is drawn here.
     private let fonts: HostFonts
-    /// Runs plugin calls (haptics, clipboard, ...) on the native side; see `KilnPlugins.swift` (generated).
-    @State private var plugins: KilnPluginHost
+    /// Runs plugin calls (haptics, clipboard, ...) on the native side; see `RustCanvasPlugins.swift` (generated).
+    @State private var plugins: RustCanvasPluginHost
 
     init() {
         let app = UiApp(dataDir: ContentView.dataDir())
         fonts = HostFonts(for: app)
         _app = State(initialValue: app)
-        _plugins = State(initialValue: KilnPluginHost(app: app, plugins: kilnPlugins))  // before the first scene()
+        _plugins = State(initialValue: RustCanvasPluginHost(app: app, plugins: rustCanvasPlugins))  // before the first scene()
         _images = State(initialValue: Dictionary(uniqueKeysWithValues: app.images().compactMap { asset in
             UIImage(data: asset.png).map { (asset.name, $0) }
         }))
@@ -72,7 +72,7 @@ struct ContentView: View {
                 .overlay { NativeOverlay(layer: plugins.native) }
                 // VoiceOver: Rust's accessibility nodes as invisible native elements over the canvas.
                 .overlay(alignment: .topLeading) {
-                    if voiceOver || ProcessInfo.processInfo.arguments.contains("-kilnA11y") { accessibilityLayer }  // `-kilnA11y`: debug aid, the simulator has no VoiceOver
+                    if voiceOver || ProcessInfo.processInfo.arguments.contains("-rustCanvasA11y") { accessibilityLayer }  // `-rustCanvasA11y`: debug aid, the simulator has no VoiceOver
                 }
                 // Edge swipe from the left = Rust's system back (the Android back press does the same);
                 // pointer / trackpad scrolling = Rust's wheel.
@@ -196,10 +196,10 @@ struct ContentView: View {
 
     /// The `Native` entries ride at the end of `scene()`: hand them to the widget layer (no extra call into Rust).
     private func place(natives cmds: [DrawCmd]) {
-        var slots: [KilnSlot] = []
+        var slots: [RustCanvasSlot] = []
         for cmd in cmds.reversed() {
             guard case let .native(id, ns, kind, x, y, w, h, vx, vy, vw, vh, radius, alpha, live, interactive) = cmd else { break }
-            slots.append(KilnSlot(id: id, ns: ns, kind: kind, x: Double(x), y: Double(y), w: Double(w), h: Double(h),
+            slots.append(RustCanvasSlot(id: id, ns: ns, kind: kind, x: Double(x), y: Double(y), w: Double(w), h: Double(h),
                                   vx: Double(vx), vy: Double(vy), vw: Double(vw), vh: Double(vh),
                                   radius: Double(radius), alpha: Double(alpha), live: live, interactive: interactive))
         }
@@ -253,7 +253,7 @@ struct ContentView: View {
 }
 
 /// The project's font, from the app bundle: any `.ttf` / `.otf` the build copied next to the app (a file
-/// named `*Bold*` is the bold face, one file serves for both; the same rule as `kiln/src/text.rs`). Rust gets
+/// named `*Bold*` is the bold face, one file serves for both; the same rule as `rustcanvas/src/text.rs`). Rust gets
 /// the bytes to measure with (`UiApp.setFonts`) and this view draws with the same faces, so a device matches
 /// the headless PNG. No font file, or an unreadable one: the system font and Rust's approximate metrics.
 struct HostFonts {
@@ -285,11 +285,11 @@ struct HostFonts {
     }
 }
 
-/// Mounts the widget layer (`KilnPluginHost.native`) above the canvas.
+/// Mounts the widget layer (`RustCanvasPluginHost.native`) above the canvas.
 struct NativeOverlay: UIViewRepresentable {
-    let layer: KilnNativeLayer
-    func makeUIView(context: Context) -> KilnNativeLayer { layer }
-    func updateUIView(_ view: KilnNativeLayer, context: Context) {}
+    let layer: RustCanvasNativeLayer
+    func makeUIView(context: Context) -> RustCanvasNativeLayer { layer }
+    func updateUIView(_ view: RustCanvasNativeLayer, context: Context) {}
 }
 
 /// Window-level gestures the canvas cannot see: a swipe in from the left screen edge (system back) and

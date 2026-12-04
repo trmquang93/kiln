@@ -9,8 +9,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test
-      # `kiln plugin check` needs the kiln CLI: cargo install --git <kiln repo> kiln-cli, then:
-      # - run: kiln plugin check
+      # `rustcanvas plugin check` needs the rustcanvas CLI: cargo install --git <rustcanvas repo> rustcanvas-cli, then:
+      # - run: rustcanvas plugin check
 
   swift:
     runs-on: macos-latest

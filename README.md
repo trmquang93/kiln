@@ -1,4 +1,4 @@
-# kiln
+# RustCanvas
 
 **An app framework where AI agents do the development and humans only verify the shipped result.** Write the whole app
 in Rust: state, layout, input, animation and drawing. Each platform host is **one canvas view** (about 120 lines of
@@ -8,7 +8,7 @@ interpret and no flaky waits.
 
 ## Goal
 
-Make kiln the best place for an agent to build, test and prove an app, so a human's only job is to look at the result.
+Make RustCanvas the best place for an agent to build, test and prove an app, so a human's only job is to look at the result.
 
 - **Fast, exact feedback.** Tests are `cargo test` and run in microseconds, with no simulator.
 - **The compiler checks the agent's work.** Types and the `Action` enum turn mistakes into compile errors.
@@ -20,10 +20,10 @@ Not a goal: matching Flutter's ecosystem (maps, payments, video). Platform featu
 
 ## Agent-friendly by design
 
-Most UI frameworks make an agent guess: it reads pixels, taps coordinates, sleeps and hopes. kiln makes the UI a
+Most UI frameworks make an agent guess: it reads pixels, taps coordinates, sleeps and hopes. RustCanvas makes the UI a
 semantic, deterministic API, because the same Rust code that draws the screen also describes it.
 
-| An agent needs to | kiln gives it |
+| An agent needs to | RustCanvas gives it |
 |---|---|
 | **See** the screen | `describe()` JSON: `screen`, visible `texts`, `actions` (id, label, rect), `fields`, `scrolls`, `nodes` (accessibility tree), `keyboard`, app `state`. It is built from the frame being drawn, so it cannot disagree with the pixels, and anything clipped or scrolled out of view is left out. |
 | **Act** | `do <action id>` (stable string ids), `tap` / `drag` / `swipe` / `longpress` / `hold` through real hit-testing, `focus` / `type` / `key` for text, `scroll`. Asking for something not on screen is refused and the reply lists what *is* available. |
@@ -38,7 +38,7 @@ apart, and every action an agent can send is the same one a finger can.
 ```rust
 struct Counter { n: i64 }
 
-impl kiln::App for Counter {
+impl rustcanvas::App for Counter {
     type Action = Action;                       // everything a user can do
     fn new(env: &Env) -> Self { .. }
     fn view(&self, ui: &mut Ui<Action>) {       // draw the screen; widgets register their own taps
@@ -48,19 +48,19 @@ impl kiln::App for Counter {
     fn action_id(a: &Action) -> String { .. }   // stable ids = the agent/test API
     fn parse_action(id: &str) -> Option<Action> { .. }
 }
-kiln::host!(Counter);                           // generates the Swift/Kotlin API (UniFFI)
+rustcanvas::host!(Counter);                           // generates the Swift/Kotlin API (UniFFI)
 ```
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `kiln/` | the framework: `App` trait, `Ui` widgets, flex layout, navigation stack, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
+| `rustcanvas/` | the framework: `App` trait, `Ui` widgets, flex layout, navigation stack, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle, a pushed details screen) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
 | `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
-| `tools/kiln-cli/` | the `kiln` command: `new`, `build`, `dev`, `agent` (see [CLI](#cli)) |
+| `tools/rustcanvas-cli/` | the `rustcanvas` command: `new`, `build`, `dev`, `agent` (see [CLI](#cli)) |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
 ## Try it (no simulator)
@@ -80,9 +80,9 @@ available, if it isn't on screen); `tap` / `drag` / `swipe` send real pointer ev
 
 `screenshot <out.png> [scale]` (default 2 pixels per point, size from `--size`) rasterizes the settled frame with
 `tiny-skia` (anti-aliased round rects, nested clips, tinted template images) and `fontdue`, drawing the glyphs
-that kiln's text engine shaped (see Text) with a font the project provides: kiln embeds none. Put a `.ttf`/`.otf` in
+that RustCanvas's text engine shaped (see Text) with a font the project provides: RustCanvas embeds none. Put a `.ttf`/`.otf` in
 `<app crate>/assets/fonts/` (a file named `*Bold*` is the bold face; one file serves for both; the examples ship Inter,
-SIL OFL) or pass `--fonts DIR` / set `KILN_FONTS`. The renderer lives in `kiln/src/render.rs` behind the `render` cargo
+SIL OFL) or pass `--fonts DIR` / set `RUSTCANVAS_FONTS`. The renderer lives in `rustcanvas/src/render.rs` behind the `render` cargo
 feature: the reflex binaries have it on by default, device builds pass `--no-default-features` (the scaffolded
 build scripts do) so the app does not carry it. `Runtime::screenshot(scale)` returns the pixels to tests.
 Shapes, clips and images match the hosts. **Text matches the layout, not a device's glyph pixels**: lines are wrapped,
@@ -94,24 +94,24 @@ text pixels with a device screenshot.
 
 ## Adopt it in your project
 
-Copy `skills/kiln/` into your agent's skills directory (e.g. `~/.claude/skills/kiln` or your project's `.claude/skills/`): it
+Copy `skills/rustcanvas/` into your agent's skills directory (e.g. `~/.claude/skills/rustcanvas` or your project's `.claude/skills/`): it
 teaches the agent the App trait, widgets, action ids, the `describe` / `perform` loop, the reflex CLI and flow tests, and how
-to scaffold the iOS + Android project (`skills/kiln/scaffold.md`; the `kiln new` command runs the script). It reads everything
-from a kiln checkout (`KILN=<path>`), so there is nothing to keep in sync. Without the CLI:
+to scaffold the iOS + Android project (`skills/rustcanvas/scaffold.md`; the `rustcanvas new` command runs the script). It reads everything
+from a RustCanvas checkout (`RUSTCANVAS=<path>`), so there is nothing to keep in sync. Without the CLI:
 
 The host views draw with the project's font, so the font files from `<crate>/assets/fonts/` must also be in each app
 (iOS: any folder of the Xcode target, e.g. `ios/<App>/Fonts/`; Android: `app/src/main/assets/fonts/`; the scaffold does
 this); without them the hosts use the system font and Rust measures approximately.
 
 ```bash
-KILN=/path/to/kiln skills/kiln/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
+RUSTCANVAS=/path/to/rustcanvas skills/rustcanvas/scripts/scaffold.sh --name MyApp --bundle-id com.acme.myapp --crate my_app --dest ~/MyApp --ui canvas
 ```
 
 ## On a device
 
 `host!` generates `UiApp` (`resize`, `pointer`, `wheel`, `set_density`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
-`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `kiln` skill ships the same ones) work with any `kiln` app:
-copy an example crate, point its `Cargo.toml` at `kiln`, build.
+`is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rustcanvas` skill ships the same ones) work with any `rustcanvas` app:
+copy an example crate, point its `Cargo.toml` at `rustcanvas`, build.
 
 A running app takes commands from `<data dir>/agent-in.txt` and answers in `agent-out.txt`:
 
@@ -150,24 +150,24 @@ Register plugins with the static hook `fn plugins() -> Plugins { Plugins::builti
 
 - **Two transports.** *Headless* (`Runtime::new`: tests, reflex): each plugin's `fake` plays the native half in process.
   *Queue* (`Runtime::set_transport`): calls wait in `take_calls()`, the host runs them and answers with `deliver(events)`.
-  The same app and flow work on both (`kiln/tests/plugin_flows.rs`).
+  The same app and flow work on both (`rustcanvas/tests/plugin_flows.rs`).
 - **For agents.** `describe()["plugins"]` lists each plugin's `ns`, `api`, `status` (`fake` or `native`), `state`, pending tokens
   and its last 20 calls. Reflex: `host` (the log, pending calls), `plugin <ns> <op> [json]` (play the platform: `plugin
   lifecycle Background`, `plugin clipboard set {"text":".."}`), `host hold on|off`, `host reply|fail <token>`.
 - **Private values.** `Plugin::redact` hides them from `describe()` and logs (the clipboard shows `<10 chars>`);
   `rt.plugin::<Clipboard>()` gives raw access in tests.
-- **On a device.** The host view creates a `KilnPluginHost` (about five lines, see `hosts/`): it hands the linked native halves
+- **On a device.** The host view creates a `RustCanvasPluginHost` (about five lines, see `hosts/`): it hands the linked native halves
   to `UiApp::register_native` (version handshake), then runs `take_calls()` once per burst, only when `HostStatus.calls` (in
   the `status()` call the host already makes per frame) is non-zero, and answers with `deliver`. Idle frames cost no extra
-  foreign call. The native halves of the built-ins live in `hosts/ios/KilnPluginKit` (Swift package) and
-  `hosts/android/kiln-plugin-kit` (Gradle module); the list of linked halves is the generated `KilnPlugins.swift` / `.kt`
-  (from `kiln-plugins.toml`, `skills/kiln/scripts/gen-plugins.py`).
+  foreign call. The native halves of the built-ins live in `hosts/ios/RustCanvasPluginKit` (Swift package) and
+  `hosts/android/rustcanvas-plugin-kit` (Gradle module); the list of linked halves is the generated `RustCanvasPlugins.swift` / `.kt`
+  (from `rustcanvas-plugins.toml`, `skills/rustcanvas/scripts/gen-plugins.py`).
 - **Missing or mismatched native half.** A required plugin without a matching native half (or with another `api`, or needing a
-  newer kiln) replaces the app with one Rust-drawn error screen, readable in `describe()` (`screen: "PluginError"`,
+  newer RustCanvas) replaces the app with one Rust-drawn error screen, readable in `describe()` (`screen: "PluginError"`,
   `plugin_problems`); an optional plugin (`Plugin::requires`) is marked `missing` and its calls are dropped and logged.
 - **Status.** Rust core, headless transport, host glue and the built-in native halves are done (iOS simulator and Android
   emulator run the `plugin_demo` app end to end).
-- **Third-party plugins.** A plugin is one Rust crate plus an optional Swift package and Gradle module at one version. `kiln plugin new <name>` scaffolds one (with a fake native half), `kiln plugin add <path|crate|git>` wires it into an app (Cargo, SwiftPM, Gradle, permissions after asking, the `.with(..)` line, `kiln-plugins.toml`), `kiln plugin check` fails when the halves disagree, `kiln plugin publish` releases crate, Maven artifact and tag (`--dry-run` lists every step; no rollback, `--resume` finishes). Guide: [docs/plugins.md](docs/plugins.md); example: `examples/plugin-battery`. Native plugin code runs with the app's full rights.
+- **Third-party plugins.** A plugin is one Rust crate plus an optional Swift package and Gradle module at one version. `rustcanvas plugin new <name>` scaffolds one (with a fake native half), `rustcanvas plugin add <path|crate|git>` wires it into an app (Cargo, SwiftPM, Gradle, permissions after asking, the `.with(..)` line, `rustcanvas-plugins.toml`), `rustcanvas plugin check` fails when the halves disagree, `rustcanvas plugin publish` releases crate, Maven artifact and tag (`--dry-run` lists every step; no rollback, `--resume` finishes). Guide: [docs/plugins.md](docs/plugins.md); example: `examples/plugin-battery`. Native plugin code runs with the app's full rights.
 
 ## Native widgets
 
@@ -175,14 +175,14 @@ Some things Rust should not draw: a map, a video surface, a web view. A plugin c
 places it with one call:
 
 ```rust
-ui.native("m", "maps", "map", rect, json!({ "center": [16.05, 108.2] }), "Da Nang", kiln::Touch::Native);
+ui.native("m", "maps", "map", rect, json!({ "center": [16.05, 108.2] }), "Da Nang", rustcanvas::Touch::Native);
 // typed sugar, from the plugin crate: ui.widget(&Map::new("m").center(16.05, 108.2), rect)
 ```
 
 Rust draws a **placeholder** there (a round rect plus the label) and registers one slot in the frame; the host puts the real
 view at that rectangle, above the canvas. The same call registers the `Role::Native` node and the
 `describe()["natives"]` entry, so pixels, accessibility tree and description cannot disagree. `examples/native_widget` is the
-headless worked example; `examples/native` puts a real web view (`plugins/kiln-webview`) on screen.
+headless worked example; `examples/native` puts a real web view (`plugins/rustcanvas-webview`) on screen.
 
 - **One rectangle, three consumers.** `NativeSlot` carries the layout rect and the visible sub-rect (the scroll clips it
   sits in, intersected), plus `radius`, `alpha`, `live` and `interactive`. Inside a scroll area the slot is clipped like a
@@ -196,22 +196,22 @@ headless worked example; `examples/native` puts a real web view (`plugins/kiln-w
   `fake` plays the native half headless (`fx.native_ready`, `fx.emit_native`, `fx.native_failed`), so the flow is testable
   with no device. A view whose plugin or kind is missing is marked `"unknown"` in `describe()`; a required plugin with no
   native half still shows the error screen.
-- **Touches.** `Touch::Native` (the default) means the view keeps them, so kiln does not list a hit fully inside a live slot
-  (it could never be tapped). `Touch::Pass` leaves the touch to the canvas. Kiln drawing inside a live slot is reported in
+- **Touches.** `Touch::Native` (the default) means the view keeps them, so RustCanvas does not list a hit fully inside a live slot
+  (it could never be tapped). `Touch::Pass` leaves the touch to the canvas. RustCanvas drawing inside a live slot is reported in
   `describe()["native_warnings"]` as overdrawn (warned, never auto-hidden).
 - **The host puts the view there.** The slots ride at the end of `scene()` (`DrawCmd::Native`, one call, one frame build), and
   the host's `NativeLayer` (iOS: a `UIView` over the SwiftUI canvas; Android: a plain view group over the Compose content)
-  creates the platform view from the plugin's `KilnWidgetProvider`, places it at the slot in the same draw pass as the canvas,
+  creates the platform view from the plugin's `RustCanvasWidgetProvider`, places it at the slot in the same draw pass as the canvas,
   clips it to the visible part, rounds it, and gives it touches only while `interactive`. Scroll, a navigation slide, rotation
   and the keyboard are therefore just new slots. A touch that starts on the view never reaches Rust; one that starts on the
   canvas stays with it (a drag that starts inside a `Native` rect does not scroll the page).
 - **Status.** Done: the headless model, the channel, the `NativeLayer` on iOS and Android, and the first real widget,
-  `kiln-webview` (`examples/native`: a page's tap becomes an event that changes app state). Tests: `kiln/tests/native.rs`,
-  `examples/native_widget/tests/flows.rs`, `examples/native/tests/flows.rs`, `plugins/kiln-webview/tests/flows.rs`.
+  `rustcanvas-webview` (`examples/native`: a page's tap becomes an event that changes app state). Tests: `rustcanvas/tests/native.rs`,
+  `examples/native_widget/tests/flows.rs`, `examples/native/tests/flows.rs`, `plugins/rustcanvas-webview/tests/flows.rs`.
 
 ## Text
 
-Wrapping, sizes and caret positions come from a text engine in Rust (`kiln/src/text.rs`), not from the hosts. Given the
+Wrapping, sizes and caret positions come from a text engine in Rust (`rustcanvas/src/text.rs`), not from the hosts. Given the
 project's font it **shapes** (`swash`: kerning, ligatures, Arabic joining), breaks lines at Unicode break opportunities
 (UAX #14, so CJK breaks between characters; a word wider than the line breaks between letters), orders mixed-direction
 text (`unicode-bidi`, Hebrew/Arabic) and measures in points. `ui.paragraph`, layout `text(..)` nodes and the text field
@@ -224,7 +224,7 @@ the old approximation (half the size per character) and `describe()["text_metric
 Xcode target's resources; Android: `assets/fonts/`; a file named `*Bold*` is the bold face, one file serves for both, the
 same rule as `FontSource::from_dir`), pass the bytes to `UiApp::set_fonts` before the first frame (so `text_metrics` is
 `"font"`) and draw every line with that face (iOS: registered with `CTFontManagerRegisterFontsForURL`, `Font.custom`;
-Android: `Typeface.createFromAsset`). `skills/kiln/scripts/scaffold.sh` copies the counter's fonts into both
+Android: `Typeface.createFromAsset`). `skills/rustcanvas/scripts/scaffold.sh` copies the counter's fonts into both
 projects. No file, or one Rust cannot read: the system font and approximate metrics.
 
 What still differs from a device: glyph rasterization (hinting, anti-aliasing) and vertical metrics (the baseline inside
@@ -232,7 +232,7 @@ the line box, which the host centers) are the platform's, so a line can sit a fr
 never re-wrapped on a device. A host without the font (or an app that never bundled it) draws in SF / Roboto, whose widths can be a few percent off. An agent should trust the
 PNG and `describe()` rects for wrapping, line count, heights and what fits, and not for exact glyph shapes or sub-point
 positions. The cargo feature `shaping` (default) is the size cost: `todo`'s arm64 iOS release library goes from 1.04 MB to 1.55 MB
-(+0.5 MB; 0.99 to 1.44 MB size-optimised, stripped, LTO). `kiln = { default-features = false }` drops it (+4% over the
+(+0.5 MB; 0.99 to 1.44 MB size-optimised, stripped, LTO). `rustcanvas = { default-features = false }` drops it (+4% over the
 old library) and every app is then measured approximately.
 
 **Selectable text.** `ui.selectable_paragraph(id, text, rect, size, color)` and `ui.selectable_label(id, text, rect, size, bold)`
@@ -246,7 +246,7 @@ listed). Copy runs `cx.copy(text)` (the `clipboard` plugin), ends the selection 
 ends it (the tap still happens). Agents: `select <id>` (all), `select <id> <start> <end>` (bytes, backwards allowed),
 `select <id> "substring"`, `deselect`, `do Select:<id>`, `do Selection:Copy`; `describe()["selection"]` is
 `{id, start, end, backwards, text, rects, bubble, visible}` where `rects` are exactly the highlight rects drawn;
-nodes get `selectable` and `selected_text`. **Starting with the finger:** a long press (500 ms of Rust clock, medium haptic) on selectable text selects the word under it; holding and moving extends the selection from that word (forward or backward); two handles (a knob below each end, a 44 pt `GRAB` region each, so a list under them cannot take the touch) move one end each, and dragging one past the other swaps sides but never leaves an empty selection. The bubble is hidden while a finger moves the selection and appears when it lifts. These regions are the runtime's own (ids `kiln.sel.*`, listed in `describe()["gestures"]`) and never reach `App::on_gesture`; a long press on selectable text inside a tappable row selects and does not fire the row's tap (a `hit_long` on the same row loses to the text). `describe()["selection"]["handles"]` lists the knobs. Text fields have the same model (see Text input). Not built yet: autoscroll at the edges, double tap.
+nodes get `selectable` and `selected_text`. **Starting with the finger:** a long press (500 ms of Rust clock, medium haptic) on selectable text selects the word under it; holding and moving extends the selection from that word (forward or backward); two handles (a knob below each end, a 44 pt `GRAB` region each, so a list under them cannot take the touch) move one end each, and dragging one past the other swaps sides but never leaves an empty selection. The bubble is hidden while a finger moves the selection and appears when it lifts. These regions are the runtime's own (ids `rustcanvas.sel.*`, listed in `describe()["gestures"]`) and never reach `App::on_gesture`; a long press on selectable text inside a tappable row selects and does not fire the row's tap (a `hit_long` on the same row loses to the text). `describe()["selection"]["handles"]` lists the knobs. Text fields have the same model (see Text input). Not built yet: autoscroll at the edges, double tap.
 The engine pieces (`text.rs`): `wrap_ranges`, `spans`, `caret_x`, `index_at`, `boundaries`.
 
 ## Text input
@@ -303,7 +303,7 @@ index, so rows inserted or removed above the viewport are corrected as they come
 the accessibility nodes come from the rows that were built, so they match the pixels and the clip as for any area. Cost: heights
 are asked for the rows in view every frame, and the offset table is rebuilt (O(rows)) only when a height changed.
 
-**Gesture arena.** One pointer sequence belongs to exactly one recognizer (`kiln/src/runtime.rs`, `Drag`):
+**Gesture arena.** One pointer sequence belongs to exactly one recognizer (`rustcanvas/src/runtime.rs`, `Drag`):
 0. A touch that lands on a **long press** region (`ui.hit_long(rect, tap, long_action)`, or `ui.gesture(id, rect,
    Kinds::LONG_PRESS)`; the innermost one) and did not catch a coasting list is a long press candidate. If the finger is
    still within the slop when the Rust clock reaches touch-down + 500 ms, the press **claims** the sequence: it fires
@@ -356,12 +356,12 @@ platforms. Hosts speak them only while VoiceOver / TalkBack is on (iOS `Accessib
 Rust clock) or `reflex -c announcements`.
 Hosts: `UiApp.accessibility()` returns the typed list; the iOS and Android views lay invisible native elements over the
 canvas from it, only while VoiceOver / TalkBack is on (debug aid for the simulator and emulator, which have neither: iOS
-launch argument `-kilnA11y`, Android `--ez kilnA11y true`). A plain struct, not `accesskit`: it is a large dependency with
+launch argument `-rustCanvasA11y`, Android `--ez rustCanvasA11y true`). A plain struct, not `accesskit`: it is a large dependency with
 no iOS adapter, and hosts only need a flat list. Selectable text is in the Text section; the hosts do not map `selectable` to a native "Select text" action yet.
 
 ## Navigation
 
-`kiln::Nav<S>` is a stack of screens (`S` is your own screen type) kept in the app's state: `nav.push(screen, cx)`,
+`rustcanvas::Nav<S>` is a stack of screens (`S` is your own screen type) kept in the app's state: `nav.push(screen, cx)`,
 `nav.pop(cx)`, `nav.replace(screen, cx)`, `nav.pop_to_root(cx)`, `nav.top()`, `nav.depth()`. In `view`,
 `nav.show(ui, |ui, screen| ..)` draws the top screen, or both screens while a transition runs: push and pop slide
 (the lower screen moves 30% and dims), replace cross-fades, 280 ms. A transition is a pure function of the Rust clock
@@ -381,9 +381,9 @@ released after moving more than 60 pt right) do exactly what the Back button doe
 
 ## Performance vs native
 
-kiln and a native SwiftUI / Jetpack Compose build of the same screens (todo, 2048), release builds, 5 runs per cell
+RustCanvas and a native SwiftUI / Jetpack Compose build of the same screens (todo, 2048), release builds, 5 runs per cell
 after a warm-up, median. Real devices: iPhone 15 (iOS 26.6) and Galaxy A20 (Android 11, a throttling low-end phone,
-measured as interleaved kiln/native rounds). Full tables, raw runs and the method: `bench/results/report.md`, `bench/scripts/`.
+measured as interleaved rustcanvas/native rounds). Full tables, raw runs and the method: `bench/results/report.md`, `bench/scripts/`.
 
 | Check | Limit | Result | |
 |---|---|---|---|
@@ -395,18 +395,18 @@ measured as interleaved kiln/native rounds). Full tables, raw runs and the metho
 | A20 todo fling, p95 | 1.25x | 21 vs 21 ms (1.00x) | pass |
 | CPU while flinging | 1.5x | A20 1.06x; iPhone 1.50x (native fling runs 2x longer, not like-for-like) | pass / borderline |
 | Cold start | native + 100 ms | A20 362 vs 481 ms; iPhone 185 vs 188 ms | pass |
-| Touch-to-pixel latency, A20 (tap on a todo chip / 2048 New game) | native + 1 frame | kiln 10 / 14 ms earlier than native (95% CI -12..-8 / -17..-12 ms) | pass |
-| Touch-to-pixel latency, iOS | native + 1 frame | no real-device number (iPhone not available); simulator, relative only: kiln +10 ms (+0.6 frame) | simulator only |
+| Touch-to-pixel latency, A20 (tap on a todo chip / 2048 New game) | native + 1 frame | RustCanvas 10 / 14 ms earlier than native (95% CI -12..-8 / -17..-12 ms) | pass |
+| Touch-to-pixel latency, iOS | native + 1 frame | no real-device number (iPhone not available); simulator, relative only: RustCanvas +10 ms (+0.6 frame) | simulator only |
 
-On the A20 the same build flips between a fast and a slow state, so single rounds disagree widely (kiln 9%-74%, native 5%-54%
-janky on the fling); the medians say kiln is close to native there, not better. Rust is never the bottleneck. The gaps
+On the A20 the same build flips between a fast and a slow state, so single rounds disagree widely (RustCanvas 9%-74%, native 5%-54%
+janky on the fling); the medians say RustCanvas is close to native there, not better. Rust is never the bottleneck. The gaps
 that were real were in the hosts (per-frame recomposition, a `Paint` per text command, a polling inbox, five foreign calls
-per frame) and are fixed. Known costs: iPhone memory is 1.4-3.4x native (27-61 MB vs 16-18 MB); on the A20 kiln uses less
+per frame) and are fixed. Known costs: iPhone memory is 1.4-3.4x native (27-61 MB vs 16-18 MB); on the A20 RustCanvas uses less
 (53 vs 101 MB while scrolling).
 
 ## Declarative layout
 
-`kiln::layout` is flex-style layout (on [`taffy`](https://crates.io/crates/taffy), flexbox only) that ends in plain
+`rustcanvas::layout` is flex-style layout (on [`taffy`](https://crates.io/crates/taffy), flexbox only) that ends in plain
 `Rect`s, so agents write structure instead of rect math. Describe the screen with `column()` / `row()` / `spacer()` /
 `item(key)` / `text(s, size)`, `.solve(area)` it, and pass `layout["key"]` to the same `Ui` widgets as before. Layout never
 draws or registers hits, so a widget still draws and hits one rect and `describe()` still equals the pixels.
@@ -433,20 +433,20 @@ roughly 13 µs per `todo` frame on a laptop.
 
 ## CLI
 
-`cargo install --path tools/kiln-cli` installs `kiln` (or `cargo run -q -p kiln-cli --bin kiln -- <args>`). It is built for
+`cargo install --path tools/rustcanvas-cli` installs `rustcanvas` (or `cargo run -q -p rustcanvas-cli --bin rustcanvas -- <args>`). It is built for
 agents: no prompts, `--json` prints exactly one JSON object on stdout (tool output goes to stderr), exit code 0 ok /
 1 failed / 2 bad usage; a failed JSON result has `step` and `log_tail`.
 
 ```bash
-kiln new demo [--bundle-id com.acme.demo] [--dest DIR]   # iOS + Android project around the counter app (runs the skill's scaffold.sh)
+rustcanvas new demo [--bundle-id com.acme.demo] [--dest DIR]   # iOS + Android project around the counter app (runs the skill's scaffold.sh)
 cd demo
-kiln build ios [--release]        # Rust core + bindings, xcodegen, xcodebuild -> build/xcode/.../Demo.app (simulator, arm64)
-kiln build android [--release]    # Rust core + bindings, Gradle -> android/app/build/outputs/apk/.../app-debug.apk
-kiln dev ios --device <udid|name> --then "do Increment; ls"   # rebuild, reinstall, relaunch, then run agent commands
-kiln agent ios "ls" --device <udid>                          # send commands to the running app, print the replies
+rustcanvas build ios [--release]        # Rust core + bindings, xcodegen, xcodebuild -> build/xcode/.../Demo.app (simulator, arm64)
+rustcanvas build android [--release]    # Rust core + bindings, Gradle -> android/app/build/outputs/apk/.../app-debug.apk
+rustcanvas dev ios --device <udid|name> --then "do Increment; ls"   # rebuild, reinstall, relaunch, then run agent commands
+rustcanvas agent ios "ls" --device <udid>                          # send commands to the running app, print the replies
 ```
 
-Limits: `kiln dev` is rebuild + reinstall + relaunch, **not hot reload** (the Rust core is linked into the app, so new
+Limits: `rustcanvas dev` is rebuild + reinstall + relaunch, **not hot reload** (the Rust core is linked into the app, so new
 code needs a new binary; app state resets, use `--then` to replay a few commands). It never guesses between several
 booted simulators / attached devices and says so. `--device` for iOS builds for iPhone and needs a signing team
 (not exercised). `new` and the scaffold are macOS-only for now.
@@ -460,10 +460,10 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; text-field selection (caret, range, Cut / Copy / Paste / Select All, runtime-owned paste) is done (see Text input); left: autoscroll at the edges, a drop handle for the plain caret, marked-text underline. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `KilnPluginKit`, `kiln-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `kiln plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`KilnPluginKit`, `kiln-plugin-kit`) and the `kiln` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `RustCanvasPluginKit`, `rustcanvas-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `rustcanvas plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`RustCanvasPluginKit`, `rustcanvas-plugin-kit`) and the `rustcanvas` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments): the headless model (`ui.native`,
    slots in the frame, `Role::Native`, `natives` in `describe`, scroll / navigation / overdraw rules, placeholder PNG) and
    the widget channel (`native.*` calls and events, `Plugin::widgets()`, the destroy timer, the widget fake, the error screen)
-   and the host side (`NativeLayer` on iOS and Android, the first real widget `kiln-webview`, `examples/native`) are done (see
-   Native widgets). Left: the `--widget` template for `kiln plugin new` and `plugin add` of a widget into a fresh app, then the
+   and the host side (`NativeLayer` on iOS and Android, the first real widget `rustcanvas-webview`, `examples/native`) are done (see
+   Native widgets). Left: the `--widget` template for `rustcanvas plugin new` and `plugin add` of a widget into a fresh app, then the
    video, pay and map plugins.

@@ -217,7 +217,7 @@ dependencies = [
 name = "counter"
 version = "0.1.0"
 dependencies = [
- "kiln",
+ "rustcanvas",
  "serde_json",
  "uniffi",
 ]
@@ -311,7 +311,7 @@ dependencies = [
 name = "game2048"
 version = "0.1.0"
 dependencies = [
- "kiln",
+ "rustcanvas",
  "serde_json",
  "uniffi",
 ]
@@ -384,53 +384,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "kiln"
-version = "0.1.0"
-dependencies = [
- "fontdue",
- "kiln",
- "serde_json",
- "swash",
- "taffy",
- "tiny-skia",
- "unicode-bidi",
-]
-
-[[package]]
-name = "kiln-bench"
-version = "0.1.0"
-dependencies = [
- "game2048",
- "kiln",
- "serde_json",
- "todo",
-]
-
-[[package]]
-name = "kiln-cli"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "toml 0.9.12+spec-1.1.0",
-]
-
-[[package]]
-name = "kiln-plugin-battery"
-version = "0.1.0"
-dependencies = [
- "kiln",
- "serde_json",
-]
-
-[[package]]
-name = "kiln-webview"
-version = "0.1.0"
-dependencies = [
- "kiln",
- "serde_json",
-]
-
-[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -490,8 +443,8 @@ dependencies = [
 name = "native_app"
 version = "0.1.0"
 dependencies = [
- "kiln",
- "kiln-webview",
+ "rustcanvas",
+ "rustcanvas-webview",
  "serde_json",
  "uniffi",
 ]
@@ -500,7 +453,7 @@ dependencies = [
 name = "native_widget"
 version = "0.1.0"
 dependencies = [
- "kiln",
+ "rustcanvas",
  "serde_json",
  "uniffi",
 ]
@@ -537,7 +490,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 name = "plugin_demo"
 version = "0.1.0"
 dependencies = [
- "kiln",
+ "rustcanvas",
  "serde_json",
  "uniffi",
 ]
@@ -595,6 +548,53 @@ name = "rustc-hash"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b1e7f9a428571be2dc5bc0505c13fb6bf936822b894ec87abf8a08a4e51742d"
+
+[[package]]
+name = "rustcanvas"
+version = "0.1.0"
+dependencies = [
+ "fontdue",
+ "rustcanvas",
+ "serde_json",
+ "swash",
+ "taffy",
+ "tiny-skia",
+ "unicode-bidi",
+]
+
+[[package]]
+name = "rustcanvas-bench"
+version = "0.1.0"
+dependencies = [
+ "game2048",
+ "rustcanvas",
+ "serde_json",
+ "todo",
+]
+
+[[package]]
+name = "rustcanvas-cli"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "rustcanvas-plugin-battery"
+version = "0.1.0"
+dependencies = [
+ "rustcanvas",
+ "serde_json",
+]
+
+[[package]]
+name = "rustcanvas-webview"
+version = "0.1.0"
+dependencies = [
+ "rustcanvas",
+ "serde_json",
+]
 
 [[package]]
 name = "rustix"
@@ -863,7 +863,7 @@ dependencies = [
 name = "todo"
 version = "0.1.0"
 dependencies = [
- "kiln",
+ "rustcanvas",
  "serde_json",
  "uniffi",
 ]

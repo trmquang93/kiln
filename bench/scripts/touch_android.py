@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Touch-to-pixel latency of the todo app on an Android device, kiln vs native, from one screen recording.
+"""Touch-to-pixel latency of the todo app on an Android device, rustcanvas vs native, from one screen recording.
 
-  touch_android.py <todo|game2048> <kiln|native> --run N [--taps 24] [--hold 100] [--out bench/results] [--keep DIR]
+  touch_android.py <todo|game2048> <rustcanvas|native> --run N [--taps 24] [--hold 100] [--out bench/results] [--keep DIR]
   touch_android.py --analyze clip.mp4          (re-analyse a kept recording, prints the per-tap numbers)
 
 Method (same for both implementations, nothing is patched in the apps):
@@ -15,9 +15,9 @@ Method (same for both implementations, nothing is patched in the apps):
         F = first frame where the tapped chip is drawn in the accent colour (the change, as seen on screen)
     latency = F - U in ms. Negative means the app showed the change before the overlay updated.
   * What it is: touch latency *relative to the system overlay*, in whole frames (16.7 ms), so one tap has +-1
-    frame of quantisation noise and the overlay has its own jitter. Both cancel in the kiln - native
+    frame of quantisation noise and the overlay has its own jitter. Both cancel in the rustcanvas - native
     difference, which is what the limit "native + 1 frame" needs. The absolute figure is not claimed.
-Each call runs `taps` taps in one recording and writes one record (a round); run kiln and native
+Each call runs `taps` taps in one recording and writes one record (a round); run rustcanvas and native
 interleaved with ab-touch-android.sh.
 """
 import argparse, json, os, re, statistics, subprocess, sys, time
@@ -108,7 +108,7 @@ def summary(taps):
             "min_ms": float(s[0]), "max_ms": float(s[-1]), "n": len(v), "misses": sum(1 for t in taps if t.get("miss"))}
 
 def run(args):
-    pkg = "dev.kiln.bench.nativeapp" if args.impl == "native" else f"dev.kiln.bench.{args.app}"
+    pkg = "io.github.trmquang93.rustcanvas.bench.nativeapp" if args.impl == "native" else f"io.github.trmquang93.rustcanvas.bench.{args.app}"
     adb("shell", "settings", "put", "system", "pointer_location", "1")
     try:
         adb("shell", f"am force-stop {pkg}")
@@ -149,7 +149,7 @@ def run(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("app", nargs="?", choices=["todo", "game2048"]); ap.add_argument("impl", nargs="?", choices=["kiln", "native"])
+    ap.add_argument("app", nargs="?", choices=["todo", "game2048"]); ap.add_argument("impl", nargs="?", choices=["rustcanvas", "native"])
     ap.add_argument("--run", type=int, default=1); ap.add_argument("--taps", type=int, default=24); ap.add_argument("--hold", type=int, default=100)
     ap.add_argument("--out", default="bench/results"); ap.add_argument("--keep", default="/tmp/touchlat/clips")
     ap.add_argument("--analyze"); ap.add_argument("--app-kind", default="todo", choices=["todo", "game2048"], help="with --analyze")
@@ -159,7 +159,7 @@ def main():
         for t in taps: print(t)
         print(summary(taps)); return
     if not args.impl:
-        ap.error("<todo|game2048> <kiln|native> required")
+        ap.error("<todo|game2048> <rustcanvas|native> required")
     run(args)
 
 main()

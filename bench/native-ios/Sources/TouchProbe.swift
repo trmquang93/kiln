@@ -1,8 +1,8 @@
 import UIKit
 
 /// Benchmark-only touch-latency probe. Inert unless the app is launched with `-touchprobe 1`.
-/// The same file is compiled into the native SwiftUI app and into the kiln host copy that
-/// `bench/scripts/make-kiln-host.sh` builds, so both are measured by identical code.
+/// The same file is compiled into the native SwiftUI app and into the rustcanvas host copy that
+/// `bench/scripts/make-rustcanvas-host.sh` builds, so both are measured by identical code.
 ///
 /// Latency = (end of the first main-thread Core Animation commit that contains the change) - (timestamp of the
 /// touch-up UIEvent). The event timestamp is the hardware/backboardd time of the finger lifting, so the figure
@@ -11,7 +11,7 @@ import UIKit
 ///   - `install()` (at launch): a `UIWindow.sendEvent` hook records `UIEvent.timestamp` of every touch-up, and a run-loop
 ///     observer ordered after Core Animation's own (`kCFRunLoopBeforeWaiting`, order 2_000_000) ends the measurement.
 ///   - `changed()`: the app's handler changed its state in response to the touch-up.
-///   - `rendered()`: the changed view was re-evaluated / drawn (SwiftUI body, kiln Canvas closure).
+///   - `rendered()`: the changed view was re-evaluated / drawn (SwiftUI body, rustcanvas Canvas closure).
 ///   A sample is closed by the first observer pass after both calls; the result is exposed to XCUITest as the
 ///   accessibility label of a 1-pt view (`touchprobe`): "ms,ms,ms,...".
 enum TouchProbe {

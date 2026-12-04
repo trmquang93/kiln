@@ -9,7 +9,7 @@ targets:
     sources: [Tests]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.kiln.bench.perf
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.trmquang93.rustcanvas.bench.perf
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES
 schemes:

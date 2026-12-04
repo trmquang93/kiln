@@ -54,8 +54,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import dev.kiln.plugin.KilnPluginHost
-import dev.kiln.plugin.KilnSlot
+import io.github.trmquang93.rustcanvas.plugin.RustCanvasPluginHost
+import io.github.trmquang93.rustcanvas.plugin.RustCanvasSlot
 import uniffi.__CRATE__.A11yLive
 import uniffi.__CRATE__.A11yRole
 import uniffi.__CRATE__.HostKey
@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Debug aid for screenshots: `am start ... --ei autoplay N` presses "+" N times.
         val autoplay = intent.getIntExtra("autoplay", 0)
-        setContent { RustView(filesDir.absolutePath, autoplay, intent.getStringExtra("kilnOmit")) }
+        setContent { RustView(filesDir.absolutePath, autoplay, intent.getStringExtra("rustCanvasOmit")) }
     }
 }
 
@@ -81,11 +81,11 @@ class MainActivity : ComponentActivity() {
  * Rust works in dp, so every coordinate is divided / multiplied by the screen density.
  */
 @Composable
-fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
+fun RustView(dataDir: String, autoplay: Int, rustCanvasOmit: String? = null) {
     val app = remember { UiApp(dataDir).also { if (autoplay > 0) it.autoplay(autoplay.toUInt()) } }
-    // Runs plugin calls (haptics, clipboard, ...) on the native side; see KilnPlugins.kt (generated). Before the first scene().
+    // Runs plugin calls (haptics, clipboard, ...) on the native side; see RustCanvasPlugins.kt (generated). Before the first scene().
     val context = LocalContext.current
-    val plugins = remember { KilnPluginHost(context as Activity, kilnApp(app), kilnPlugins, kilnOmit) }
+    val plugins = remember { RustCanvasPluginHost(context as Activity, rustCanvasApp(app), rustCanvasPlugins, rustCanvasOmit) }
     // Rust's bundled PNG icons, decoded once.
     val images = remember {
         app.images().associate { it.name to BitmapFactory.decodeByteArray(it.png, 0, it.png.size).asImageBitmap() }
@@ -95,7 +95,7 @@ fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
     // One paint for all text: allocating one per text command per frame is what made frames slow.
     val textPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     // The native widgets of this frame (the `Native` entries at the end of `scene()`): reused, so a frame allocates nothing for them.
-    val natives = remember { ArrayList<KilnSlot>() }
+    val natives = remember { ArrayList<RustCanvasSlot>() }
     // The size and insets Rust was last told (not state: only the draw pass reads it).
     val lastLayout = remember { object { var value = FloatArray(0) } }
     // Bumped when Rust says the scene changed, so the canvas repaints.
@@ -226,9 +226,9 @@ fun RustView(dataDir: String, autoplay: Int, kilnOmit: String? = null) {
         plugins.place(natives, d)  // the views move with this very frame
     }
     // TalkBack: Rust's accessibility nodes as invisible semantic boxes over the canvas (Rust works in dp).
-    // `--ez kilnA11y true` forces it for screenshots and dumps (debug aid).
+    // `--ez rustCanvasA11y true` forces it for screenshots and dumps (debug aid).
     val touchExploration = (context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled ||
-        (context as Activity).intent.getBooleanExtra("kilnA11y", false)
+        (context as Activity).intent.getBooleanExtra("rustCanvasA11y", false)
     if (touchExploration) {
         for (n in remember(frame) { app.accessibility() }) {
             Box(Modifier.offset(n.x.dp, n.y.dp).size(n.w.dp, n.h.dp).semantics(mergeDescendants = true) {
@@ -336,7 +336,7 @@ class HostFonts(val regular: Typeface, val bold: Typeface)
 
 /**
  * Loads the font files in `assets/fonts` (a file named `*Bold*` is the bold face, one file serves for both:
- * the rule in `kiln/src/text.rs`), hands their bytes to Rust and returns the faces to paint with. Null (system
+ * the rule in `rustcanvas/src/text.rs`), hands their bytes to Rust and returns the faces to paint with. Null (system
  * font, Rust measures approximately) when there is no font or Rust cannot read it.
  */
 fun loadFonts(context: Context, app: UiApp): HostFonts? = try {
@@ -354,10 +354,10 @@ fun loadFonts(context: Context, app: UiApp): HostFonts? = try {
     null
 }
 
-private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint, fonts: HostFonts?, natives: MutableList<KilnSlot>) {
+private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitmap>, paint: android.graphics.Paint, fonts: HostFonts?, natives: MutableList<RustCanvasSlot>) {
     when (cmd) {
         // A real view, placed by `plugins.place`; the placeholder was drawn by the commands before it.
-        is DrawCmd.Native -> natives.add(KilnSlot(cmd.id, cmd.ns, cmd.kind, cmd.x, cmd.y, cmd.w, cmd.h, cmd.vx, cmd.vy, cmd.vw, cmd.vh, cmd.radius, cmd.alpha, cmd.live, cmd.interactive))
+        is DrawCmd.Native -> natives.add(RustCanvasSlot(cmd.id, cmd.ns, cmd.kind, cmd.x, cmd.y, cmd.w, cmd.h, cmd.vx, cmd.vy, cmd.vw, cmd.vh, cmd.radius, cmd.alpha, cmd.live, cmd.interactive))
         is DrawCmd.PushClip -> drawIntoCanvas { canvas ->
             canvas.save()
             canvas.clipRect(cmd.x * d, cmd.y * d, (cmd.x + cmd.w) * d, (cmd.y + cmd.h) * d)

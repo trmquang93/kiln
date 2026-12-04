@@ -1,13 +1,13 @@
-//! The third kiln example: 2048, ported from `rust-core-demo`. The rules (`game`) came over
+//! The third rustcanvas example: 2048, ported from `rust-core-demo`. The rules (`game`) came over
 //! unchanged; the animation approach is the same: the rules report where every tile moved, and
 //! the view interpolates from the Rust clock (slide, then merge pop and spawn grow-in, a score
 //! count-up, a floating "+N" and a game-over fade), so hosts only paint.
 pub mod game;
 
 use game::{Direction, SlideInfo, State};
-use kiln::anim::{clamp01, ease_out, ease_out_back, lerp, progress};
-use kiln::theme::with_alpha;
-use kiln::{App, Argb, ButtonKind, Cx, Dir, Env, Rect, TextAlign, Ui};
+use rustcanvas::anim::{clamp01, ease_out, ease_out_back, lerp, progress};
+use rustcanvas::theme::with_alpha;
+use rustcanvas::{App, Argb, ButtonKind, Cx, Dir, Env, Rect, TextAlign, Ui};
 use serde_json::{json, Value};
 
 pub const SLIDE_MS: f32 = 110.0;
@@ -375,4 +375,4 @@ impl App for Game2048 {
     }
 }
 
-kiln::host!(Game2048);
+rustcanvas::host!(Game2048);

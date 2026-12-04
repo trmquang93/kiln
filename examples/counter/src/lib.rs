@@ -1,7 +1,7 @@
-//! Smallest kiln app: a counter, a settings tab and a details screen pushed on a `Nav` stack.
+//! Smallest rustcanvas app: a counter, a settings tab and a details screen pushed on a `Nav` stack.
 //! No platform code at all.
-use kiln::layout::{column, item, row, Align, Justify};
-use kiln::{App, ButtonKind, Cx, Env, Nav, TextAlign, Ui};
+use rustcanvas::layout::{column, item, row, Align, Justify};
+use rustcanvas::{App, ButtonKind, Cx, Env, Nav, TextAlign, Ui};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,4 +168,4 @@ impl Counter {
     }
 }
 
-kiln::host!(Counter);
+rustcanvas::host!(Counter);

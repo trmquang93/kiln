@@ -1,0 +1,28 @@
+# The one manifest of this plugin. `rustcanvas plugin add` reads it to wire the Rust, Swift and Kotlin halves into an app;
+# `rustcanvas plugin publish` keeps all halves at the one `version` below.
+
+[plugin]
+name = "rustcanvas-webview"              # crate name (Cargo package)
+ns = "webview"                     # namespace of every call and event; equal in the Rust, Swift and Kotlin halves
+api = 1                            # wire version: bump when ops or json change; all halves must agree
+version = "0.1.0"                  # crate = Swift package tag (v<version>) = Maven version
+requires_rustcanvas_api = 1              # the lowest rustcanvas PLUGIN_API this plugin works with
+description = "A web view (inline html or allow-listed origins) as a native widget for rustcanvas apps"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rustcanvas-rs/rustcanvas-webview"   # the Swift package is fetched from here by tag
+
+[rust]
+constructor = "rustcanvas_webview::Webview::new()"   # what `rustcanvas plugin add` puts in `.with(..)`
+
+[[widget]]
+kind = "web"                       # the view kind of `Web` (`ui.widget(&Web::new("id").html(..), rect)`)
+
+[ios]
+package = "RustCanvasWebview"            # Swift package, product and module name (Package.swift at the repo root)
+class = "WebviewPlugin"
+
+[android]
+group = "io.github.trmquang93.rustcanvas"                 # Maven group id
+artifact = "rustcanvas-webview"
+module = "android"                 # folder of the Gradle library module
+class = "io.github.trmquang93.rustcanvas.webview.WebviewPlugin"

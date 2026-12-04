@@ -1,0 +1,28 @@
+# The one manifest of this plugin. `rustcanvas plugin add` reads it to wire the Rust, Swift and Kotlin halves into an app;
+# `rustcanvas plugin publish` keeps all halves at the one `version` below. Never needs editing by hand except the notes marked "edit".
+
+[plugin]
+name = "rustcanvas-plugin-battery"                  # crate name (Cargo package)
+ns = "battery"                      # namespace of every call and event; equal in the Rust, Swift and Kotlin halves
+api = 1                            # wire version: bump when ops or json change; all halves must agree
+version = "0.1.0"                  # crate = Swift package tag (v<version>) = Maven version
+requires_rustcanvas_api = 1              # the lowest rustcanvas PLUGIN_API this plugin works with
+description = "Battery level and charging state for rustcanvas apps"        # edit
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/your-name/rustcanvas-plugin-battery"   # edit: the Swift package is fetched from here by tag
+
+[rust]
+constructor = "rustcanvas_plugin_battery::Battery::new()"   # what `rustcanvas plugin add` puts in `.with(..)`
+
+[ios]                              # delete this section for a plugin without a Swift half
+package = "RustCanvasBattery"          # Swift package, product and module name (Package.swift at the repo root)
+class = "BatteryPlugin"
+# plist = { NSExampleUsageDescription = "Why the app needs it" }   # Info.plist keys, merged by `plugin add` after asking (the battery needs none)
+
+[android]                          # delete this section for a plugin without a Kotlin half
+group = "io.github.trmquang93.rustcanvas.examples"                # Maven group id (Maven Central needs a namespace you own: io.github.<user> or a domain)
+artifact = "rustcanvas-battery"
+module = "android"                 # folder of the Gradle library module
+class = "io.github.trmquang93.rustcanvas.examples.battery.BatteryPlugin"
+# permissions = ["android.permission.EXAMPLE"]                   # merged into AndroidManifest.xml by `plugin add` after asking
+# repository = "https://maven.pkg.github.com/your-name/rustcanvas-plugin-battery"  # only for --maven github: the consumer's repo line
