@@ -3,6 +3,10 @@ name = "rustcanvas"
 version = "0.1.0"
 edition = "2021"
 description = "Write the whole app UI once in Rust; each platform host is one thin canvas view."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/trmquang93/rustcanvas"
+readme = "../README.md"
+keywords = ["ui", "canvas", "ios", "android", "agents"]
 
 [features]
 # Real text layout: shaped glyph metrics, UAX #14 line breaking, RTL (about +0.5 MB on an arm64

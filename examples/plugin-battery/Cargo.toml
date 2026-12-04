@@ -2,6 +2,7 @@
 name = "rustcanvas-plugin-battery"
 version = "0.1.0"
 edition = "2021"
+publish = false
 description = "Battery level and charging state for rustcanvas apps"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/your-name/rustcanvas-plugin-battery"
