@@ -400,7 +400,7 @@ impl Plan {
             json!({ "id": "git", "what": "clean git tree, remote reachable", "command": format!("git status --porcelain; git ls-remote {}", self.remote) }),
             json!({ "id": "names", "what": "this version is not published yet, the tag is free", "command": format!("GET {}/{}; git ls-remote --tags {} refs/tags/{tag}", hook("RUSTCANVAS_CRATES_INDEX").unwrap_or_else(|| "https://index.crates.io".into()), index_path(&self.m.name), self.remote) }),
             json!({ "id": "credentials", "what": "credentials are set (names only, values are never read)", "env": self.env_names() }),
-            json!({ "id": "kit", "what": format!("the plugin kit the native halves depend on is published ({}, {}:{})", super::KIT_SWIFT_URL, super::KIT_MAVEN, super::KIT_VERSION), "command": format!("git ls-remote --tags {} refs/tags/v{}", super::KIT_SWIFT_URL, super::KIT_VERSION) }),
+            json!({ "id": "kit", "what": format!("the plugin kit the native halves depend on is published (tag v{} on {} and {}; Kotlin: {}:{} via JitPack)", super::KIT_VERSION, super::KIT_SWIFT_URL, super::KIT_ANDROID_URL, super::KIT_MAVEN, super::kit_maven_version()), "command": format!("git ls-remote --tags {} refs/tags/v{v}; git ls-remote --tags {} refs/tags/v{v}", super::KIT_SWIFT_URL, super::KIT_ANDROID_URL, v = super::KIT_VERSION) }),
         ];
         if self.bump.is_some() {
             v.push(json!({ "id": "bump", "what": format!("write {} into {} and commit", self.version, self.files_to_bump().iter().map(|(p, _)| p.strip_prefix(&self.dir).unwrap_or(p).display().to_string()).collect::<Vec<_>>().join(", ")), "command": format!("git commit -m \"release {tag}\"") }));
@@ -654,8 +654,10 @@ fn preflight(plan: &Plan, results: &mut Vec<Value>, missing: &mut Vec<Missing>, 
                 step: "kit",
                 what,
                 fix: format!(
-                    "the rustcanvas maintainer publishes the kit ({} and {}): until then the Swift and Kotlin halves of this plugin resolve only inside an app",
+                    "the rustcanvas maintainer publishes the kit (scripts/mirror-kits.sh --tag v{}: {} and {}, Kotlin as {}): until then the Swift and Kotlin halves of this plugin resolve only inside an app",
+                    super::KIT_VERSION,
                     super::KIT_SWIFT_URL,
+                    super::KIT_ANDROID_URL,
                     super::KIT_MAVEN
                 ),
             });

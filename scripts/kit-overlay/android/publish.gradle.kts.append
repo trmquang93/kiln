@@ -1,0 +1,18 @@
+
+// ---- appended by scripts/mirror-kits.sh (not in the monorepo's kit folder): publishing for JitPack / mavenLocal ----------
+apply(plugin = "maven-publish")
+group = "com.github.trmquang93"
+version = (findProperty("kitVersion") as String?) ?: System.getenv("VERSION") ?: "0.0.0-SNAPSHOT"
+android { publishing { singleVariant("release") { withSourcesJar() } } }
+afterEvaluate {
+    extensions.configure<PublishingExtension>("publishing") {
+        publications {
+            register<MavenPublication>("release") {
+                from(components["release"])
+                groupId = "com.github.trmquang93"
+                artifactId = "RustCanvasPluginKit-Android"
+                version = project.version.toString()
+            }
+        }
+    }
+}

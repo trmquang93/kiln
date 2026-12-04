@@ -1,0 +1,46 @@
+# Mirrors the two native plugin kits to their own public repositories when a kit-v* tag is pushed.
+#   git tag kit-v0.1.0 && git push origin kit-v0.1.0
+# -> scripts/mirror-kits.sh --push --tag v0.1.0:
+#      hosts/ios/RustCanvasPluginKit            -> github.com/trmquang93/RustCanvasPluginKit          (main + tag v0.1.0)
+#      hosts/android/rustcanvas-plugin-kit      -> github.com/trmquang93/RustCanvasPluginKit-Android  (main + tag v0.1.0; JitPack builds it on first request)
+#
+# Needs ONE repository secret, KIT_MIRROR_TOKEN: a fine-grained personal access token (or a GitHub App token) with
+# "Contents: read and write" on exactly those two repositories. The workflow's own GITHUB_TOKEN cannot push to other repositories.
+# Create it yourself (Settings > Developer settings > Fine-grained tokens), then:  gh secret set KIT_MIRROR_TOKEN
+# Without the secret the job fails early and says so; nothing is pushed.
+name: mirror-kits
+on:
+  push:
+    tags: ["kit-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to put on both mirrors, e.g. v0.1.0 (empty: only sync main)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: mirror-kits
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # subtree split walks the whole history of each kit folder
+      - name: Mirror the kits
+        env:
+          KIT_MIRROR_TOKEN: ${{ secrets.KIT_MIRROR_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -z "$KIT_MIRROR_TOKEN" ]; then
+            echo "::error::secret KIT_MIRROR_TOKEN is not set (push rights to RustCanvasPluginKit and RustCanvasPluginKit-Android); see the header of .github/workflows/mirror-kits.yml"
+            exit 1
+          fi
+          git config user.name "kit-mirror"; git config user.email "kit-mirror@users.noreply.github.com"
+          tag="$INPUT_TAG"
+          case "$REF_NAME" in kit-v*) tag="${REF_NAME#kit-}" ;; esac
+          scripts/mirror-kits.sh --push ${tag:+--tag "$tag"}
