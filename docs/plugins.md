@@ -146,6 +146,8 @@ Credentials are read **only from environment variables**, checked for presence, 
 | Maven Central | `MAVEN_USERNAME`, `MAVEN_PASSWORD` (Portal token), `ORG_GRADLE_PROJECT_signingInMemoryKey`, `ORG_GRADLE_PROJECT_signingInMemoryKeyPassword` |
 | GitHub Packages | `GITHUB_ACTOR` (your GitHub user name) and `GITHUB_TOKEN` (`write:packages`); the manifest's repository must be a `github.com/<owner>/<repo>` URL (the upload goes to `maven.pkg.github.com/<owner>/<repo>`); also set `[android] repository` in the manifest so consumers get the repo line |
 
+`[android] repository` is what consumers get as their Maven repo line; `plugin publish --maven github` uploads to `https://maven.pkg.github.com/<owner>/<repo>` taken from `[plugin] repository` and does **not** check the two against each other. Keep `[android] repository` equal to that URL by hand (the plugin template has it commented out: uncomment it when you publish to GitHub Packages).
+
 The generated `release.yml` (run by hand from the Actions tab, with the bump and Maven target as inputs) passes them from repository secrets.
 
 ### When it fails

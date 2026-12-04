@@ -25,4 +25,6 @@ artifact = "__ARTIFACT__"
 module = "android"                 # folder of the Gradle library module
 class = "__KOTLIN_PKG__.__KOTLIN_CLASS__"
 # permissions = ["android.permission.EXAMPLE"]                   # merged into AndroidManifest.xml by `plugin add` after asking
-# repository = "https://maven.pkg.github.com/__OWNER__/__NAME__"  # only for --maven github: the consumer's repo line
+# For --maven github, uncomment: the consumer's Maven repo line. `plugin publish` does NOT check it against where the upload goes
+# (https://maven.pkg.github.com/<owner>/<repo> of `[plugin] repository`), so keep the two in step by hand.
+# repository = "https://maven.pkg.github.com/__OWNER__/__NAME__"
