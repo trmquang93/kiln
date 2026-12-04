@@ -24,7 +24,8 @@ dependencies {
 }
 GRADLE
 }
+adb -s "$SERIAL" shell rm -rf /sdcard/Download/pinch-evidence
 ( cd "$A" && ANDROID_SERIAL="$SERIAL" JAVA_HOME="$(/usr/libexec/java_home -v 21)" ./gradlew :app:connectedDebugAndroidTest -q )
 mkdir -p "$OUT"
-adb -s "$SERIAL" pull "/sdcard/Android/data/$PKG/files/evidence/." "$OUT/" >/dev/null
+adb -s "$SERIAL" pull /sdcard/Download/pinch-evidence/. "$OUT/" >/dev/null
 ls "$OUT"

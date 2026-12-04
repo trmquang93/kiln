@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
  * Real two-finger pinch on an Android emulator or phone against the `gestures` example (adb `input` is
  * single-touch). The app is launched with `rustCanvasA11y`, so the card's readout ("Zoom 1.50x  Turn 0°  Taps 0")
  * is an accessibility node the test reads and pinches with UiAutomator (`UiObject2.pinchOpen/pinchClose`, which
- * injects two pointers). Screenshots go to the app's external files dir; `bench/scripts/android-gestures-test.sh`
+ * injects two pointers). Screenshots go to /sdcard/Download/pinch-evidence; `bench/scripts/android-gestures-test.sh`
  * pulls them.
  */
 @RunWith(AndroidJUnit4::class)
@@ -25,18 +25,19 @@ class PinchTest {
     private val inst = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(inst)
     private val pkg = "io.github.trmquang93.rustcanvas.bench.gestures"
-    private val evidence = File(inst.targetContext.getExternalFilesDir(null), "evidence").also { it.mkdirs() }
+    // Shared storage: the app (and its own external files dir) is uninstalled when the run ends.
+    private val evidence = File("/sdcard/Download/pinch-evidence").also { it.mkdirs() }
 
     private fun shot(name: String) {
         device.takeScreenshot(File(evidence, "$name.png"))
     }
 
     private fun readout(): UiObject2 {
-        // The a11y overlay is built at composition, before the first resize: tap the title once to make it current.
+        // The a11y overlay is built at composition, before the first resize, and rebuilt when a frame changes: tap Row 0 (a state change) to make it current.
         val deadline = System.currentTimeMillis() + 15000
         while (System.currentTimeMillis() < deadline) {
             device.findObject(By.descStartsWith("Zoom "))?.let { return it }
-            device.click(device.displayWidth / 2, device.displayHeight / 10)
+            device.click(device.displayWidth / 2, device.displayHeight * 43 / 100)
             Thread.sleep(500)
         }
         throw AssertionError("no Zoom readout on screen")
@@ -74,7 +75,11 @@ class PinchTest {
         assertEquals(1.0, values(r).first, 0.001)
         shot("1-before")
         val start = r.contentDescription
-        r.pinchOpen(0.9f, 150)
+        // A frame from the middle of the gesture, taken while the two fingers are still moving.
+        val during = Thread { Thread.sleep(500); shot("2-during-pinch-out") }
+        during.start()
+        r.pinchOpen(0.9f, 300)
+        during.join()
         waitForChange(start)
         r = readout()
         val out = values(r)
@@ -92,10 +97,11 @@ class PinchTest {
     fun scrollAndTapStillWorkThroughTheMultiTouchLoop() {
         val r = launch()
         val top = r.visibleBounds.top
-        device.swipe(device.displayWidth / 2, device.displayHeight * 6 / 10, device.displayWidth / 2, device.displayHeight * 3 / 10, 40)
+        // One finger drag on the card, 160 px: the page scrolls and the readout stays on screen.
+        device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 10, device.displayWidth / 2, device.displayHeight * 3 / 10 - 160, 40)
         Thread.sleep(800)
         val after = readout()
-        assertTrue("the page scrolled", after.visibleBounds.top < top - 40)
+        assertTrue("the page scrolled", after.visibleBounds.top < top - 60)
         assertEquals("a one finger drag did not pinch", 1.0, values(after).first, 0.001)
         shot("5-scrolled")
     }

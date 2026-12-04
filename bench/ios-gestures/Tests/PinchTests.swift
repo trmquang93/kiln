@@ -59,11 +59,12 @@ final class PinchTests: XCTestCase {
         let (app, readout) = launch()
         let top = readout.frame.minY
         // One finger drag on the card scrolls the page (a scroll area owns it, no pinch region).
-        app.swipeUp(velocity: .slow)
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+        from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)))
         XCTAssertLessThan(readout.frame.minY, top - 20, "the page scrolled")
         XCTAssertEqual(values(readout).zoom, 1.0, accuracy: 0.001, "a one finger drag did not pinch")
         shot("5-scrolled")
-        app.swipeDown()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
         // A tap on a row still reaches Rust.
         let row = app.buttons["Row 0"]
         if row.waitForExistence(timeout: 3) { row.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
