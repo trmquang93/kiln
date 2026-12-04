@@ -196,14 +196,17 @@ fun RustView(dataDir: String, autoplay: Int, rustCanvasOmit: String? = null) {
                             change.consume()
                             continue
                         }
-                        val phase = when {
-                            change.pressed && !change.previousPressed -> PointerPhase.DOWN
-                            change.pressed -> PointerPhase.MOVE
-                            else -> PointerPhase.UP
+                        // Every finger goes to Rust with its pointer id; Rust decides what they mean (tap, scroll, pinch).
+                        for (c in event.changes) {
+                            val phase = when {
+                                c.pressed && !c.previousPressed -> PointerPhase.DOWN
+                                c.pressed && (event.changes.size == 1 || c.position != c.previousPosition) -> PointerPhase.MOVE
+                                !c.pressed && c.previousPressed -> PointerPhase.UP
+                                else -> continue
+                            }
+                            if (app.touch((c.id.value and 0x7fffffff).toUInt(), phase, c.position.x / d, c.position.y / d)) frame++
+                            c.consume()
                         }
-                        val p = change.position
-                        if (app.pointer(phase, p.x / d, p.y / d)) frame++
-                        change.consume()
                     }
                 }
             }

@@ -55,11 +55,11 @@ rustcanvas::host!(Counter);                           // generates the Swift/Kot
 
 | Path | What |
 |---|---|
-| `rustcanvas/` | the framework: `App` trait, `Ui` widgets, flex layout, navigation stack, geometry, pointer + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
+| `rustcanvas/` | the framework: `App` trait, `Ui` widgets, flex layout, navigation stack, geometry, pointer + multi-touch + swipe handling, clock/easing, agent API, headless CLI, headless PNG renderer (`render` feature), `host!` macro |
 | `examples/counter/` | smallest app (tabs, toggle, a pushed details screen) |
 | `examples/todo/` | text field, scrolling list, filters, animated check-off |
 | `examples/game2048/` | 2048 ported from `rust-core-demo`: rules unchanged, slide/pop/count-up animation from the Rust clock, swipes, saved best |
-| `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, pointer, keyboard; copy into a scaffolded project |
+| `hosts/` | reference host views (`ContentView.swift`, `MainActivity.kt`): paint, touch (every finger with an id), keyboard; copy into a scaffolded project |
 | `tools/rustcanvas-cli/` | the `rustcanvas` command: `new`, `build`, `dev`, `agent` (see [CLI](#cli)) |
 | `tools/uniffi-bindgen/` | bindgen runner for the generated Swift/Kotlin |
 
@@ -109,7 +109,7 @@ RUSTCANVAS=/path/to/rustcanvas skills/rustcanvas/scripts/scaffold.sh --name MyAp
 
 ## On a device
 
-`host!` generates `UiApp` (`resize`, `pointer`, `wheel`, `set_density`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
+`host!` generates `UiApp` (`resize`, `pointer`, `touch`, `wheel`, `set_density`, `text_input`, `key`, `wants_keyboard`, `scene`, `images`,
 `is_animating`, `status`, `back`, `describe`, `perform`, `run_command`, `agent_pump`). The host views in `hosts/` (the `rustcanvas` skill ships the same ones) work with any `rustcanvas` app:
 copy an example crate, point its `Cargo.toml` at `rustcanvas`, build.
 
@@ -325,8 +325,21 @@ are asked for the rows in view every frame, and the offset table is rebuilt (O(r
    (`on_swipe`, delivered on release).
 4. Otherwise the touch stays open and is decided again on every move; an open touch that ends on its widget is still a tap.
 
+**Two fingers.** `Runtime::touch(id, phase, x, y)` is the multi-touch entry (`pointer` is `touch` with id 0, and `UiApp::touch` is
+the additive host call: a host that only calls `pointer` keeps working). The first finger down drives the arena above. A second
+finger that goes down while nobody has claimed the touch (still open, within or past the slop on an axis nothing scrolls), with
+the midpoint of both fingers inside a `ui.gesture(id, rect, Kinds::PINCH)` region (innermost wins), **claims** it: the tap and the
+long press are cancelled and `App::on_gesture(id, GestureEvent::Pinch { phase, scale, rotation, cx, cy })` gets `Begin` (scale 1,
+rotation 0), `Change` on every finger move and `End` when either finger lifts or the touch is cancelled. The values are
+cumulative since `Begin` (scale = finger distance over its distance at `Begin`; rotation in radians, positive clockwise on screen,
+unwrapped, so 200 degrees is 3.49), so the app keeps its own zoom state and a test replays the sequence. A second finger while a
+scroll, a drag or a long press owns the touch, a third finger, or a second finger with no `PINCH` region under the midpoint is
+ignored, so a scroll in progress is never disturbed. After a pinch ends the remaining finger does nothing until it lifts.
+Agents: `pinch <cx> <cy> <scale> [deg]` (two touches 40 pt either side of the centre on the x axis, three moves, then both lift;
+the reply has `began`), `describe()["gestures"]` lists the region with kind `"pinch"`. Example: `examples/gestures`.
+
 A touch that lands on a coasting or bouncing area catches it (no tap) and holds it where it is until the finger lifts.
-Gesture regions are registered where they are drawn, so inside a scroll area they are clipped to it and move with it. Not built: scroll chaining to an outer area at the inner one's end, pinch / multi-touch, a modal sheet.
+Gesture regions are registered where they are drawn, so inside a scroll area they are clipped to it and move with it. Not built: scroll chaining to an outer area at the inner one's end, a modal sheet.
 The reference hosts call `set_density` at start and when the screen scale changes.
 
 ## Safe area
@@ -460,7 +473,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; text-field selection (caret, range, Cut / Copy / Paste / Select All, runtime-owned paste) is done (see Text input); left: autoscroll at the edges, a drop handle for the plain caret, marked-text underline. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); left: pinch / multi-touch, scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `RustCanvasPluginKit`, `rustcanvas-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `rustcanvas plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`RustCanvasPluginKit`, `rustcanvas-plugin-kit`) and the `rustcanvas` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); pinch / rotate (`Kinds::PINCH`, `Runtime::touch`, the hosts send every finger) is done (see Gesture arena); left: scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `RustCanvasPluginKit`, `rustcanvas-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `rustcanvas plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`RustCanvasPluginKit`, `rustcanvas-plugin-kit`) and the `rustcanvas` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments): the headless model (`ui.native`,
    slots in the frame, `Role::Native`, `natives` in `describe`, scroll / navigation / overdraw rules, placeholder PNG) and
    the widget channel (`native.*` calls and events, `Plugin::widgets()`, the destroy timer, the widget fake, the error screen)

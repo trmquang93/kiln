@@ -4,7 +4,7 @@ use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Edit, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
-use crate::gesture::{GestureEvent, GestureInfo, Kinds, LONG_PRESS_MS};
+use crate::gesture::{GestureEvent, GestureInfo, Kinds, PinchPhase, LONG_PRESS_MS};
 use crate::native::{NativeInfo, NativeSlot};
 use crate::plugin::{Haptic, Host, PluginCall, NATIVE_DESTROY_MS, OP_DESTROY, OP_PROPS};
 use serde_json::{json, Value};
@@ -70,6 +70,39 @@ enum Claim {
     Hold(Option<String>),
     /// A `DRAG` gesture region follows the finger (`App::on_gesture`).
     Drag(String),
+    /// A second finger started a pinch on a `PINCH` region (`Runtime::pinch` holds the numbers). When
+    /// the pinch ends the sequence stays here, inert, until the first finger lifts.
+    Pinch,
+}
+
+/// Two fingers on a `PINCH` region: what `GestureEvent::Pinch` is computed from.
+struct Pinch {
+    region: String,
+    /// Touch id of the second finger (the first is `Runtime::primary`).
+    second: u32,
+    p1: (f32, f32),
+    p2: (f32, f32),
+    /// Finger distance at `Begin` (at least 1 pt, so scale is always defined).
+    dist0: f32,
+    /// Angle of the line between the fingers at the last event, and the turn so far (radians, unwrapped).
+    angle: f32,
+    rotation: f32,
+}
+
+impl Pinch {
+    /// Distance between the fingers and the angle of the line from the first to the second.
+    fn geometry(&self) -> (f32, f32) {
+        let (dx, dy) = (self.p2.0 - self.p1.0, self.p2.1 - self.p1.1);
+        ((dx * dx + dy * dy).sqrt(), dy.atan2(dx))
+    }
+    fn center(&self) -> (f32, f32) {
+        ((self.p1.0 + self.p2.0) / 2.0, (self.p1.1 + self.p2.1) / 2.0)
+    }
+    fn event(&self, phase: PinchPhase) -> GestureEvent {
+        let (dist, _) = self.geometry();
+        let (cx, cy) = self.center();
+        GestureEvent::Pinch { phase, scale: dist.max(1.0) / self.dist0, rotation: self.rotation, cx, cy }
+    }
 }
 
 /// What a long press runs when it fires.
@@ -280,6 +313,12 @@ pub struct Runtime<A: App> {
     pub clock: Clock,
     pub(crate) busy_until: u64,
     drag: Option<Drag<A::Action>>,
+    /// Touch id of the finger `drag` follows (`touch`; `pointer` is id 0).
+    primary: Option<u32>,
+    /// The two-finger gesture in progress, if a second finger started one.
+    pinch: Option<Pinch>,
+    /// Pinches begun so far (agents and tests read it).
+    pub(crate) pinches: u32,
     /// The focused text field (validated every frame: it must still be on screen).
     pub(crate) focus: Option<String>,
     scrolls: HashMap<String, ScrollState>,
@@ -361,6 +400,9 @@ impl<A: App> Runtime<A> {
             clock: Clock::default(),
             busy_until: 0,
             drag: None,
+            primary: None,
+            pinch: None,
+            pinches: 0,
             focus: None,
             scrolls: HashMap::new(),
             geoms: HashMap::new(),
@@ -864,9 +906,120 @@ impl<A: App> Runtime<A> {
 
     // ---- pointer ------------------------------------------------------------------------------
 
-    /// Forward a touch / mouse event. Returns true if the scene changed. Which recognizer owns a
-    /// touch (long press, tap, scroll, drag, swipe) is decided by the arena rules on `Drag`.
+    /// Forward a touch / mouse event. Returns true if the scene changed. This is `touch` with id 0:
+    /// a host that has one pointer only calls this.
     pub fn pointer(&mut self, phase: Phase, x: f32, y: f32) -> bool {
+        self.touch(0, phase, x, y)
+    }
+
+    /// Forward the event of one finger. `id` is stable from the finger's `Down` to its `Up` / `Cancel`.
+    /// The first finger down drives the arena exactly as `pointer` always did. A second finger that
+    /// goes down while nothing has claimed the first one's touch, with the midpoint of both inside a
+    /// `Kinds::PINCH` region, starts a pinch (the tap and long press are cancelled, `App::on_gesture`
+    /// gets `GestureEvent::Pinch`). In every other case a second or third finger is ignored, so a
+    /// scroll, drag or long press in progress is not disturbed. A `Down` with the first finger's id again
+    /// means the host lost its `Up`: the old touch ends and a new one starts. If either finger of a
+    /// pinch lifts the pinch ends; the other finger then does nothing.
+    pub fn touch(&mut self, id: u32, phase: Phase, x: f32, y: f32) -> bool {
+        match phase {
+            Phase::Down => {
+                if self.primary.is_some_and(|p| p != id) {
+                    return self.second_down(id, x, y);
+                }
+                self.finish_pinch();
+                self.primary = Some(id);
+                self.arena(phase, x, y)
+            }
+            Phase::Move => {
+                if self.primary == Some(id) {
+                    if let Some(p) = self.pinch.as_mut() {
+                        p.p1 = (x, y);
+                        if let Some(d) = self.drag.as_mut() {
+                            d.current = (x, y);
+                        }
+                        return self.pinch_changed();
+                    }
+                    self.arena(phase, x, y)
+                } else if self.pinch.as_ref().is_some_and(|p| p.second == id) {
+                    if let Some(p) = self.pinch.as_mut() {
+                        p.p2 = (x, y);
+                    }
+                    self.pinch_changed()
+                } else {
+                    false
+                }
+            }
+            Phase::Up | Phase::Cancel => {
+                if self.primary == Some(id) {
+                    let ended = self.finish_pinch();
+                    self.primary = None;
+                    self.arena(phase, x, y) | ended
+                } else if self.pinch.as_ref().is_some_and(|p| p.second == id) {
+                    self.finish_pinch()
+                } else {
+                    false
+                }
+            }
+        }
+    }
+
+    /// A finger other than the first went down. Starts a pinch if the arena allows it, else ignores it.
+    fn second_down(&mut self, id: u32, x: f32, y: f32) -> bool {
+        if self.pinch.is_some() || !self.drag.as_ref().is_some_and(|d| matches!(d.claim, Claim::Open)) {
+            return false;
+        }
+        let p1 = self.drag.as_ref().map_or((x, y), |d| d.current);
+        let mid = ((p1.0 + x) / 2.0, (p1.1 + y) / 2.0);
+        let frame = self.frame();
+        let Some(region) = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::PINCH) && g.rect.contains(mid.0, mid.1)).max_by_key(|g| g.order).map(|g| g.id.clone()) else {
+            return false;
+        };
+        let mut pinch = Pinch { region, second: id, p1, p2: (x, y), dist0: 1.0, angle: 0.0, rotation: 0.0 };
+        let (dist, angle) = pinch.geometry();
+        (pinch.dist0, pinch.angle) = (dist.max(1.0), angle);
+        let Some(d) = self.drag.as_mut() else { return false };
+        // The pinch claims the touch for good: no tap, no long press, no scroll.
+        d.tap = None;
+        d.long = None;
+        d.claim = Claim::Pinch;
+        let caught = std::mem::take(&mut d.caught);
+        for a in &caught {
+            self.release_scroll(a, 0.0);
+        }
+        self.pinches += 1;
+        let (region, event) = (pinch.region.clone(), pinch.event(PinchPhase::Begin));
+        self.pinch = Some(pinch);
+        self.gesture(&region, event);
+        true
+    }
+
+    /// A finger of the pinch moved: deliver the new scale, rotation and centre.
+    fn pinch_changed(&mut self) -> bool {
+        let Some(p) = self.pinch.as_mut() else { return false };
+        let (_, angle) = p.geometry();
+        let mut delta = angle - p.angle;
+        // The line between the fingers can cross the +-pi cut: take the short way round.
+        if delta > std::f32::consts::PI {
+            delta -= std::f32::consts::TAU;
+        } else if delta < -std::f32::consts::PI {
+            delta += std::f32::consts::TAU;
+        }
+        p.rotation += delta;
+        p.angle = angle;
+        let (region, event) = (p.region.clone(), p.event(PinchPhase::Change));
+        self.gesture(&region, event);
+        true
+    }
+
+    /// Ends the pinch in progress, if any (`End` carries the last values). True if one ended.
+    fn finish_pinch(&mut self) -> bool {
+        let Some(p) = self.pinch.take() else { return false };
+        self.gesture(&p.region, p.event(PinchPhase::End));
+        true
+    }
+
+    /// One finger's events through the gesture arena (rules on `Drag`).
+    fn arena(&mut self, phase: Phase, x: f32, y: f32) -> bool {
         match phase {
             Phase::Down => {
                 // A touch that never got its Up or Cancel ends here, so its scroll still settles.
@@ -987,7 +1140,7 @@ impl<A: App> Runtime<A> {
                 self.poll();
                 // Some hosts and synthetic drags deliver only down and up: treat the jump as a move first.
                 if self.drag.as_ref().is_some_and(|d| d.current != (x, y)) {
-                    self.pointer(Phase::Move, x, y);
+                    self.arena(Phase::Move, x, y);
                 }
                 let Some(d) = self.drag.take() else { return false };
                 match &d.claim {
@@ -1002,6 +1155,7 @@ impl<A: App> Runtime<A> {
                         self.gesture(id, GestureEvent::DragEnd { x, y, vx, vy });
                         return true;
                     }
+                    Claim::Pinch => return true,
                     _ => {}
                 }
                 if let Claim::Scroll(a) = &d.claim {

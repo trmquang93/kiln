@@ -3,3 +3,4 @@ target/
 bench/native-ios/*.xcodeproj
 bench/ios-perf/*.xcodeproj
 .build/
+bench/ios-gestures/*.xcodeproj

@@ -1,0 +1,22 @@
+name: GestureHarness
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  GestureUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.trmquang93.rustcanvas.bench.gestureharness
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  GestureHarness:
+    build:
+      targets:
+        GestureUITests: all
+    test:
+      targets:
+        - GestureUITests

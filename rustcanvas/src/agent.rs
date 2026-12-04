@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 
 /// Commands every host understands.
 #[cfg(not(feature = "render"))]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | paste | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | pinch <cx> <cy> <scale> [deg] | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | paste | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | quit";
 /// With the `render` feature (the reflex CLI) there is also `screenshot`.
 #[cfg(feature = "render")]
-pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | paste | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
+pub const HELP: &str = "commands: ls | do <id> | swipe <dir> | tap <x> <y> | drag <x1> <y1> <x2> <y2> | longpress <x> <y>|<action id> | hold <x> <y> <dx> <dy> | pinch <cx> <cy> <scale> [deg] | focus <field> | type <text> | key <Backspace|Enter> | scroll <area> <offset|top|bottom|by dy> | select <id> [<start> <end>|\"text\"] | deselect | paste | a11y | announcements | wheel <x> <y> <dx> <dy> | back | host [reply|fail <token> [..] | hold on|off] | plugin <ns> <op> [json] | screenshot <out.png> [scale] | quit";
 
 fn round1(v: f32) -> f64 {
     (v as f64 * 10.0).round() / 10.0
@@ -357,6 +357,7 @@ impl<A: App> Runtime<A> {
             "swipe" => self.perform(&format!("Swipe:{}", args.first().unwrap_or(&""))),
             "tap" | "drag" => self.pointer_command(cmd, &args),
             "longpress" | "hold" => self.hold_command(cmd, &args),
+            "pinch" => self.pinch_command(&args),
             "focus" => self.perform(&format!("Focus:{}", args.join(" "))),
             // The text is everything after "type ", spaces and all.
             "type" => self.type_command(rest.trim_end_matches(['\r', '\n'])),
@@ -577,6 +578,38 @@ impl<A: App> Runtime<A> {
         changed |= self.pointer(Phase::Up, end.0, end.1);
         self.settle();
         json!({ "ok": true, "changed": changed, "long_press": self.long_presses > before }).to_string()
+    }
+
+    /// `pinch <cx> <cy> <scale> [deg]`: two real touches +-40 pt either side of the centre on the x axis,
+    /// moved in three steps until their distance is `scale` times the start and the line between them
+    /// has turned by `deg` degrees (clockwise on screen), then lifted. The reply says whether a pinch
+    /// `began` (a `PINCH` region claimed it); the app's own state shows the result.
+    fn pinch_command(&mut self, args: &[&str]) -> String {
+        let n: Vec<f32> = args.iter().filter_map(|a| a.parse().ok()).collect();
+        let (cx, cy, scale, deg) = match n.as_slice() {
+            [x, y, s] if *s > 0.0 => (*x, *y, *s, 0.0),
+            [x, y, s, d] if *s > 0.0 => (*x, *y, *s, *d),
+            _ => return json!({ "ok": false, "error": "usage: pinch <cx> <cy> <scale> [deg] (scale > 0)" }).to_string(),
+        };
+        self.settle();
+        self.frame();
+        let before = self.pinches;
+        let (r0, a1) = (40.0f32, deg.to_radians());
+        let finger = |t: f32, sign: f32| {
+            let (r, a) = (r0 * (1.0 + (scale - 1.0) * t), a1 * t);
+            (cx - sign * r * a.cos(), cy - sign * r * a.sin())
+        };
+        let mut changed = self.touch(0, Phase::Down, finger(0.0, 1.0).0, finger(0.0, 1.0).1);
+        changed |= self.touch(1, Phase::Down, finger(0.0, -1.0).0, finger(0.0, -1.0).1);
+        for k in 1..=3 {
+            let t = k as f32 / 3.0;
+            changed |= self.touch(0, Phase::Move, finger(t, 1.0).0, finger(t, 1.0).1);
+            changed |= self.touch(1, Phase::Move, finger(t, -1.0).0, finger(t, -1.0).1);
+        }
+        changed |= self.touch(1, Phase::Up, finger(1.0, -1.0).0, finger(1.0, -1.0).1);
+        changed |= self.touch(0, Phase::Up, finger(1.0, 1.0).0, finger(1.0, 1.0).1);
+        self.settle();
+        json!({ "ok": true, "changed": changed, "began": self.pinches > before }).to_string()
     }
 
     /// File inbox for a running app: runs `<data_dir>/agent-in.txt` (commands separated by `;` or

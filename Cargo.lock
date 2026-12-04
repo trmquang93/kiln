@@ -317,6 +317,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gestures"
+version = "0.1.0"
+dependencies = [
+ "rustcanvas",
+ "serde_json",
+ "uniffi",
+]
+
+[[package]]
 name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

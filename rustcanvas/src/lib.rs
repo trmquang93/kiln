@@ -32,7 +32,7 @@ pub use a11y::{A11yNode, Live, Role};
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, Edit, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
-pub use gesture::{GestureEvent, Kinds};
+pub use gesture::{GestureEvent, Kinds, PinchPhase};
 pub use native::{NativeInfo, NativeSlot, Touch, Widget};
 pub use nav::Nav;
 pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};
@@ -292,6 +292,21 @@ macro_rules! host {
                     PointerPhase::Cancel => $crate::Phase::Cancel,
                 };
                 self.rt.lock().unwrap().pointer(phase, x, y)
+            }
+
+            /// Multi-touch: like `pointer`, for one finger of several. `id` is stable for a finger from its
+            /// `Down` to its `Up` / `Cancel` (the first finger of a sequence is the one `pointer` would
+            /// drive; `pointer` is `touch` with id 0). A second finger can start a pinch on a region the
+            /// app registered with `Kinds::PINCH`; otherwise it is ignored. A host that never calls
+            /// this keeps working with `pointer` alone.
+            pub fn touch(&self, id: u32, phase: PointerPhase, x: f32, y: f32) -> bool {
+                let phase = match phase {
+                    PointerPhase::Down => $crate::Phase::Down,
+                    PointerPhase::Move => $crate::Phase::Move,
+                    PointerPhase::Up => $crate::Phase::Up,
+                    PointerPhase::Cancel => $crate::Phase::Cancel,
+                };
+                self.rt.lock().unwrap().touch(id, phase, x, y)
             }
 
             /// System back (Android back press, iOS edge swipe). True if the app went back; false
