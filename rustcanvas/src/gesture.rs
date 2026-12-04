@@ -100,3 +100,20 @@ pub enum GestureEvent {
     /// = clockwise on screen, not wrapped to one turn), and `cx` / `cy` the midpoint in view points.
     Pinch { phase: PinchPhase, scale: f32, rotation: f32, cx: f32, cy: f32 },
 }
+
+/// How far from the left screen edge (points) a touch may start to be a back drag.
+pub const EDGE_BACK_W: f32 = 24.0;
+
+/// What `App::back_drag` receives while the finger that started at the left screen edge moves right
+/// (the interactive swipe back). One touch is any number of `Update`, then one `Commit` or `Cancel`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BackDrag {
+    /// The finger moved: `p` is how far it has travelled right since the touch began, as a fraction of
+    /// the view width (0..1). The top screen follows: `Nav::drag(p, cx)`.
+    Update(f32),
+    /// The finger lifted past the point of no return. `v` is its release speed in view widths per
+    /// ms (positive = still moving right). Go back from where the screen is now: `Nav::drag_end(true, v, cx)`.
+    Commit { v: f32 },
+    /// The finger lifted too early, or the touch was cancelled (`v` = 0): spring back to the top screen.
+    Cancel { v: f32 },
+}

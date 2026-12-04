@@ -32,7 +32,7 @@ pub use a11y::{A11yNode, Live, Role};
 pub use app::{App, Cx, Env};
 pub use draw::{Argb, Dir, DrawCmd, Edit, ImageAsset, Input, Key, Phase, TextAlign};
 pub use geom::{Edges, Insets, Rect, Stack};
-pub use gesture::{GestureEvent, Kinds, PinchPhase};
+pub use gesture::{BackDrag, GestureEvent, Kinds, PinchPhase, EDGE_BACK_W};
 pub use native::{NativeInfo, NativeSlot, Touch, Widget};
 pub use nav::Nav;
 pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, Requires};

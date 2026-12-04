@@ -34,7 +34,7 @@ Five required items, the rest have defaults:
 | `action_id(&Action) -> String` | stable string id (the agent/test API) |
 | `parse_action(&str) -> Option<Action>` | inverse; lowercase it so casing never trips agents |
 
-Optional: `on_input(field, Input, cx)` text fields (`caret_editing()` + `on_edit(field, Edit, cx)` for a caret, selection, Cut / Copy / Paste: row "Text input"), `on_swipe(dir, cx)` + `handles_swipes()`, `on_gesture(id, GestureEvent, cx)` (regions from `ui.gesture`, section 3d), `back()` (the action for the system back press, see section 3b), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`, `plugins()` + `on_host(PluginEvent, cx)` (platform features, section 3c).
+Optional: `on_input(field, Input, cx)` text fields (`caret_editing()` + `on_edit(field, Edit, cx)` for a caret, selection, Cut / Copy / Paste: row "Text input"), `on_swipe(dir, cx)` + `handles_swipes()`, `on_gesture(id, GestureEvent, cx)` (regions from `ui.gesture`, section 3d), `back()` (the action for the system back press, see section 3b), `back_drag(BackDrag, cx)` (the finger-following swipe back: `self.nav.back_drag(e, cx)`), `screen()` (name for `describe`), `state()` (JSON facts to assert on), `dark()`, `images()`, `plugins()` + `on_host(PluginEvent, cx)` (platform features, section 3c).
 
 A complete minimal app (compiled and tested; copy `examples/counter` for the full crate layout):
 
@@ -140,11 +140,12 @@ Keep a `rustcanvas::Nav<Screen>` in the app (`Screen` is your own `Copy`/`Clone`
 ```rust
 Action::Open => self.nav.push(Screen::Details, cx),   // slides in from the right (280 ms, Rust clock)
 Action::Back => { self.nav.pop(cx); }                 // slides out; replace(..) cross-fades; pop_to_root(cx)
-fn back(&self) -> Option<Action> { self.nav.can_pop().then_some(Action::Back) }   // system back: Android press, iOS edge swipe, `back`
+fn back(&self) -> Option<Action> { self.nav.can_pop().then_some(Action::Back) }   // system back: Android press, `back`; the edge swipe: back_drag
 fn view(&self, ui: &mut Ui<Action>) { self.nav.show(ui, |ui, s| match s { Screen::Home => .., Screen::Details => .. }); }
 fn screen(&self) -> String { format!("{:?}", self.nav.top()) }                      // and put `nav.depth()` in `state()`
 ```
 
+- Swipe back: a touch that starts within 24 pt of the left screen edge and moves right is the runtime's, and reaches the app as `back_drag(BackDrag::Update(p) | Commit{v} | Cancel{v}, cx)`. Forward it with `fn back_drag(&mut self, e: BackDrag, cx: &mut Cx) -> bool { self.nav.back_drag(e, cx) }` and the top screen follows the finger, then pops or springs back from where it is (same at any frame rate). Without the override a release after 60 pt just runs `back()`. Test it with `rt.pointer(Down, 10, y)`, `Move`s to `10 + p * width`, `Up` (`examples/counter/tests/flows.rs`, `edge_back_*`); a screen that must not be dragged returns `None` from `back()`.
 - Draw a Back button on every pushed screen with the id `Back`; `describe()` then also has `"back": "Back"`, and `do Back` / the `back` command work. Only the top screen's actions are listed: the screens below are not tappable.
 - During a transition the screen on its way out is drawn but inert; the top one is tappable where it is drawn. Give each screen distinct scroll-area and text-field ids.
 - `describe` / `perform` / `screenshot` settle transitions first. To test mid-transition, pin `rt.clock.set(t)`, dispatch, `rt.clock.skip(140)`, then use `rt.frame()` / `rt.pointer(..)` (never `describe()`, which settles). Example: `examples/counter/tests/flows.rs` (Settings > Details).
@@ -318,7 +319,7 @@ Text and scroll flows: see `examples/todo/tests/flows.rs`; swipes and animation:
 
 ## 8. On a device
 
-`rustcanvas::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/` (reference host views: copy them into an iOS/Android project). The hosts forward the system back (Android back press, iOS left-edge swipe) to `UiApp::back()`, so an app only implements `App::back`. A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `README.md` ("On a device").
+`rustcanvas::host!(App)` generates `UiApp` for the Swift/Kotlin hosts in `hosts/` (reference host views: copy them into an iOS/Android project). The hosts forward the system back (the Android back press) to `UiApp::back()`; the iOS left-edge swipe is Rust's own (`back_drag`), so an app implements `App::back` and, to follow the finger, `App::back_drag`. A running app reads `<data dir>/agent-in.txt` (same commands) and writes `agent-out.txt`; see `README.md` ("On a device").
 
 ## 9. Coming (not on main yet)
 
