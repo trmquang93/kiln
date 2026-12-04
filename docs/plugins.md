@@ -191,10 +191,10 @@ so it does not collide with the `Video` plugin type).
 The scaffold is a working button view, so it builds and shows on a device straight away; replace the view and the props with
 yours. `plugin check` then also compares the kinds in all four places (`widget.manifest`, `widget.<kind>.rust`, `.ios`,
 `.android`), so a kind added to one half and forgotten in another is reported with its fix.
-`rustcanvas plugin add` of a widget plugin is the same command as any plugin (the in-repo `plugins/rustcanvas-webview` too);
+`rustcanvas plugin add` of a widget plugin is the same command as any plugin (a community widget such as `rustcanvas-webview` too);
 it wires the Cargo dependency, the SwiftPM and Gradle dependencies, the `.with(..)` line and the generated registry, and
 `rustcanvas-plugins.toml` needs no widget field: the host finds the kinds by asking each plugin's `makeWidget`.
-`tools/rustcanvas-cli/tests/widget.rs` runs the whole path (new, add both plugins, check, `cargo test` in the plugin and the app).
+`tools/rustcanvas-cli/tests/widget.rs` runs the whole path (scaffold two widget plugins, add both to a fresh app, check, `cargo test` in the plugin and the app).
 
 ### The protocol
 
@@ -274,12 +274,36 @@ keyboard move the view in the same frame with no extra call into Rust. iOS: a `U
 rounds) over the SwiftUI canvas, updated from the canvas draw pass. Android: a plain view group added over the Compose
 content, moved by translation and `clipBounds`, updated from the canvas draw pass (no recomposition).
 
-**`rustcanvas-webview`** (`plugins/rustcanvas-webview`) is the first real widget plugin: a `WKWebView` / `android.webkit.WebView` for inline
-html or a url on an allow-listed origin. The page talks to the app with `rustcanvas.postMessage(json)` (arrives as
-`WebEvent::Message`); a navigation to any other origin is refused and reported (`WebEvent::Blocked`). There is no bridge to
-files, storage or app data; the view is created with no persistent data store. Read the sources before shipping any widget
-plugin: its native code runs with the app's rights and an agent can only see its placeholder and its events.
-`examples/native` is the device app (a page, a text field, a pushed screen, a counter only the web view can change).
+### Community widgets
+
+**The framework ships no first-party widget.** A map, a video surface, a payment sheet or a web view is a community plugin: its own
+repository, its own crate, its own Swift package and Maven artifact, added to an app with `rustcanvas plugin add`. `rustcanvas`
+itself only provides the mechanism (`ui.widget`, the `native.*` channel, the `NativeLayer`, the headless fake).
+
+Build one:
+
+1. `rustcanvas plugin new <name> --widget <kind> --owner <github-user>`: a working button view in Rust, Swift and Kotlin, the
+   `[[widget]]` entry, flow tests on the fake native half and a CI workflow (above, "Start one").
+2. Replace the view and the props. Keep the Rust half honest: a typed builder (`Widget`), a typed event enum with a `parse`, a `fake`
+   that plays the native half headless, and flow tests at three sizes. `rustcanvas plugin check` keeps the four halves agreeing.
+3. Read the security rules of your own view: its native code runs with the app's rights, and an agent only sees its placeholder
+   and its events. Give a page or a player no bridge it does not need.
+4. Publish it (section 4): the crate (`cargo publish`), the Swift package (a `v<version>` git tag on the repository, `Package.swift` at
+   its root) and the Gradle module (JitPack from the same tag, or Maven Central). `rustcanvas plugin publish` runs them in order
+   and keeps all halves at one version.
+
+The reference community widget is **`rustcanvas-webview`** ([trmquang93/rustcanvas-webview](https://github.com/trmquang93/rustcanvas-webview)):
+a `WKWebView` / `android.webkit.WebView` for inline html or a url on an allow-listed origin. The page talks to the app with
+`rustcanvas.postMessage(json)` (arrives as `WebEvent::Message`); a navigation to any other origin is refused and reported
+(`WebEvent::Blocked`). There is no bridge to files, storage or app data; the view is created with no persistent data store.
+Its layout is the one `plugin new --widget` makes (`src/lib.rs`, `tests/flows.rs`, `Package.swift` at the root, `ios/`, `android/`,
+`rustcanvas-plugin.toml`, CI that runs `cargo test`, fmt, clippy, `swift build` and the Android assemble): copy it as a starting point.
+Add it with `rustcanvas plugin add rustcanvas-webview`.
+
+`examples/native` is the device app for the `NativeLayer` (a page, a text field, a pushed screen, a counter only the web view can
+change). Its Rust half is the in-example module `webview` (a copy of the plugin's `src/lib.rs`, so the headless tests need nothing
+outside this repository); `bench/scripts/make-rustcanvas-host.sh native` swaps it for the real plugin on a device build
+(`RUSTCANVAS_WEBVIEW_DIR`: a checkout of the plugin).
 
 ## Quick reference: `rustcanvas-plugin.toml`
 

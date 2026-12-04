@@ -184,7 +184,7 @@ ui.native("m", "maps", "map", rect, json!({ "center": [16.05, 108.2] }), "Da Nan
 Rust draws a **placeholder** there (a round rect plus the label) and registers one slot in the frame; the host puts the real
 view at that rectangle, above the canvas. The same call registers the `Role::Native` node and the
 `describe()["natives"]` entry, so pixels, accessibility tree and description cannot disagree. `examples/native_widget` is the
-headless worked example; `examples/native` puts a real web view (`plugins/rustcanvas-webview`) on screen.
+headless worked example; `examples/native` puts a real web view (the community plugin `rustcanvas-webview`) on screen.
 
 - **One rectangle, three consumers.** `NativeSlot` carries the layout rect and the visible sub-rect (the scroll clips it
   sits in, intersected), plus `radius`, `alpha`, `live` and `interactive`. Inside a scroll area the slot is clipped like a
@@ -207,9 +207,9 @@ headless worked example; `examples/native` puts a real web view (`plugins/rustca
   clips it to the visible part, rounds it, and gives it touches only while `interactive`. Scroll, a navigation slide, rotation
   and the keyboard are therefore just new slots. A touch that starts on the view never reaches Rust; one that starts on the
   canvas stays with it (a drag that starts inside a `Native` rect does not scroll the page).
-- **Status.** Done: the headless model, the channel, the `NativeLayer` on iOS and Android, and the first real widget,
-  `rustcanvas-webview` (`examples/native`: a page's tap becomes an event that changes app state). Tests: `rustcanvas/tests/native.rs`,
-  `examples/native_widget/tests/flows.rs`, `examples/native/tests/flows.rs`, `plugins/rustcanvas-webview/tests/flows.rs`.
+- **Status.** Done: the headless model, the channel, the `NativeLayer` on iOS and Android, and the reference community widget,
+  `rustcanvas-webview` (own repo, trmquang93/rustcanvas-webview; the framework ships no first-party widget; `examples/native`: a page's tap becomes an event that changes app state). Tests: `rustcanvas/tests/native.rs`,
+  `examples/native_widget/tests/flows.rs`, `examples/native/tests/flows.rs`.
 
 ## Text
 
@@ -492,7 +492,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments): the headless model (`ui.native`,
    slots in the frame, `Role::Native`, `natives` in `describe`, scroll / navigation / overdraw rules, placeholder PNG) and
    the widget channel (`native.*` calls and events, `Plugin::widgets()`, the destroy timer, the widget fake, the error screen)
-   and the host side (`NativeLayer` on iOS and Android, the first real widget `rustcanvas-webview`, `examples/native`) are done (see
+   and the host side (`NativeLayer` on iOS and Android, the reference community widget `rustcanvas-webview`, `examples/native`) are done (see
    Native widgets). Left: the `--widget` template for `rustcanvas plugin new` and `plugin add` of a widget into a fresh app, then the
    video, pay and map plugins.
 

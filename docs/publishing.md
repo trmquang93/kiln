@@ -11,7 +11,7 @@ There is **no** `rustcanvas-plugin-kit` crate. That name is the Android Gradle m
 
 ## Order
 
-Neither crate depends on a workspace crate by path (`rustcanvas` has only registry dependencies; `rustcanvas-cli` needs `serde_json` and `toml`, not `rustcanvas`), so either can go first and no wait is needed between them. Publish `rustcanvas` first anyway (the CLI's README links to it). Publish `rustcanvas-cli` 0.1.1 (not 0.1.0, already on the registry); `rustcanvas` stays at 0.1.0 unless it changed. Nothing else is published: the examples and `bench` are apps, `tools/uniffi-bindgen` is a local runner, and `plugins/rustcanvas-webview` (which depends on `rustcanvas` with `version` + `path`) can be published after `rustcanvas` is on the registry, once its `repository` URL is real.
+Neither crate depends on a workspace crate by path (`rustcanvas` has only registry dependencies; `rustcanvas-cli` needs `serde_json` and `toml`, not `rustcanvas`), so either can go first and no wait is needed between them. Publish `rustcanvas` first anyway (the CLI's README links to it). Publish `rustcanvas-cli` 0.1.1 (not 0.1.0, already on the registry); `rustcanvas` stays at 0.1.0 unless it changed. Nothing else is published: the examples and `bench` are apps, `tools/uniffi-bindgen` is a local runner, and the web view widget `rustcanvas-webview` is a community plugin in its own repository (trmquang93/rustcanvas-webview), published from there after `rustcanvas` is on the registry (`rustcanvas plugin publish`, section 4 of `docs/plugins.md`).
 
 ## Commands
 
