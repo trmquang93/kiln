@@ -4,7 +4,7 @@ use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Edit, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
-use crate::gesture::{GestureEvent, GestureInfo, Kinds, PinchPhase, LONG_PRESS_MS};
+use crate::gesture::{BackDrag, GestureEvent, GestureInfo, Kinds, PinchPhase, EDGE_BACK_W, LONG_PRESS_MS};
 use crate::native::{NativeInfo, NativeSlot};
 use crate::plugin::{Haptic, Host, PluginCall, NATIVE_DESTROY_MS, OP_DESTROY, OP_PROPS};
 use serde_json::{json, Value};
@@ -33,6 +33,12 @@ const SPRING_W: f32 = 0.02;
 /// The bounce is at rest within this distance (points) and speed (points per ms) of the edge.
 const SPRING_REST_POS: f32 = 0.25;
 const SPRING_REST_V: f32 = 0.01;
+/// A back drag the app follows (`Update` returned true) commits when its progress, projected this many
+/// ms ahead at the release speed, reaches `BACK_COMMIT` of the width.
+const BACK_PROJECT_MS: f32 = 150.0;
+const BACK_COMMIT: f32 = 0.5;
+/// An app that does not follow the drag commits it after this much travel (points), as the iOS edge swipe always did.
+const BACK_LEGACY_PT: f32 = 60.0;
 
 pub struct Frame<A> {
     pub cmds: Vec<DrawCmd>,
@@ -73,6 +79,9 @@ enum Claim {
     /// A second finger started a pinch on a `PINCH` region (`Runtime::pinch` holds the numbers). When
     /// the pinch ends the sequence stays here, inert, until the first finger lifts.
     Pinch,
+    /// The interactive swipe back (`App::back_drag`): the touch began at the left screen edge and moved
+    /// right. `follow`: the app moved something for an `Update`, so the commit rule is progress-based.
+    Back { follow: bool },
 }
 
 /// Two fingers on a `PINCH` region: what `GestureEvent::Pinch` is computed from.
@@ -145,6 +154,10 @@ enum Rival {
 ///    release) and the area keeps the sequence, locked to its axis, even if the finger turns.
 /// 3. If no area scrolls that way and the touch began on empty space of an app that handles swipes,
 ///    the **swipe** claims it.
+/// 1b. Before rule 2: a touch that began within `EDGE_BACK_W` of the left screen edge, in an app whose
+///    `back()` is Some, **claims** the sequence on the first move past the slop that is mostly
+///    rightward (the swipe back). Every later move is `App::back_drag(Update(p))`; the lift is
+///    `Commit` or `Cancel`. A first move that is mostly vertical leaves the touch to rule 2.
 /// 4. Otherwise the sequence stays open and is decided again on every move; an open sequence that
 ///    ends on the widget it began on is still a tap (a button inside a list that cannot scroll, or
 ///    along the other axis, stays pressable even if the finger wobbles more than the slop).
@@ -159,6 +172,9 @@ struct Drag<A> {
     long: Option<LongCand<A>>,
     /// The touch began on empty space: the **swipe** candidate.
     swipe: bool,
+    /// The touch began within `EDGE_BACK_W` of the left screen edge and the app can go back: the
+    /// **edge-back** candidate, which wins over scroll and tap on the first rightward move.
+    edge: bool,
     /// Areas this touch caught while they were moving: held where they are while the finger is
     /// down, released (to coast on or bounce back) when it lifts without scrolling them.
     caught: Vec<String>,
@@ -1032,6 +1048,9 @@ impl<A: App> Runtime<A> {
                         Claim::Drag(id) => {
                             self.gesture(&id, GestureEvent::DragEnd { x: d.current.0, y: d.current.1, vx: 0.0, vy: 0.0 });
                         }
+                        Claim::Back { .. } => {
+                            self.back_drag(BackDrag::Cancel { v: 0.0 });
+                        }
                         _ => {}
                     }
                 }
@@ -1083,7 +1102,8 @@ impl<A: App> Runtime<A> {
                     None => Claim::Open,
                 };
                 let rivals = rivals.into_iter().map(|(r, _)| r).collect();
-                self.drag = Some(Drag { start: (x, y), current: (x, y), tap, rivals, long, swipe, caught, claim, samples: vec![(now, x, y)] });
+                let edge = x < EDGE_BACK_W && grab.is_none() && self.app.back().is_some();
+                self.drag = Some(Drag { start: (x, y), current: (x, y), tap, rivals, long, swipe, edge, caught, claim, samples: vec![(now, x, y)] });
                 if let Some(id) = grab {
                     self.gesture(&id, GestureEvent::DragStart { x, y });
                     return true;
@@ -1104,6 +1124,9 @@ impl<A: App> Runtime<A> {
                 let mut did = false;
                 if matches!(d.claim, Claim::Open) {
                     d.claim = self.decide(&d, slop);
+                    if matches!(d.claim, Claim::Open) && moved > slop {
+                        d.edge = false; // the first move past the slop was not toward the right: no back drag for this touch
+                    }
                     if let Claim::Drag(id) = &d.claim {
                         did |= self.gesture(id, GestureEvent::DragStart { x: d.start.0, y: d.start.1 });
                     }
@@ -1129,6 +1152,17 @@ impl<A: App> Runtime<A> {
                         d.samples.push((now, x, y));
                         d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
                         scrolled = self.gesture(id, GestureEvent::DragMove { x, y, dx: x - d.start.0, dy: y - d.start.1 });
+                    }
+                    Claim::Back { .. } => {
+                        d.samples.push((now, x, y));
+                        d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
+                        d.tap = None;
+                        d.long = None;
+                        let followed = self.back_drag(BackDrag::Update(self.back_progress(d.start.0, x)));
+                        if let Claim::Back { follow } = &mut d.claim {
+                            *follow |= followed;
+                        }
+                        scrolled = followed;
                     }
                     _ => {}
                 }
@@ -1156,6 +1190,17 @@ impl<A: App> Runtime<A> {
                         return true;
                     }
                     Claim::Pinch => return true,
+                    Claim::Back { follow } => {
+                        let (vx, _) = release_speed(&d.samples, self.now(), x, y);
+                        let (p, v) = (self.back_progress(d.start.0, x), vx / self.width.max(1.0));
+                        let (dx, dy) = (x - d.start.0, y - d.start.1);
+                        let commit = if *follow { p + v * BACK_PROJECT_MS >= BACK_COMMIT } else { dx > BACK_LEGACY_PT && dx > dy.abs() };
+                        self.back_drag(if commit { BackDrag::Commit { v } } else { BackDrag::Cancel { v } });
+                        for id in &d.caught {
+                            self.release_scroll(id, 0.0);
+                        }
+                        return true;
+                    }
                     _ => {}
                 }
                 if let Claim::Scroll(a) = &d.claim {
@@ -1219,6 +1264,9 @@ impl<A: App> Runtime<A> {
                     Claim::Drag(id) => {
                         self.gesture(id, GestureEvent::DragEnd { x: d.current.0, y: d.current.1, vx: 0.0, vy: 0.0 });
                     }
+                    Claim::Back { .. } => {
+                        self.back_drag(BackDrag::Cancel { v: 0.0 });
+                    }
                     _ => {}
                 }
                 for id in &d.caught {
@@ -1227,6 +1275,19 @@ impl<A: App> Runtime<A> {
                 d.tap.is_some() || !matches!(d.claim, Claim::Open)
             }
         }
+    }
+
+    /// How far a back drag has travelled: the finger's distance right of where it began, as a fraction of the width.
+    fn back_progress(&self, start_x: f32, x: f32) -> f32 {
+        ((x - start_x) / self.width.max(1.0)).clamp(0.0, 1.0)
+    }
+
+    /// Delivers a back-drag event to the app. True if the app moved something.
+    fn back_drag(&mut self, event: BackDrag) -> bool {
+        let mut cx = self.cx();
+        let did = self.app.back_drag(event, &mut cx);
+        self.end_cx(cx);
+        did
     }
 
     /// Fires the long press if it is due: the finger is down on a candidate, nothing has claimed the
@@ -1291,6 +1352,9 @@ impl<A: App> Runtime<A> {
             return Claim::Open;
         }
         let axis = if dy.abs() >= dx.abs() { Axis::Vertical } else { Axis::Horizontal };
+        if d.edge && dx > 0.0 && dx > dy.abs() {
+            return Claim::Back { follow: false };
+        }
         for rival in &d.rivals {
             match rival {
                 Rival::Drag(id) => return Claim::Drag(id.clone()),

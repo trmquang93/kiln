@@ -1,7 +1,7 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
 use crate::draw::{Dir, Edit, ImageAsset, Input};
-use crate::gesture::GestureEvent;
+use crate::gesture::{BackDrag, GestureEvent};
 use crate::plugin::{PluginCall, PluginEvent, Plugins, Token};
 use crate::text::FontSource;
 use crate::ui::Ui;
@@ -104,6 +104,23 @@ pub trait App: Send + Sized + 'static {
     /// even when no button for it is on screen.
     fn back(&self) -> Option<Self::Action> {
         None
+    }
+
+    /// The interactive swipe back: a finger that went down within `EDGE_BACK_W` of the left screen edge
+    /// (while `back()` is Some) and moved right claims the touch and arrives here as `Update(p)`, then
+    /// `Commit` or `Cancel` (see `BackDrag`). An app that draws a `Nav` forwards it, so the top screen
+    /// follows the finger: `fn back_drag(&mut self, e: BackDrag, cx: &mut Cx) -> bool { self.nav.back_drag(e, cx) }`.
+    /// Return true if something moved. The default changes nothing while dragging and, once the finger
+    /// has travelled 60 pt, runs `back()` on release (what the iOS edge swipe always did), so an app
+    /// that ignores this keeps working.
+    fn back_drag(&mut self, event: BackDrag, cx: &mut Cx) -> bool {
+        match (event, self.back()) {
+            (BackDrag::Commit { .. }, Some(a)) => {
+                self.update(a, cx);
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Name of the current screen, for `describe()`.
