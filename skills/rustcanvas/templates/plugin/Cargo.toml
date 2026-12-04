@@ -8,7 +8,7 @@ repository = "https://github.com/__OWNER__/__NAME__"
 readme = "README.md"
 keywords = ["rustcanvas", "plugin"]
 # Keep the Swift and Kotlin halves in the crate: `rustcanvas plugin add <crate>` reads rustcanvas-plugin.toml from the published package.
-include = ["src/**", "tests/**", "rustcanvas-plugin.toml", "README.md", "Package.swift", "ios/**", "android/**", "Cargo.toml"]
+include = ["src/**", "tests/**", "rustcanvas-plugin.toml", "README.md", "Package.swift", "ios/**", "android/**", "Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"]
 
 [dependencies]
 rustcanvas = { version = "__RUSTCANVAS_VERSION__", path = "__RUSTCANVAS_PATH__" }

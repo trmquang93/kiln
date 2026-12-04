@@ -1,0 +1,19 @@
+
+// ---- appended by scripts/mirror-kits.sh: the licence in the published pom ----------------------------------------------------
+afterEvaluate {
+    extensions.configure<PublishingExtension>("publishing") {
+        publications.withType<MavenPublication>().configureEach {
+            pom {
+                name.set("RustCanvasPluginKit-Android")
+                description.set("Native (Kotlin) side of RustCanvas's plugin channel.")
+                url.set("https://github.com/trmquang93/rustcanvas")
+                licenses {
+                    license { name.set("MIT License"); url.set("https://opensource.org/licenses/MIT") }
+                    license { name.set("Apache License, Version 2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0.txt") }
+                }
+                developers { developer { name.set("Quang Tran") } }
+                scm { url.set("https://github.com/trmquang93/rustcanvas") }
+            }
+        }
+    }
+}

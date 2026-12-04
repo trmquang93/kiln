@@ -314,9 +314,18 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
         ".github/workflows/release.yml",
         ".gitignore",
         "README.md",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
     ] {
         assert!(dest.join(f).is_file(), "missing {f}");
     }
+    // both licences are scaffolded and the manifest names them; the MIT holder is the plugin owner, the Apache text is the root's
+    assert!(read(dest.join("Cargo.toml")).contains("license = \"MIT OR Apache-2.0\""));
+    assert!(read(dest.join("LICENSE-MIT")).contains("Copyright (c) "));
+    assert_eq!(
+        read(dest.join("LICENSE-APACHE")),
+        read(rustcanvas_root().join("LICENSE-APACHE"))
+    );
     let left = Command::new("grep")
         .args(["-rlE", "__[A-Z_]+__"])
         .arg(&dest)
@@ -1337,4 +1346,27 @@ fn publish_github_resume_after_an_injected_failure_publishes_each_half_once() {
         assert_eq!(p.remote_tags().trim(), "v0.1.1", "{fail_at}");
         let _ = std::fs::remove_dir_all(&p.root);
     }
+}
+
+/// The licence files the crates ship (a crate package holds only files inside its own folder) are copies of the root's:
+/// edit the root `LICENSE-*` and copy it over the others.
+#[test]
+fn licence_copies_match_the_root() {
+    let root = rustcanvas_root();
+    for f in ["LICENSE-MIT", "LICENSE-APACHE"] {
+        let want = read(root.join(f));
+        assert!(want.contains(if f == "LICENSE-MIT" { "Copyright (c) 2026 Quang Tran" } else { "Apache License" }));
+        for dir in ["rustcanvas", "tools/rustcanvas-cli", "plugins/rustcanvas-webview"] {
+            assert_eq!(read(root.join(dir).join(f)), want, "{dir}/{f} differs from the root {f}");
+        }
+    }
+    // the template's MIT file is the root's with the holder as the placeholder
+    assert_eq!(
+        read(root.join("skills/rustcanvas/templates/plugin/LICENSE-MIT")),
+        read(root.join("LICENSE-MIT")).replace("2026 Quang Tran", "__OWNER__")
+    );
+    assert_eq!(
+        read(root.join("skills/rustcanvas/templates/plugin/LICENSE-APACHE")),
+        read(root.join("LICENSE-APACHE"))
+    );
 }
