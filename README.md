@@ -1,5 +1,7 @@
 # RustCanvas
 
+[![CI](https://github.com/trmquang93/rustcanvas/actions/workflows/ci.yml/badge.svg)](https://github.com/trmquang93/rustcanvas/actions/workflows/ci.yml)
+
 **An app framework where AI agents do the development and humans only verify the shipped result.** Write the whole app
 in Rust: state, layout, input, animation and drawing. Each platform host is **one canvas view** (about 120 lines of
 Swift / Kotlin, no app logic). Think React Native's "write once", but the UI is drawn by Rust, so iOS and Android are
