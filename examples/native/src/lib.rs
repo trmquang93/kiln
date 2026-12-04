@@ -1,4 +1,4 @@
-//! A real native view on screen: a web view (`rustcanvas-webview`) placed by `ui.widget`, in a scrolling page, with a
+//! A real native view on screen: a web view (`webview`, the Rust half of the community plugin `rustcanvas-webview`) placed by `ui.widget`, in a scrolling page, with a
 //! text field (the keyboard), a pushed screen (navigation) and a counter that only the web view can change.
 //!
 //! This is the phase-3 device app of the native widgets (`docs/plugins.md`, "Plugins with a native widget"):
@@ -9,12 +9,15 @@
 //!   view reached the app as an event that changed app state;
 //! * scroll, push / pop, the keyboard and rotation all move the slot, and the view follows.
 //!
-//! Hand-wired: the plugin is listed in `plugins()` and, on a device, in `rustcanvas-plugins.toml` (`rustcanvas plugin add`
-//! writes both once the widget template lands).
+//! The Rust half of the plugin is the in-example module `webview` (a copy of the community plugin `rustcanvas-webview`,
+//! github.com/trmquang93/rustcanvas-webview). On a device, `bench/scripts/make-rustcanvas-host.sh native` replaces it with
+//! the real plugin (Rust + Swift + Kotlin) through `rustcanvas plugin add`.
 use rustcanvas::layout::{column, item, row};
 use rustcanvas::{App, ButtonKind, Cx, Env, Input, Nav, PluginEvent, Plugins, Ui};
-use rustcanvas_webview::{Web, WebEvent};
 use serde_json::{json, Value};
+use webview::{Web, WebEvent};
+
+pub mod webview;
 
 /// The page the web view shows: a red frame (the alignment probe; its radius is the slot's, 12, so the frame
 /// stays even where the slot clips the view's corners) and one button that posts a message.
@@ -123,7 +126,7 @@ impl App for NativeApp {
     }
 
     fn plugins() -> Plugins {
-        Plugins::builtin().with(rustcanvas_webview::Webview::new())
+        Plugins::builtin().with(webview::Webview::new())
         // rustcanvas:plugins
     }
 

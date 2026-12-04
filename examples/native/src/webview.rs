@@ -1,4 +1,11 @@
-//! rustcanvas-webview: a web view as a native widget (`ui.widget(&Web::new("id").html(..), rect)`).
+//! The Rust half of a web view widget plugin, kept inside this example so it needs nothing outside the repository.
+//!
+//! This is a copy of `src/lib.rs` of the community plugin `rustcanvas-webview` (github.com/trmquang93/rustcanvas-webview,
+//! the reference widget plugin). The framework ships no first-party widget; the copy is here so the `NativeLayer` tests
+//! of this example run headless. On a device, `bench/scripts/make-rustcanvas-host.sh native` swaps it for the real plugin
+//! (Rust + Swift + Kotlin) with `rustcanvas plugin add`.
+//!
+//! A web view as a native widget (`ui.widget(&Web::new("id").html(..), rect)`).
 //!
 //! * Rust draws a placeholder and registers the slot; the host puts a `WKWebView` / `android.webkit.WebView` at it.
 //! * The page tells the app things with `window.rustcanvas.postMessage(<json value>)`; the app hears `WebEvent::Message`.

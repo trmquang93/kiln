@@ -1528,11 +1528,7 @@ fn licence_copies_match_the_root() {
         } else {
             "Apache License"
         }));
-        for dir in [
-            "rustcanvas",
-            "tools/rustcanvas-cli",
-            "plugins/rustcanvas-webview",
-        ] {
+        for dir in ["rustcanvas", "tools/rustcanvas-cli"] {
             assert_eq!(
                 read(root.join(dir).join(f)),
                 want,
