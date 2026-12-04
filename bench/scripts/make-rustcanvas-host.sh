@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Builds the rustcanvas host project (iOS + Android) for one example crate, outside the repo.
-#   make-rustcanvas-host.sh <todo|game2048|counter|gestures|plugin_demo|native_widget|native> [dest-root]   (default: /tmp/rustcanvas-bench)
+#   make-rustcanvas-host.sh <todo|game2048|counter|gestures|sprites|plugin_demo|native_widget|native> [dest-root]   (default: /tmp/rustcanvas-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
 # repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/rustcanvas/templates/ (shared with the scaffold).
 # In-place sed that works with both BSD (macOS) and GNU (Linux) sed: `sed -i ''` is BSD-only. Last argument is the file.
 sedi() { local f="${!#}" t; t="$(mktemp)" && sed "${@:1:$#-1}" "$f" > "$t" && cat "$t" > "$f"; local rc=$?; rm -f "$t"; return $rc; }
 set -euo pipefail
 EX="${1:-}"   # the folder under examples/ (the crate is named like it, except `native`, which is the crate `native_app`)
-CRATE="${1:?usage: make-rustcanvas-host.sh <todo|game2048|counter|gestures|plugin_demo|native_widget|native> [dest-root]}"
+CRATE="${1:?usage: make-rustcanvas-host.sh <todo|game2048|counter|gestures|sprites|plugin_demo|native_widget|native> [dest-root]}"
 ROOT="${2:-/tmp/rustcanvas-bench}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 TEMPLATE="$REPO/skills/rustcanvas/templates"
@@ -16,6 +16,7 @@ case "$CRATE" in
   game2048) NAME=RustCanvasGame ;;
   counter) NAME=RustCanvasCounter ;;
   gestures) NAME=RustCanvasGestures ;;
+  sprites) NAME=RustCanvasSprites ;;
   plugin_demo) NAME=RustCanvasPluginDemo ;;
   native_widget) NAME=RustCanvasNativeWidget ;;
   native) NAME=RustCanvasNative; CRATE=native_app ;;

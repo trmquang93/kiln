@@ -30,7 +30,9 @@ pub mod ui;
 
 pub use a11y::{A11yNode, Live, Role};
 pub use app::{App, Cx, Env};
-pub use draw::{Argb, Dir, DrawCmd, Edit, ImageAsset, Input, Key, Phase, TextAlign};
+pub use draw::{
+    host_images, Argb, AtlasAsset, Dir, DrawCmd, Edit, ImageAsset, Input, Key, Phase, TextAlign,
+};
 pub use geom::{Edges, Insets, Rect, Stack};
 pub use gesture::{BackDrag, GestureEvent, Kinds, PinchPhase, EDGE_BACK_W};
 pub use native::{NativeInfo, NativeSlot, Touch, Widget};
@@ -39,7 +41,7 @@ pub use plugin::{Haptic, NativeDecl, Plugin, PluginCall, PluginEvent, Plugins, R
 pub use runtime::Runtime;
 pub use select::{Caret, SelOp, SelectableInfo, Selection};
 pub use text::{FontSource, TextEngine};
-pub use ui::{Axis, ButtonKind, Target, Ui};
+pub use ui::{Axis, ButtonKind, SpriteOpts, Target, Ui};
 
 /// Generates the Swift/Kotlin API for an `App` through UniFFI. Use once, in the app's cdylib crate
 /// (which needs `uniffi` as a dependency). Hosts get `UiApp` plus the draw/input types.
@@ -146,6 +148,31 @@ macro_rules! host {
                     w: f32,
                     h: f32,
                     tint: u32,
+                },
+                /// An image in its own colors: crop `src` (pixels x, y, w, h; empty = whole image), flip, then
+                /// rotate `rot` radians clockwise around (`px`, `py`) (fractions of the rect), `tint` multiplies.
+                Sprite {
+                    name: String,
+                    x: f32,
+                    y: f32,
+                    w: f32,
+                    h: f32,
+                    src: Option<Vec<f32>>,
+                    rot: f32,
+                    px: f32,
+                    py: f32,
+                    flip_x: bool,
+                    flip_y: bool,
+                    tint: u32,
+                },
+                /// A line with round caps, `width` points thick.
+                Line {
+                    x1: f32,
+                    y1: f32,
+                    x2: f32,
+                    y2: f32,
+                    width: f32,
+                    color: u32,
                 },
                 /// Clip everything up to the matching `PopClip` to this rect (they nest).
                 PushClip {
@@ -303,6 +330,48 @@ macro_rules! host {
                         w,
                         h,
                         tint,
+                    },
+                    $crate::DrawCmd::Sprite {
+                        name,
+                        x,
+                        y,
+                        w,
+                        h,
+                        src,
+                        rot,
+                        px,
+                        py,
+                        flip_x,
+                        flip_y,
+                        tint,
+                    } => DrawCmd::Sprite {
+                        name,
+                        x,
+                        y,
+                        w,
+                        h,
+                        src: src.map(|s| s.to_vec()),
+                        rot,
+                        px,
+                        py,
+                        flip_x,
+                        flip_y,
+                        tint,
+                    },
+                    $crate::DrawCmd::Line {
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        width,
+                        color,
+                    } => DrawCmd::Line {
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        width,
+                        color,
                     },
                     $crate::DrawCmd::PushClip { x, y, w, h } => DrawCmd::PushClip { x, y, w, h },
                     $crate::DrawCmd::PopClip => DrawCmd::PopClip,
@@ -477,15 +546,19 @@ macro_rules! host {
                         .collect()
                 }
 
-                /// Bundled PNG images: decode once, keep by name.
+                /// Bundled PNG images and atlases: decode once, keep by name (a sprite naming an atlas frame already
+                /// arrives in `scene()` as its atlas's name plus the frame's `src`).
                 pub fn images(&self) -> Vec<ImageAsset> {
-                    <$app as $crate::App>::images()
-                        .into_iter()
-                        .map(|i| ImageAsset {
-                            name: i.name,
-                            png: i.png,
-                        })
-                        .collect()
+                    $crate::host_images(
+                        <$app as $crate::App>::images(),
+                        <$app as $crate::App>::atlases(),
+                    )
+                    .into_iter()
+                    .map(|i| ImageAsset {
+                        name: i.name,
+                        png: i.png,
+                    })
+                    .collect()
                 }
 
                 /// For the host's system bars.

@@ -14,8 +14,8 @@ use crate::text::{FontSource, TextEngine};
 use std::collections::HashMap;
 use std::sync::Arc;
 use tiny_skia::{
-    FillRule, FilterQuality, Mask, Paint, PathBuilder, Pixmap, PixmapPaint, Rect as SkRect,
-    Transform,
+    FillRule, FilterQuality, IntRect, LineCap, Mask, Paint, PathBuilder, Pattern, Pixmap,
+    PixmapPaint, Rect as SkRect, SpreadMode, Stroke, Transform,
 };
 
 /// Largest output side in pixels, so a typo like `screenshot x.png 500` cannot allocate gigabytes.
@@ -82,6 +82,7 @@ pub fn render(
         clips: Vec::new(),
         fonts,
         icons: decode_images(images),
+        crops: HashMap::new(),
     };
     for cmd in cmds {
         canvas.draw(cmd);
@@ -154,6 +155,8 @@ struct Canvas {
     clips: Vec<Option<Mask>>,
     fonts: Fonts,
     icons: HashMap<String, Pixmap>,
+    /// Cropped sprites, by image name and pixel rect, so a sub-rect is cut once.
+    crops: HashMap<(String, [u32; 4]), Pixmap>,
 }
 
 fn color(argb: Argb) -> tiny_skia::Color {
@@ -263,6 +266,57 @@ impl Canvas {
                 h,
                 tint,
             } => self.image(name, x * s, y * s, w * s, h * s, *tint),
+            DrawCmd::Sprite {
+                name,
+                x,
+                y,
+                w,
+                h,
+                src,
+                rot,
+                px,
+                py,
+                flip_x,
+                flip_y,
+                tint,
+            } => self.sprite(
+                name,
+                (x * s, y * s, w * s, h * s),
+                *src,
+                (*rot, *px, *py),
+                (*flip_x, *flip_y),
+                *tint,
+            ),
+            DrawCmd::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width,
+                color: c,
+            } => {
+                let mut pb = PathBuilder::new();
+                pb.move_to(x1 * s, y1 * s);
+                // A zero-length segment still shows its round caps as a dot.
+                pb.line_to(x2 * s + f32::from(x1 == x2 && y1 == y2) * 0.001, y2 * s);
+                if let Some(path) = pb.finish() {
+                    let mut paint = Paint::default();
+                    paint.set_color(color(*c));
+                    paint.anti_alias = true;
+                    let stroke = Stroke {
+                        width: width * s,
+                        line_cap: LineCap::Round,
+                        ..Stroke::default()
+                    };
+                    self.pixmap.stroke_path(
+                        &path,
+                        &paint,
+                        &stroke,
+                        Transform::identity(),
+                        self.clips.last().and_then(|m| m.as_ref()),
+                    );
+                }
+            }
             DrawCmd::Text {
                 text,
                 x,
@@ -322,6 +376,96 @@ impl Canvas {
             ts,
             self.clips.last().and_then(|m| m.as_ref()),
         );
+    }
+
+    /// An image in its own colors: crop `src`, scale into `dst` (x, y, w, h), flip, rotate `rot` degrees
+    /// clockwise around the pivot (fractions of `dst`), multiply by `tint`. Pixel units.
+    fn sprite(
+        &mut self,
+        name: &str,
+        dst: (f32, f32, f32, f32),
+        src: Option<[f32; 4]>,
+        (rot, px, py): (f32, f32, f32),
+        (flip_x, flip_y): (bool, bool),
+        tint: Argb,
+    ) {
+        let (x, y, w, h) = dst;
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let Some(full) = self.icons.get(name) else {
+            return;
+        };
+        let key = src.map(|r| r.map(|v| v.round().max(0.0) as u32));
+        if let Some(k) = key {
+            if let std::collections::hash_map::Entry::Vacant(slot) =
+                self.crops.entry((name.to_string(), k))
+            {
+                let Some(crop) = IntRect::from_xywh(k[0] as i32, k[1] as i32, k[2], k[3])
+                    .and_then(|r| full.clone_rect(r))
+                else {
+                    return;
+                };
+                slot.insert(crop);
+            }
+        }
+        let base = match key {
+            Some(k) => &self.crops[&(name.to_string(), k)],
+            None => full,
+        };
+        let mut tinted;
+        let pixmap = if tint == 0xFFFF_FFFF {
+            base
+        } else {
+            tinted = base.clone();
+            let (tr, tg, tb, ta) = (
+                (tint >> 16) & 0xFF,
+                (tint >> 8) & 0xFF,
+                tint & 0xFF,
+                tint >> 24,
+            );
+            for px in tinted.pixels_mut() {
+                let m = |c: u8, t: u32| (c as u32 * t * ta / (255 * 255)) as u8;
+                let a = (px.alpha() as u32 * ta / 255) as u8;
+                *px = tiny_skia::PremultipliedColorU8::from_rgba(
+                    m(px.red(), tr).min(a),
+                    m(px.green(), tg).min(a),
+                    m(px.blue(), tb).min(a),
+                    a,
+                )
+                .unwrap_or(*px);
+            }
+            &tinted
+        };
+        let (sw, sh) = (pixmap.width() as f32, pixmap.height() as f32);
+        let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+        let (fx, fy) = (
+            if flip_x { -1.0 } else { 1.0 },
+            if flip_y { -1.0 } else { 1.0 },
+        );
+        // Applied right to left: scale the crop into the box, flip around its center, rotate around the pivot.
+        let ts = Transform::from_rotate_at(rot.to_degrees(), x + px * w, y + py * h)
+            .pre_translate(cx, cy)
+            .pre_scale(fx, fy)
+            .pre_translate(-cx, -cy)
+            .pre_translate(x, y)
+            .pre_scale(w / sw, h / sh);
+        let Some(rect) = SkRect::from_xywh(0.0, 0.0, sw, sh) else {
+            return;
+        };
+        let paint = Paint {
+            shader: Pattern::new(
+                pixmap.as_ref(),
+                SpreadMode::Pad,
+                FilterQuality::Bilinear,
+                1.0,
+                Transform::identity(),
+            ),
+            anti_alias: true,
+            ..Paint::default()
+        };
+        self.pixmap
+            .fill_rect(rect, &paint, ts, self.clips.last().and_then(|m| m.as_ref()));
     }
 
     /// One line of text in the box, anchored like the hosts do: horizontally by `align`, the line
@@ -430,7 +574,7 @@ impl<A: App> Runtime<A> {
         };
         render(
             &frame.cmds,
-            &A::images(),
+            &crate::draw::host_images(A::images(), A::atlases()),
             fonts,
             self.width,
             self.height,
@@ -839,6 +983,194 @@ mod tests {
             .err()
             .unwrap()
             .contains("cannot read font folder"));
+    }
+
+    /// A 4x2 PNG: left half pure red, right half pure blue (all opaque).
+    fn two_color_png() -> Vec<u8> {
+        let mut p = Pixmap::new(4, 2).unwrap();
+        for (i, px) in p.pixels_mut().iter_mut().enumerate() {
+            *px = if i % 4 < 2 {
+                tiny_skia::PremultipliedColorU8::from_rgba(255, 0, 0, 255).unwrap()
+            } else {
+                tiny_skia::PremultipliedColorU8::from_rgba(0, 0, 255, 255).unwrap()
+            };
+        }
+        p.encode_png().unwrap()
+    }
+
+    fn two_color() -> [ImageAsset; 1] {
+        [ImageAsset {
+            name: "rb".into(),
+            png: two_color_png(),
+        }]
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sprite(x: f32, y: f32, w: f32, h: f32, f: impl FnOnce(&mut DrawCmd)) -> DrawCmd {
+        let mut c = DrawCmd::Sprite {
+            name: "rb".into(),
+            x,
+            y,
+            w,
+            h,
+            src: None,
+            rot: 0.0,
+            px: 0.5,
+            py: 0.5,
+            flip_x: false,
+            flip_y: false,
+            tint: 0xFFFF_FFFF,
+        };
+        f(&mut c);
+        c
+    }
+
+    const RED_PX: [u8; 4] = [255, 0, 0, 255];
+    const BLUE_PX: [u8; 4] = [0, 0, 255, 255];
+
+    #[test]
+    fn sprite_keeps_its_own_colours() {
+        let img = render1(
+            &[sprite(0.0, 0.0, 20.0, 10.0, |_| {})],
+            &two_color(),
+            20.0,
+            10.0,
+            1.0,
+        );
+        assert_eq!(img.pixel(3, 5), RED_PX, "left half keeps its red");
+        assert_eq!(img.pixel(16, 5), BLUE_PX, "right half keeps its blue");
+    }
+
+    #[test]
+    fn sprite_rotated_90_swaps_axes() {
+        // 20x10 box centered in a 20x20 view; a clockwise quarter turn puts the left (red) end on top.
+        let cmd = sprite(0.0, 5.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { rot, .. } = c {
+                *rot = std::f32::consts::FRAC_PI_2;
+            }
+        });
+        let img = render1(&[cmd], &two_color(), 20.0, 20.0, 1.0);
+        assert_eq!(img.pixel(10, 3), RED_PX, "red end is now on top");
+        assert_eq!(img.pixel(10, 16), BLUE_PX, "blue end is now at the bottom");
+        assert_eq!(img.pixel(2, 10), WHITE, "the old wide extent is empty");
+        assert_eq!(img.pixel(17, 10), WHITE);
+    }
+
+    #[test]
+    fn sprite_flip_x_mirrors() {
+        let cmd = sprite(0.0, 0.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { flip_x, .. } = c {
+                *flip_x = true;
+            }
+        });
+        let img = render1(&[cmd], &two_color(), 20.0, 10.0, 1.0);
+        assert_eq!(img.pixel(3, 5), BLUE_PX);
+        assert_eq!(img.pixel(16, 5), RED_PX);
+        let cmd = sprite(0.0, 0.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { flip_y, .. } = c {
+                *flip_y = true;
+            }
+        });
+        let img = render1(&[cmd], &two_color(), 20.0, 10.0, 1.0);
+        assert_eq!(
+            img.pixel(3, 5),
+            RED_PX,
+            "flip_y leaves a left/right split alone"
+        );
+    }
+
+    #[test]
+    fn sprite_src_crops() {
+        // Only the right half (x 2..4 of the 4x2 PNG) fills the whole box: all blue, no red.
+        let cmd = sprite(0.0, 0.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { src, .. } = c {
+                *src = Some([2.0, 0.0, 2.0, 2.0]);
+            }
+        });
+        let img = render1(&[cmd], &two_color(), 20.0, 10.0, 1.0);
+        assert_eq!(img.pixel(1, 5), BLUE_PX);
+        assert_eq!(img.pixel(18, 5), BLUE_PX);
+    }
+
+    #[test]
+    fn sprite_tint_halves_alpha() {
+        let cmd = sprite(0.0, 0.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { tint, .. } = c {
+                *tint = 0x80FF_FFFF;
+            }
+        });
+        let img = render1(&[cmd], &two_color(), 20.0, 10.0, 1.0);
+        let [r, g, b, _] = img.pixel(3, 5);
+        // Half red over white: red channel stays high, green/blue come up to about half.
+        assert!(
+            r >= 250 && (120..=135).contains(&g) && (120..=135).contains(&b),
+            "{r},{g},{b}"
+        );
+        // A channel tint multiplies: a green-only tint removes the red.
+        let cmd = sprite(0.0, 0.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { tint, .. } = c {
+                *tint = 0xFF00_FF00;
+            }
+        });
+        let img = render1(&[cmd], &two_color(), 20.0, 10.0, 1.0);
+        assert_eq!(img.pixel(3, 5), [0, 0, 0, 255], "red x green = black");
+    }
+
+    #[test]
+    fn sprite_respects_clips_and_missing_names() {
+        let clip = DrawCmd::PushClip {
+            x: 0.0,
+            y: 0.0,
+            w: 10.0,
+            h: 10.0,
+        };
+        let img = render1(
+            &[clip, sprite(0.0, 0.0, 20.0, 10.0, |_| {}), DrawCmd::PopClip],
+            &two_color(),
+            20.0,
+            10.0,
+            1.0,
+        );
+        assert_eq!(img.pixel(3, 5), RED_PX);
+        assert_eq!(img.pixel(16, 5), WHITE, "outside the clip stays untouched");
+        let missing = sprite(0.0, 0.0, 20.0, 10.0, |c| {
+            if let DrawCmd::Sprite { name, .. } = c {
+                *name = "nope".into();
+            }
+        });
+        assert_eq!(
+            ink(&render1(&[missing], &two_color(), 20.0, 10.0, 1.0)),
+            None
+        );
+    }
+
+    #[test]
+    fn line_has_round_caps_and_the_given_width() {
+        let line = DrawCmd::Line {
+            x1: 10.0,
+            y1: 10.0,
+            x2: 40.0,
+            y2: 10.0,
+            width: 8.0,
+            color: RED,
+        };
+        let img = render1(&[line], &[], 50.0, 20.0, 1.0);
+        assert_eq!(img.pixel(25, 10), RED_PX, "on the line");
+        assert_eq!(img.pixel(25, 7), RED_PX, "within half the width");
+        assert_eq!(img.pixel(25, 4), WHITE, "beyond half the width");
+        assert_eq!(
+            img.pixel(7, 10),
+            RED_PX,
+            "the round cap extends past the start"
+        );
+        assert_eq!(img.pixel(6, 6), WHITE, "a round cap has no square corner");
+        assert_eq!(img.pixel(45, 10), WHITE, "nothing past the end cap");
+        let (x0, y0, x1, y1) = ink(&img).unwrap();
+        assert_eq!(
+            (x0, x1, y0, y1),
+            (6, 43, 6, 13),
+            "ink spans the caps: 10-4 .. 40+4"
+        );
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! What hosts paint and what they forward. This is the whole host contract.
 
+use crate::geom::Rect;
+
 /// Colors are 0xAARRGGBB.
 pub type Argb = u32;
 
@@ -44,6 +46,34 @@ pub enum DrawCmd {
         h: f32,
         tint: Argb,
     },
+    /// A bundled image painted in its own colors. `src` crops the image (pixels: x, y, w, h; `None` = the
+    /// whole image). The crop is scaled into (x, y, w, h), flipped, then rotated by `rot` radians
+    /// (clockwise on screen) around the pivot (`px`, `py`: fractions of the destination rect, 0.5 / 0.5 =
+    /// center). `tint` multiplies each channel and the alpha (0xFFFFFFFF = unchanged, 0x80FFFFFF = half
+    /// transparent). Clips apply to the painted pixels like any draw; hit testing never sees the rotation.
+    Sprite {
+        name: String,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        src: Option<[f32; 4]>,
+        rot: f32,
+        px: f32,
+        py: f32,
+        flip_x: bool,
+        flip_y: bool,
+        tint: Argb,
+    },
+    /// A straight line from (x1, y1) to (x2, y2), `width` points thick, with round caps.
+    Line {
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        width: f32,
+        color: Argb,
+    },
     /// Everything until the matching `PopClip` is painted only inside this rect. Nests (intersects).
     PushClip {
         x: f32,
@@ -54,11 +84,129 @@ pub enum DrawCmd {
     PopClip,
 }
 
+impl DrawCmd {
+    /// The box this command can paint into, rotation and line caps included; `None` for clip commands.
+    pub fn bounds(&self) -> Option<Rect> {
+        match self {
+            DrawCmd::RoundRect { x, y, w, h, .. }
+            | DrawCmd::Text { x, y, w, h, .. }
+            | DrawCmd::Image { x, y, w, h, .. } => Some(Rect::new(*x, *y, *w, *h)),
+            DrawCmd::Sprite {
+                x,
+                y,
+                w,
+                h,
+                rot,
+                px,
+                py,
+                ..
+            } => {
+                if *rot == 0.0 {
+                    return Some(Rect::new(*x, *y, *w, *h));
+                }
+                let (sin, cos) = rot.sin_cos();
+                let (cx, cy) = (x + px * w, y + py * h);
+                let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+                for (cx_, cy_) in [(*x, *y), (x + w, *y), (x + w, y + h), (*x, y + h)] {
+                    let (dx, dy) = (cx_ - cx, cy_ - cy);
+                    let (rx, ry) = (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos);
+                    x0 = x0.min(rx);
+                    y0 = y0.min(ry);
+                    x1 = x1.max(rx);
+                    y1 = y1.max(ry);
+                }
+                Some(Rect::new(x0, y0, x1 - x0, y1 - y0))
+            }
+            DrawCmd::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width,
+                ..
+            } => {
+                let r = width.max(0.0) / 2.0;
+                let (x0, y0) = (x1.min(*x2) - r, y1.min(*y2) - r);
+                Some(Rect::new(
+                    x0,
+                    y0,
+                    x1.max(*x2) + r - x0,
+                    y1.max(*y2) + r - y0,
+                ))
+            }
+            DrawCmd::PushClip { .. } | DrawCmd::PopClip => None,
+        }
+    }
+}
+
 /// A bundled PNG the host decodes once (white glyph on transparent).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImageAsset {
     pub name: String,
     pub png: Vec<u8>,
+}
+
+/// Every PNG a host decodes: the images, then the atlases under their own names (a `Sprite` that names an atlas
+/// frame is rewritten by the runtime to name its atlas and crop to its frame, so hosts know no atlas concept).
+pub fn host_images(images: Vec<ImageAsset>, atlases: Vec<AtlasAsset>) -> Vec<ImageAsset> {
+    images
+        .into_iter()
+        .chain(atlases.into_iter().map(|a| ImageAsset {
+            name: a.name,
+            png: a.png,
+        }))
+        .collect()
+}
+
+/// Frame name -> (atlas name, frame rect in pixels).
+pub(crate) type FrameIndex = std::collections::HashMap<String, (String, [f32; 4])>;
+
+pub(crate) fn frame_index(atlases: &[AtlasAsset]) -> FrameIndex {
+    let mut out = FrameIndex::new();
+    for a in atlases {
+        for (frame, r) in &a.frames {
+            out.insert(frame.clone(), (a.name.clone(), r.map(|v| v as f32)));
+        }
+    }
+    out
+}
+
+/// Points every `Sprite` that names an atlas frame at its atlas: the name becomes the atlas's and `src`
+/// becomes the frame's rect (a `src` the app gave is relative to the frame and cut to it).
+pub(crate) fn resolve_frames(cmds: &mut [DrawCmd], frames: &FrameIndex) {
+    if frames.is_empty() {
+        return;
+    }
+    for c in cmds {
+        let DrawCmd::Sprite { name, src, .. } = c else {
+            continue;
+        };
+        let Some((atlas, f)) = frames.get(name.as_str()) else {
+            continue;
+        };
+        *src = Some(match *src {
+            None => *f,
+            Some([sx, sy, sw, sh]) => {
+                let (sx, sy) = (sx.max(0.0), sy.max(0.0));
+                [
+                    f[0] + sx,
+                    f[1] + sy,
+                    sw.min(f[2] - sx).max(0.0),
+                    sh.min(f[3] - sy).max(0.0),
+                ]
+            }
+        });
+        *name = atlas.clone();
+    }
+}
+
+/// A bundled PNG holding many images: the host decodes it once and each frame is a pixel rect of it
+/// (x, y, w, h). `ui.sprite("<frame name>", r)` draws a frame; frame names are global across atlases.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AtlasAsset {
+    pub name: String,
+    pub png: Vec<u8>,
+    pub frames: Vec<(String, [u32; 4])>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,5 +314,93 @@ impl Dir {
         Dir::ALL
             .into_iter()
             .find(|d| d.name().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite(name: &str, src: Option<[f32; 4]>) -> DrawCmd {
+        DrawCmd::Sprite {
+            name: name.into(),
+            x: 0.0,
+            y: 0.0,
+            w: 10.0,
+            h: 10.0,
+            src,
+            rot: 0.0,
+            px: 0.5,
+            py: 0.5,
+            flip_x: false,
+            flip_y: false,
+            tint: 0xFFFF_FFFF,
+        }
+    }
+
+    fn src_of(c: &DrawCmd) -> (String, Option<[f32; 4]>) {
+        match c {
+            DrawCmd::Sprite { name, src, .. } => (name.clone(), *src),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn atlas_frames_resolve_to_the_atlas_and_a_src_is_relative_to_the_frame() {
+        let atlases = [AtlasAsset {
+            name: "sheet".into(),
+            png: Vec::new(),
+            frames: vec![("a".into(), [10, 20, 30, 40]), ("b".into(), [0, 0, 8, 8])],
+        }];
+        let idx = frame_index(&atlases);
+        let mut cmds = [
+            sprite("a", None),
+            sprite("a", Some([5.0, 5.0, 100.0, 100.0])),
+            sprite("b", None),
+            sprite("plain", None),
+            sprite("plain", Some([1.0, 2.0, 3.0, 4.0])),
+        ];
+        resolve_frames(&mut cmds, &idx);
+        assert_eq!(
+            src_of(&cmds[0]),
+            ("sheet".into(), Some([10.0, 20.0, 30.0, 40.0]))
+        );
+        assert_eq!(
+            src_of(&cmds[1]),
+            ("sheet".into(), Some([15.0, 25.0, 25.0, 35.0])),
+            "offset into the frame, cut to its edge"
+        );
+        assert_eq!(
+            src_of(&cmds[2]),
+            ("sheet".into(), Some([0.0, 0.0, 8.0, 8.0]))
+        );
+        assert_eq!(
+            src_of(&cmds[3]),
+            ("plain".into(), None),
+            "not a frame: untouched"
+        );
+        assert_eq!(
+            src_of(&cmds[4]),
+            ("plain".into(), Some([1.0, 2.0, 3.0, 4.0]))
+        );
+    }
+
+    #[test]
+    fn hosts_decode_atlases_next_to_the_images() {
+        let all = host_images(
+            vec![ImageAsset {
+                name: "icon".into(),
+                png: vec![1],
+            }],
+            vec![AtlasAsset {
+                name: "sheet".into(),
+                png: vec![2],
+                frames: Vec::new(),
+            }],
+        );
+        assert_eq!(
+            all.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+            ["icon", "sheet"]
+        );
     }
 }

@@ -95,9 +95,10 @@ pub(crate) fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
                 clips.pop();
                 continue;
             }
-            DrawCmd::RoundRect { x, y, w, h, .. }
-            | DrawCmd::Text { x, y, w, h, .. }
-            | DrawCmd::Image { x, y, w, h, .. } => Rect::new(*x, *y, *w, *h),
+            other => match other.bounds() {
+                Some(r) => r,
+                None => continue,
+            },
         };
         match clips.last() {
             Some(clip) if clip.intersect(&r).is_none() => {}
@@ -723,5 +724,58 @@ mod tests {
             split_commands("ls; do A\ntype a\\;b"),
             ["ls", " do A", "type a;b"]
         );
+    }
+
+    #[test]
+    fn visible_drops_sprites_and_lines_outside_the_clip_but_keeps_rotated_ones() {
+        let sprite = |x: f32, w: f32, rot: f32, px: f32| DrawCmd::Sprite {
+            name: "a".into(),
+            x,
+            y: 45.0,
+            w,
+            h: 10.0,
+            src: None,
+            rot,
+            px,
+            py: 0.5,
+            flip_x: false,
+            flip_y: false,
+            tint: 0xFFFF_FFFF,
+        };
+        let cmds = [
+            DrawCmd::PushClip {
+                x: 0.0,
+                y: 0.0,
+                w: 100.0,
+                h: 100.0,
+            },
+            sprite(10.0, 20.0, 0.0, 0.5),  // inside
+            sprite(200.0, 20.0, 0.0, 0.5), // outside
+            // Unrotated it starts at the clip's right edge (outside); a quarter turn around its left end
+            // swings it down across x 95..105, so the rotation brings it into the clip.
+            sprite(100.0, 60.0, std::f32::consts::FRAC_PI_2, 0.0),
+            DrawCmd::Line {
+                x1: 300.0,
+                y1: 0.0,
+                x2: 310.0,
+                y2: 10.0,
+                width: 4.0,
+                color: 0xFF00_0000,
+            },
+            DrawCmd::Line {
+                x1: 90.0,
+                y1: 10.0,
+                x2: 150.0,
+                y2: 10.0,
+                width: 4.0,
+                color: 0xFF00_0000,
+            },
+            DrawCmd::PopClip,
+        ];
+        let seen = visible(&cmds);
+        assert_eq!(seen.len(), 3, "{seen:?}");
+        assert_eq!(seen[0], &cmds[1]);
+        assert_eq!(seen[1], &cmds[3]);
+        assert_eq!(seen[2], &cmds[5]);
     }
 }

@@ -1,0 +1,23 @@
+[package]
+name = "sprites"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "sprites"
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "sprites-reflex"
+path = "src/bin/reflex.rs"
+
+[dependencies]
+rustcanvas = { path = "../../rustcanvas" }
+serde_json = { workspace = true }
+uniffi = { workspace = true }
+
+[features]
+# Headless `screenshot` command in the reflex binary. Device builds: `cargo build --no-default-features`.
+default = ["render"]
+render = ["rustcanvas/render"]

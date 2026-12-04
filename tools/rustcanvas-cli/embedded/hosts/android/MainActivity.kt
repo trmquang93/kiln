@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.layout.Box
@@ -38,7 +40,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,6 +58,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import kotlin.math.roundToInt
 import io.github.trmquang93.rustcanvas.plugin.RustCanvasPluginHost
 import io.github.trmquang93.rustcanvas.plugin.RustCanvasSlot
 import uniffi.__CRATE__.A11yLive
@@ -385,6 +390,38 @@ private fun DrawScope.draw(cmd: DrawCmd, d: Float, images: Map<String, ImageBitm
                 )
             }
         }
+        is DrawCmd.Sprite -> images[cmd.name]?.let { image ->
+            // Own colors: crop (src, pixels), scale into the box, flip around its center, rotate around the pivot, tint.
+            val src = cmd.src
+            val sx = src?.get(0)?.roundToInt() ?: 0
+            val sy = src?.get(1)?.roundToInt() ?: 0
+            val sw = src?.get(2)?.roundToInt() ?: image.width
+            val sh = src?.get(3)?.roundToInt() ?: image.height
+            if (sw <= 0 || sh <= 0 || cmd.w <= 0f || cmd.h <= 0f) return@let
+            withTransform({
+                rotate(Math.toDegrees(cmd.rot.toDouble()).toFloat(), pivot = Offset((cmd.x + cmd.px * cmd.w) * d, (cmd.y + cmd.py * cmd.h) * d))
+                scale(if (cmd.flipX) -1f else 1f, if (cmd.flipY) -1f else 1f, pivot = Offset((cmd.x + cmd.w / 2) * d, (cmd.y + cmd.h / 2) * d))
+                translate(cmd.x * d, cmd.y * d)
+                scale(cmd.w * d / sw, cmd.h * d / sh, pivot = Offset.Zero)
+            }) {
+                drawImage(
+                    image,
+                    srcOffset = IntOffset(sx, sy),
+                    srcSize = IntSize(sw, sh),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(sw, sh),
+                    colorFilter = if (cmd.tint == 0xFFFFFFFFu) null else ColorFilter.tint(Color(cmd.tint.toLong() and 0xFFFFFFFFL), BlendMode.Modulate),
+                    filterQuality = FilterQuality.High,
+                )
+            }
+        }
+        is DrawCmd.Line -> drawLine(
+            color = Color(cmd.color.toLong() and 0xFFFFFFFFL),
+            start = Offset(cmd.x1 * d, cmd.y1 * d),
+            end = Offset(cmd.x2 * d, cmd.y2 * d),
+            strokeWidth = cmd.width * d,
+            cap = StrokeCap.Round,
+        )
         is DrawCmd.Text -> drawIntoCanvas { canvas ->
             paint.apply {
                 color = cmd.color.toInt()

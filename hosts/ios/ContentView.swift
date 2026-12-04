@@ -8,6 +8,8 @@ struct ContentView: View {
     @State private var app: UiApp
     /// Rust's bundled PNG icons, decoded once.
     @State private var images: [String: UIImage]
+    /// Cropped copies of those images for `Sprite` commands with a source rect, cut once.
+    private let crops = SpriteCrops()
     /// Bumped when Rust says the scene changed, so the canvas repaints.
     @State private var frame = 0
     /// The touch layer, so a system back swipe can cancel the fingers it took over.
@@ -221,6 +223,28 @@ struct ContentView: View {
             var resolved = ctx.resolve(Image(uiImage: image).renderingMode(.template))
             resolved.shading = .color(Color(argb: tint))
             ctx.draw(resolved, in: CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h)))
+        case let .sprite(name, x, y, w, h, src, rot, px, py, flipX, flipY, tint):
+            // Own colors: crop, scale into the box, flip around its center, rotate around the pivot, tint.
+            guard let image = images[name].flatMap({ crops.image($0, name: name, src: src) }) else { return }
+            var c = ctx
+            let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(w), height: CGFloat(h))
+            let pivot = CGPoint(x: CGFloat(x + px * w), y: CGFloat(y + py * h))
+            c.translateBy(x: pivot.x, y: pivot.y)
+            c.rotate(by: .radians(Double(rot)))
+            c.translateBy(x: -pivot.x, y: -pivot.y)
+            c.translateBy(x: rect.midX, y: rect.midY)
+            c.scaleBy(x: flipX ? -1 : 1, y: flipY ? -1 : 1)
+            c.translateBy(x: -rect.midX, y: -rect.midY)
+            if tint != 0xFFFF_FFFF {
+                c.opacity = Double(tint >> 24) / 255
+                c.addFilter(.colorMultiply(Color(argb: tint | 0xFF00_0000)))
+            }
+            c.draw(Image(uiImage: image).interpolation(.high), in: rect)
+        case let .line(x1, y1, x2, y2, width, color):
+            var path = Path()
+            path.move(to: CGPoint(x: CGFloat(x1), y: CGFloat(y1)))
+            path.addLine(to: CGPoint(x: CGFloat(x2), y: CGFloat(y2)))
+            ctx.stroke(path, with: .color(Color(argb: color)), style: StrokeStyle(lineWidth: CGFloat(width), lineCap: .round))
         case let .text(text, x, y, w, h, size, bold, color, align):
             let label = Text(text)
                 .font(fonts.font(size: CGFloat(size), bold: bold))
@@ -236,6 +260,22 @@ struct ContentView: View {
         case .native:
             break  // a real view, placed by `place(natives:)`; the placeholder was drawn by the commands before it
         }
+    }
+}
+
+/// Cuts the `src` rect (pixels) out of an image once per (name, rect), for `Sprite` commands.
+final class SpriteCrops {
+    private var cache: [String: UIImage] = [:]
+
+    func image(_ image: UIImage, name: String, src: [Float]?) -> UIImage? {
+        guard let src, src.count == 4 else { return image }
+        let key = "\(name)@\(src)"
+        if let hit = cache[key] { return hit }
+        let rect = CGRect(x: CGFloat(src[0].rounded()), y: CGFloat(src[1].rounded()), width: CGFloat(src[2].rounded()), height: CGFloat(src[3].rounded()))
+        guard let cg = image.cgImage?.cropping(to: rect) else { return nil }
+        let crop = UIImage(cgImage: cg, scale: 1, orientation: .up)
+        cache[key] = crop
+        return crop
     }
 }
 
