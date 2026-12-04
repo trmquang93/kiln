@@ -4,10 +4,12 @@
 #      hosts/ios/RustCanvasPluginKit            -> github.com/trmquang93/RustCanvasPluginKit          (main + tag v0.1.0)
 #      hosts/android/rustcanvas-plugin-kit      -> github.com/trmquang93/RustCanvasPluginKit-Android  (main + tag v0.1.0; JitPack builds it on first request)
 #
-# Needs ONE repository secret, KIT_MIRROR_TOKEN: a fine-grained personal access token (or a GitHub App token) with
-# "Contents: read and write" on exactly those two repositories. The workflow's own GITHUB_TOKEN cannot push to other repositories.
-# Create it yourself (Settings > Developer settings > Fine-grained tokens), then:  gh secret set KIT_MIRROR_TOKEN
-# Without the secret the job fails early and says so; nothing is pushed.
+# Auth: one SSH deploy key (write access) per mirror repository, stored as two repository secrets here:
+#   KIT_MIRROR_KEY_IOS      private key of the deploy key on trmquang93/RustCanvasPluginKit
+#   KIT_MIRROR_KEY_ANDROID  private key of the deploy key on trmquang93/RustCanvasPluginKit-Android
+# GitHub allows a deploy key on one repository only, so the keys sit under two ssh Host aliases (IdentitiesOnly) and the
+# script pushes to git@<alias>:trmquang93/<repo>.git. The workflow's own GITHUB_TOKEN cannot push to other repositories.
+# Setup and rotation: docs/plugins.md, "Publishing the kits". Without a secret the job fails early; nothing is pushed.
 name: mirror-kits
 on:
   push:
@@ -26,21 +28,68 @@ concurrency:
 jobs:
   mirror:
     runs-on: ubuntu-latest
+    env:
+      KIT_SSH_DIR: ${{ github.workspace }}/../kit-mirror-ssh   # outside the checkout; removed at the end
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0   # subtree split walks the whole history of each kit folder
-      - name: Mirror the kits
+      - name: Load the deploy keys
         env:
-          KIT_MIRROR_TOKEN: ${{ secrets.KIT_MIRROR_TOKEN }}
-          REF_NAME: ${{ github.ref_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          KEY_IOS: ${{ secrets.KIT_MIRROR_KEY_IOS }}
+          KEY_ANDROID: ${{ secrets.KIT_MIRROR_KEY_ANDROID }}
         run: |
-          if [ -z "$KIT_MIRROR_TOKEN" ]; then
-            echo "::error::secret KIT_MIRROR_TOKEN is not set (push rights to RustCanvasPluginKit and RustCanvasPluginKit-Android); see the header of .github/workflows/mirror-kits.yml"
+          for v in KEY_IOS KEY_ANDROID; do
+            if [ -z "${!v}" ]; then
+              echo "::error::secret KIT_MIRROR_KEY_${v#KEY_} is not set (private half of the write deploy key of the mirror); see docs/plugins.md, Publishing the kits"
+              exit 1
+            fi
+          done
+          umask 077
+          mkdir -p "$KIT_SSH_DIR"
+          printf '%s\n' "$KEY_IOS"     > "$KIT_SSH_DIR/id_ios"
+          printf '%s\n' "$KEY_ANDROID" > "$KIT_SSH_DIR/id_android"
+          # pin github.com's host key (fingerprint published at docs.github.com/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
+          ssh-keyscan -t ed25519 github.com > "$KIT_SSH_DIR/known_hosts" 2>/dev/null
+          fp="$(ssh-keygen -lf "$KIT_SSH_DIR/known_hosts" | awk '{print $2}')"
+          if [ "$fp" != "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" ]; then
+            echo "::error::github.com ed25519 host key fingerprint is $fp, not the published one; refusing"
             exit 1
           fi
+          cat > "$KIT_SSH_DIR/config" <<CFG
+          Host github-kit-ios
+            HostName github.com
+            User git
+            IdentityFile $KIT_SSH_DIR/id_ios
+            IdentitiesOnly yes
+          Host github-kit-android
+            HostName github.com
+            User git
+            IdentityFile $KIT_SSH_DIR/id_android
+            IdentitiesOnly yes
+          Host *
+            UserKnownHostsFile $KIT_SSH_DIR/known_hosts
+            StrictHostKeyChecking yes
+          CFG
+          # each key must authenticate (a bad key or a missing deploy key fails here, before anything is split)
+          for alias in github-kit-ios github-kit-android; do
+            out="$(ssh -F "$KIT_SSH_DIR/config" -T "git@$alias" 2>&1 || true)"
+            echo "$alias: $out"
+            case "$out" in *"successfully authenticated"*) ;; *) echo "::error::deploy key for $alias was not accepted by GitHub"; exit 1 ;; esac
+          done
+      - name: Mirror the kits
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          MIRROR_IOS_SSH_HOST: github-kit-ios
+          MIRROR_ANDROID_SSH_HOST: github-kit-android
+        run: |
+          export GIT_SSH_COMMAND="ssh -F $KIT_SSH_DIR/config"
           git config user.name "kit-mirror"; git config user.email "kit-mirror@users.noreply.github.com"
           tag="$INPUT_TAG"
           case "$REF_NAME" in kit-v*) tag="${REF_NAME#kit-}" ;; esac
+          scripts/mirror-kits.sh --print-remotes
           scripts/mirror-kits.sh --push ${tag:+--tag "$tag"}
+      - name: Remove the deploy keys
+        if: always()
+        run: rm -rf "$KIT_SSH_DIR"

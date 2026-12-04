@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mirror the two native plugin kits from this monorepo to their own public repositories.
 #
-#   scripts/mirror-kits.sh [--dry-run] [--push] [--tag vX.Y.Z] [--force-first-sync] [--only ios|android] [--rev <commit>]
+#   scripts/mirror-kits.sh [--dry-run] [--push] [--tag vX.Y.Z] [--force-first-sync] [--only ios|android] [--rev <commit>] [--print-remotes]
 #
 # Default is a dry run: nothing is pushed, every command that would change a remote is printed. `--push` runs them.
 # The monorepo stays the source of truth; the mirrors are never edited by hand.
@@ -18,9 +18,10 @@
 # uses --force-with-lease pinned to the sha shown, and only when the mirror's tree equals the new one, or the mirror is empty);
 # a release tag that exists on a different commit is never moved, except under --force-first-sync when its tree is identical.
 #
-# Credentials: none stored. Locally git's own credentials are used (override the URLs with MIRROR_IOS_URL /
-# MIRROR_ANDROID_URL, e.g. ssh). In CI the secret KIT_MIRROR_TOKEN (push rights to both mirrors) is put into the https URL;
-# it is never printed.
+# Credentials: none handled here. Locally git's own credentials are used (https by default; override the URLs with
+# MIRROR_IOS_URL / MIRROR_ANDROID_URL). In CI each mirror has its own SSH deploy key (GitHub allows one deploy key per
+# repository), loaded by the workflow under distinct ssh Host aliases; MIRROR_IOS_SSH_HOST / MIRROR_ANDROID_SSH_HOST name
+# those aliases and make the script use git@<alias>:trmquang93/<repo>.git. `--print-remotes` prints the resolved URLs and exits.
 set -euo pipefail
 
 # ---- what is mirrored (variables, so a kit can move without touching the logic) -------------------------------------------
@@ -28,11 +29,19 @@ IOS_DIR="${KIT_IOS_DIR:-hosts/ios/RustCanvasPluginKit}"
 ANDROID_DIR="${KIT_ANDROID_DIR:-hosts/android/rustcanvas-plugin-kit}"
 IOS_OVERLAY="${KIT_IOS_OVERLAY:-scripts/kit-overlay/ios}"
 ANDROID_OVERLAY="${KIT_ANDROID_OVERLAY:-scripts/kit-overlay/android}"
-IOS_URL="${MIRROR_IOS_URL:-https://github.com/trmquang93/RustCanvasPluginKit.git}"
-ANDROID_URL="${MIRROR_ANDROID_URL:-https://github.com/trmquang93/RustCanvasPluginKit-Android.git}"
+# remote URL: explicit MIRROR_*_URL wins; else an ssh Host alias (CI deploy keys); else https
+IOS_REPO="trmquang93/RustCanvasPluginKit"
+ANDROID_REPO="trmquang93/RustCanvasPluginKit-Android"
+mirror_url() { # mirror_url <explicit url> <ssh host alias> <owner/repo>
+  if [ -n "$1" ]; then printf '%s' "$1"
+  elif [ -n "$2" ]; then printf 'git@%s:%s.git' "$2" "$3"
+  else printf 'https://github.com/%s.git' "$3"; fi
+}
+IOS_URL="$(mirror_url "${MIRROR_IOS_URL:-}" "${MIRROR_IOS_SSH_HOST:-}" "$IOS_REPO")"
+ANDROID_URL="$(mirror_url "${MIRROR_ANDROID_URL:-}" "${MIRROR_ANDROID_SSH_HOST:-}" "$ANDROID_REPO")"
 BRANCH="${MIRROR_BRANCH:-main}"
 
-PUSH=0 TAG="" FORCE_FIRST=0 ONLY="" REV="HEAD"
+PUSH=0 TAG="" FORCE_FIRST=0 ONLY="" REV="HEAD" PRINT_REMOTES=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) PUSH=0 ;;
@@ -41,7 +50,8 @@ while [ $# -gt 0 ]; do
     --force-first-sync) FORCE_FIRST=1 ;;
     --only) ONLY="${2:?--only ios|android}"; shift ;;
     --rev) REV="${2:?--rev needs a commit}"; shift ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --print-remotes) PRINT_REMOTES=1 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -49,23 +59,19 @@ done
 case "$TAG" in ""|v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "--tag must look like v0.1.0, got: $TAG" >&2; exit 2 ;; esac
 case "$ONLY" in ""|ios|android) ;; *) echo "--only is ios or android" >&2; exit 2 ;; esac
 
+if [ "$PRINT_REMOTES" = 1 ]; then printf 'ios     %s\nandroid %s\n' "$IOS_URL" "$ANDROID_URL"; exit 0; fi
+
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-auth_url() { # the URL git is run with: the token (CI) goes in here and nowhere else
-  if [ -n "${KIT_MIRROR_TOKEN:-}" ]; then
-    case "$1" in https://github.com/*) printf 'https://x-access-token:%s@github.com/%s' "$KIT_MIRROR_TOKEN" "${1#https://github.com/}"; return ;; esac
-  fi
-  printf '%s' "$1"
-}
 say() { printf '%s\n' "$*"; }
 # Print a command that changes a remote; run it only with --push.
 act() { # act <display url> <git args...>   (the real URL is the one placed after "git push")
   local shown="$1"; shift
   say "  \$ git push ${shown} ${*:2}"
-  if [ "$PUSH" = 1 ]; then git push "$(auth_url "$1")" "${@:2}"; fi
+  if [ "$PUSH" = 1 ]; then git push "$1" "${@:2}"; fi
 }
 
 # ---- overlay: rewrite every split commit with the files the mirror root needs on top of the kit folder ---------------------
@@ -119,14 +125,14 @@ mirror() { # mirror <name> <dir> <overlay dir> <url>
   sha="$(overlay "$sha" "$ov")"
   say "  + overlay $ov on every commit: $sha"
 
-  remote_main="$(git ls-remote "$(auth_url "$url")" "refs/heads/$BRANCH" | cut -f1)"
+  remote_main="$(git ls-remote "$url" "refs/heads/$BRANCH" | cut -f1)"
   say "  mirror $BRANCH: ${remote_main:-<empty, no $BRANCH yet>}"
   local lease=""
   if [ "$remote_main" = "$sha" ]; then
     say "  $BRANCH is already at $sha: nothing to push"
   else
     if [ -n "$remote_main" ]; then
-      git fetch -q --no-tags "$(auth_url "$url")" "refs/heads/$BRANCH" 2>/dev/null || true
+      git fetch -q --no-tags "$url" "refs/heads/$BRANCH" 2>/dev/null || true
       if ! git cat-file -e "$remote_main^{commit}" 2>/dev/null; then
         say "  ERROR: cannot read the mirror's $BRANCH ($remote_main): no access?"; return 1
       fi
@@ -150,14 +156,14 @@ mirror() { # mirror <name> <dir> <overlay dir> <url>
   fi
 
   if [ -n "$TAG" ]; then
-    remote_tag="$(git ls-remote "$(auth_url "$url")" "refs/tags/$TAG" | cut -f1)"
+    remote_tag="$(git ls-remote "$url" "refs/tags/$TAG" | cut -f1)"
     if [ "$remote_tag" = "$sha" ]; then
       say "  tag $TAG is already on $sha: nothing to push"
     elif [ -z "$remote_tag" ]; then
       act "$url" "$url" "$sha:refs/tags/$TAG"
     else
       # an existing tag is moved only to a commit with the same tree (what a consumer builds does not change), and only on --force-first-sync
-      git fetch -q --no-tags "$(auth_url "$url")" "refs/tags/$TAG" 2>/dev/null || true
+      git fetch -q --no-tags "$url" "refs/tags/$TAG" 2>/dev/null || true
       if [ "$FORCE_FIRST" = 1 ] && [ "$(git rev-parse "$remote_tag^{tree}" 2>/dev/null)" = "$(git rev-parse "$sha^{tree}")" ]; then
         say "  tag $TAG is on $remote_tag, same tree as the split: moving it onto the mirrored history"
         act "$url" "$url" "--force-with-lease=refs/tags/$TAG:$remote_tag" "$sha:refs/tags/$TAG"
