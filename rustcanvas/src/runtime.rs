@@ -389,6 +389,8 @@ pub struct Runtime<A: App> {
     geoms: HashMap<String, AreaGeom>,
     /// Measures, wraps and shapes this app's text (see `text`).
     pub(crate) text: std::sync::Arc<crate::text::TextEngine>,
+    /// Atlas frames by name (`App::atlases`), so sprites that name one are pointed at their atlas.
+    atlas_frames: crate::draw::FrameIndex,
     /// Row heights of the variable-height lists (`Ui::list_var`), kept between frames.
     lists: HashMap<String, ListMeasure>,
     /// Device pixels per point, if the host said (1 = unknown).
@@ -486,6 +488,7 @@ impl<A: App> Runtime<A> {
             native_dying: BTreeMap::new(),
             native_errors: BTreeMap::new(),
             text: std::sync::Arc::new(crate::text::TextEngine::for_app::<A>()),
+            atlas_frames: crate::draw::frame_index(&A::atlases()),
         }
     }
 
@@ -843,11 +846,11 @@ impl<A: App> Runtime<A> {
             // Commands the app drew *after* the slot was placed, inside it, are painted under the
             // host's view: those are overdrawn. The placeholder's own commands (index >= `cmds_from`)
             // and anything wider than the slot (the background behind it) do not count.
-            let overdrawn = cmds.iter().skip(n.cmds_from).any(|c| match c {
-                DrawCmd::RoundRect { x, y, w, h, .. }
-                | DrawCmd::Text { x, y, w, h, .. }
-                | DrawCmd::Image { x, y, w, h, .. } => {
-                    let r = Rect::new(*x, *y, *w, *h);
+            let overdrawn = cmds
+                .iter()
+                .skip(n.cmds_from)
+                .filter_map(DrawCmd::bounds)
+                .any(|r| {
                     r.w > 0.0
                         && r.h > 0.0
                         && r.w <= n.rect.w + 0.01
@@ -855,9 +858,7 @@ impl<A: App> Runtime<A> {
                         && n.rect
                             .intersect(&r)
                             .is_some_and(|i| (i.w - r.w).abs() < 0.01 && (i.h - r.h).abs() < 0.01)
-                }
-                DrawCmd::PushClip { .. } | DrawCmd::PopClip => false,
-            });
+                });
             if overdrawn {
                 out.push(format!(
                     "native slot '{}' ({}:{}): rustcanvas draws inside it, so the host's view covers those commands (overdrawn)",
@@ -1009,9 +1010,11 @@ impl<A: App> Runtime<A> {
         if !natives.is_empty() || !self.native_live.is_empty() || !self.native_dying.is_empty() {
             self.sync_native_views(&natives);
         }
+        let mut cmds = ui.cmds;
+        crate::draw::resolve_frames(&mut cmds, &self.atlas_frames);
         (
             Frame {
-                cmds: ui.cmds,
+                cmds,
                 hits,
                 nodes: ui.nodes,
                 fields: ui.fields,

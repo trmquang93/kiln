@@ -1,6 +1,6 @@
 //! The one trait an app implements. Everything else (layout helpers, input, animation clock,
 //! hit-testing, agent API, host bindings) is the framework's job.
-use crate::draw::{Dir, Edit, ImageAsset, Input};
+use crate::draw::{AtlasAsset, Dir, Edit, ImageAsset, Input};
 use crate::gesture::{BackDrag, GestureEvent};
 use crate::plugin::{PluginCall, PluginEvent, Plugins, Token};
 use crate::text::FontSource;
@@ -143,8 +143,16 @@ pub trait App: Send + Sized + 'static {
         false
     }
 
-    /// Bundled PNG icons (white on transparent), referenced by name from `ui.image`.
+    /// Bundled PNG icons, referenced by name from `ui.image` (a template: only the alpha, painted in one tint,
+    /// so white on transparent) or `ui.sprite` (the image's own colors).
     fn images() -> Vec<ImageAsset> {
+        Vec::new()
+    }
+
+    /// Bundled PNGs that hold many pictures each: every frame (a pixel rect of its atlas) is drawn by name with
+    /// `ui.sprite("<frame name>", rect)`. The host decodes each atlas once. Frame names are global and win
+    /// over an `images()` entry of the same name.
+    fn atlases() -> Vec<AtlasAsset> {
         Vec::new()
     }
 

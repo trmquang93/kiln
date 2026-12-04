@@ -28,7 +28,8 @@ A binary built inside the repository (`cargo run -p rustcanvas-cli`) uses that c
 
 ## Changes
 
-- **0.1.1** works without a repository checkout: the scaffold is embedded and scaffolded apps depend on the registry `rustcanvas`.
+- **0.1.2** fixes the Android Kotlin package of `RustCanvasPlugins.kt` (the `applicationId`, not the iOS bundle id's case) and scaffolds apps that depend on `rustcanvas` 0.1.2.
+- 0.1.1 works without a repository checkout: the scaffold is embedded and scaffolded apps depend on the registry `rustcanvas`.
 - 0.1.0 needed a checkout (`RUSTCANVAS=<path>`).
 
 The framework crate is [`rustcanvas`](https://crates.io/crates/rustcanvas). Full documentation: the repository README and `docs/`.

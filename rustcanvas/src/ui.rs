@@ -26,6 +26,34 @@ pub fn paragraph_height(text: &str, width: f32, size: f32) -> f32 {
     wrap(text, width, size).len() as f32 * size * LINE_HEIGHT
 }
 
+/// Options for [`Ui::sprite_with`]. `SpriteOpts::default()` draws the whole image, unrotated and unflipped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpriteOpts {
+    /// Crop of the image in pixels (x, y, w, h); `None` = the whole image.
+    pub src: Option<[f32; 4]>,
+    /// Rotation in radians, clockwise on screen.
+    pub rot: f32,
+    /// Rotation center as fractions of the destination rect (0.5, 0.5 = center).
+    pub pivot: (f32, f32),
+    pub flip_x: bool,
+    pub flip_y: bool,
+    /// Multiplies each channel and the alpha; `None` = unchanged (0xFFFFFFFF).
+    pub tint: Option<Argb>,
+}
+
+impl Default for SpriteOpts {
+    fn default() -> Self {
+        SpriteOpts {
+            src: None,
+            rot: 0.0,
+            pivot: (0.5, 0.5),
+            flip_x: false,
+            flip_y: false,
+            tint: None,
+        }
+    }
+}
+
 /// What a tappable region does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target<A> {
@@ -618,6 +646,44 @@ impl<A: Clone + PartialEq> Ui<A> {
         });
     }
 
+    /// A bundled image in its own colors (a PNG from `App::images()` or a frame of `App::atlases()`),
+    /// scaled into `r`. Unlike [`Ui::image`] (a template: only its alpha, one tint) this keeps the
+    /// artwork's colors. Missing name: nothing is drawn.
+    pub fn sprite(&mut self, name: &str, r: Rect) {
+        self.sprite_with(name, r, SpriteOpts::default());
+    }
+
+    /// `sprite` with a source crop, rotation, flip and tint (see [`SpriteOpts`]). Rotation is draw-only:
+    /// `hit` / `hit_labeled` keep using the unrotated `r`.
+    pub fn sprite_with(&mut self, name: &str, r: Rect, o: SpriteOpts) {
+        self.cmds.push(DrawCmd::Sprite {
+            name: name.to_string(),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            src: o.src,
+            rot: o.rot,
+            px: o.pivot.0,
+            py: o.pivot.1,
+            flip_x: o.flip_x,
+            flip_y: o.flip_y,
+            tint: o.tint.unwrap_or(0xFFFF_FFFF),
+        });
+    }
+
+    /// A straight line from `a` to `b`, `width` points thick, with round caps.
+    pub fn line(&mut self, a: (f32, f32), b: (f32, f32), width: f32, color: Argb) {
+        self.cmds.push(DrawCmd::Line {
+            x1: a.0,
+            y1: a.1,
+            x2: b.0,
+            y2: b.1,
+            width,
+            color,
+        });
+    }
+
     // ---- native views -------------------------------------------------------------------------
 
     /// Places a native view (a map, a video surface, a web view) at `r`: a plugin's `ns` and view
@@ -811,6 +877,25 @@ impl<A: Clone + PartialEq> Ui<A> {
                     *x += dx;
                     *y += dy;
                     *tint = with_alpha(*tint, alpha);
+                }
+                DrawCmd::Sprite { x, y, tint, .. } => {
+                    *x += dx;
+                    *y += dy;
+                    *tint = with_alpha(*tint, alpha);
+                }
+                DrawCmd::Line {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    color,
+                    ..
+                } => {
+                    *x1 += dx;
+                    *y1 += dy;
+                    *x2 += dx;
+                    *y2 += dy;
+                    *color = with_alpha(*color, alpha);
                 }
                 DrawCmd::PushClip { x, y, .. } => {
                     *x += dx;
@@ -1580,6 +1665,126 @@ impl<A: Clone + PartialEq> Ui<A> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain_ui() -> Ui<u8> {
+        Ui::<u8>::new(400.0, 800.0, Insets::default(), Theme::new(false), 0, None)
+    }
+
+    #[test]
+    fn sprite_survives_shift_since_and_fades_like_an_image() {
+        let mut ui = plain_ui();
+        let m = ui.snapshot();
+        ui.sprite_with(
+            "hero",
+            Rect::new(10.0, 20.0, 30.0, 40.0),
+            SpriteOpts {
+                src: Some([0.0, 0.0, 8.0, 8.0]),
+                rot: 1.0,
+                pivot: (0.25, 0.75),
+                flip_x: true,
+                tint: Some(0xFF11_2233),
+                ..SpriteOpts::default()
+            },
+        );
+        ui.line((0.0, 0.0), (10.0, 20.0), 4.0, 0xFFFF_0000);
+        ui.shift_since(m, 100.0);
+        assert_eq!(
+            ui.cmds[0],
+            DrawCmd::Sprite {
+                name: "hero".into(),
+                x: 110.0,
+                y: 20.0,
+                w: 30.0,
+                h: 40.0,
+                src: Some([0.0, 0.0, 8.0, 8.0]),
+                rot: 1.0,
+                px: 0.25,
+                py: 0.75,
+                flip_x: true,
+                flip_y: false,
+                tint: 0xFF11_2233,
+            },
+            "moved, everything else kept"
+        );
+        assert_eq!(
+            ui.cmds[1],
+            DrawCmd::Line {
+                x1: 100.0,
+                y1: 0.0,
+                x2: 110.0,
+                y2: 20.0,
+                width: 4.0,
+                color: 0xFFFF_0000,
+            }
+        );
+        ui.transform_since(0, 0.0, 0.0, 0.5);
+        let DrawCmd::Sprite { tint, .. } = &ui.cmds[0] else {
+            panic!()
+        };
+        assert_eq!(tint >> 24, 0x80, "fade halves the tint alpha");
+        let DrawCmd::Line { color, .. } = &ui.cmds[1] else {
+            panic!()
+        };
+        assert_eq!(color >> 24, 0x80);
+    }
+
+    #[test]
+    fn sprite_defaults_are_the_whole_image_unrotated_and_untinted() {
+        let mut ui = plain_ui();
+        ui.sprite("a", Rect::new(1.0, 2.0, 3.0, 4.0));
+        assert_eq!(
+            ui.cmds[0],
+            DrawCmd::Sprite {
+                name: "a".into(),
+                x: 1.0,
+                y: 2.0,
+                w: 3.0,
+                h: 4.0,
+                src: None,
+                rot: 0.0,
+                px: 0.5,
+                py: 0.5,
+                flip_x: false,
+                flip_y: false,
+                tint: 0xFFFF_FFFF,
+            }
+        );
+        assert!(ui.hits.is_empty(), "a sprite is not tappable by itself");
+    }
+
+    #[test]
+    fn rotated_sprite_and_line_bounds_cover_what_they_paint() {
+        let sprite = |rot| DrawCmd::Sprite {
+            name: "a".into(),
+            x: 0.0,
+            y: 5.0,
+            w: 20.0,
+            h: 10.0,
+            src: None,
+            rot,
+            px: 0.5,
+            py: 0.5,
+            flip_x: false,
+            flip_y: false,
+            tint: 0xFFFF_FFFF,
+        };
+        assert_eq!(sprite(0.0).bounds(), Some(Rect::new(0.0, 5.0, 20.0, 10.0)));
+        let r = sprite(std::f32::consts::FRAC_PI_2).bounds().unwrap();
+        let near = |a: f32, b: f32| (a - b).abs() < 0.001;
+        assert!(
+            near(r.x, 5.0) && near(r.y, 0.0) && near(r.w, 10.0) && near(r.h, 20.0),
+            "a quarter turn swaps the extents around the center: {r:?}"
+        );
+        let line = DrawCmd::Line {
+            x1: 30.0,
+            y1: 10.0,
+            x2: 10.0,
+            y2: 20.0,
+            width: 6.0,
+            color: 0,
+        };
+        assert_eq!(line.bounds(), Some(Rect::new(7.0, 7.0, 26.0, 16.0)));
+    }
 
     #[test]
     fn wrap_breaks_on_words_and_respects_newlines() {

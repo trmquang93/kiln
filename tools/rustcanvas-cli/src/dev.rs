@@ -74,7 +74,10 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         }
     };
     let artifact = build::build(&p, platform, &o, &mut steps)?;
-    let bundle = &p.bundle_id;
+    let bundle = match platform {
+        Platform::Android => p.android_id(),
+        Platform::Ios => &p.bundle_id,
+    };
     let pid = match &target {
         Target::Ios { udid } => {
             let _ = capture(cmd("xcrun").args(["simctl", "terminate", udid, bundle]));
@@ -129,7 +132,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     };
     let mut human = format!(
         "{} running on {device} ({} -> relaunched; state reset)",
-        p.bundle_id,
+        bundle,
         platform.name()
     );
     if let Some(r) = &replies {
