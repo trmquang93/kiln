@@ -1,7 +1,7 @@
 //! The plugin channel as a real host sees it: through the generated `UiApp` surface (`status`,
-//! `register_native`, `take_calls`, `deliver`), the way `KilnPluginHost` in the Swift and Kotlin kits uses it.
-//! Logic of the plugins themselves is tested in `kiln/tests/plugin_flows.rs`.
-use plugin_demo::kiln_host::{HostStatus, Insets, NativeDecl, PluginCall, PluginEvent, PointerPhase, UiApp};
+//! `register_native`, `take_calls`, `deliver`), the way `RustCanvasPluginHost` in the Swift and Kotlin kits uses it.
+//! Logic of the plugins themselves is tested in `rustcanvas/tests/plugin_flows.rs`.
+use plugin_demo::rustcanvas_host::{HostStatus, Insets, NativeDecl, PluginCall, PluginEvent, PointerPhase, UiApp};
 use serde_json::Value;
 
 const SIZES: [(f32, f32, (f32, f32, f32, f32)); 3] = [(393.0, 852.0, (59.0, 0.0, 34.0, 0.0)), (320.0, 480.0, (20.0, 0.0, 0.0, 0.0)), (852.0, 393.0, (0.0, 59.0, 21.0, 59.0))];
@@ -52,7 +52,7 @@ fn host_calls_in_status_is_zero_on_idle_frames_and_counts_a_burst_in_the_same_ca
         assert_eq!((s.calls, s.animating), (3, true), "calls wait for the host, which must keep ticking until it takes them");
         let calls = app.take_calls();
         assert_eq!(names(&calls), ["clipboard.copy", "haptics.play", "a11y.announce"]);
-        assert_eq!(calls[0].json, r#"{"text":"Hello kiln"}"#);
+        assert_eq!(calls[0].json, r#"{"text":"Hello rust"}"#);
         assert!(calls.iter().all(|c| c.token == 0 && c.bytes.is_empty()));
         assert_eq!(app.status().calls, 0, "taken once, gone");
         assert!(app.take_calls().is_empty());
@@ -94,10 +94,10 @@ fn host_deliver_may_come_from_a_native_thread() {
     let app = std::sync::Arc::new(app(0));
     app.register_native(natives());
     let a = app.clone();
-    std::thread::spawn(move || a.deliver(vec![PluginEvent { ns: "lifecycle".into(), name: "Url".into(), json: r#"{"url":"kiln://open"}"#.into(), bytes: vec![] }])).join().unwrap();
+    std::thread::spawn(move || a.deliver(vec![PluginEvent { ns: "lifecycle".into(), name: "Url".into(), json: r#"{"url":"rustcanvas://open"}"#.into(), bytes: vec![] }])).join().unwrap();
     assert!(app.status().animating);
     app.scene();
-    assert_eq!(ls(&app)["state"]["status"], "Link: kiln://open");
+    assert_eq!(ls(&app)["state"]["status"], "Link: rustcanvas://open");
 }
 
 #[test]
@@ -133,5 +133,5 @@ fn host_without_a_handshake_keeps_the_headless_fakes() {
     tap(&app, "Clear");
     tap(&app, "Paste");
     app.scene();
-    assert_eq!(ls(&app)["fields"][0]["value"], "Hello kiln", "the fake clipboard round-tripped");
+    assert_eq!(ls(&app)["fields"][0]["value"], "Hello rust", "the fake clipboard round-tripped");
 }

@@ -1,9 +1,9 @@
-//! A second, different kiln app: a todo list with a text field, filters and an animated
+//! A second, different rustcanvas app: a todo list with a text field, filters and an animated
 //! check-off/removal.
-use kiln::anim::{ease_out, progress};
-use kiln::theme::with_alpha;
-use kiln::layout::{column, item, row, Align};
-use kiln::{App, ButtonKind, Cx, Edit, Env, Input, Insets, Rect, TextAlign, Ui};
+use rustcanvas::anim::{ease_out, progress};
+use rustcanvas::theme::with_alpha;
+use rustcanvas::layout::{column, item, row, Align};
+use rustcanvas::{App, ButtonKind, Cx, Edit, Env, Input, Insets, Rect, TextAlign, Ui};
 use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
@@ -264,4 +264,4 @@ impl App for Todo {
     }
 }
 
-kiln::host!(Todo);
+rustcanvas::host!(Todo);

@@ -1,0 +1,338 @@
+//! `rustcanvas plugin new|add|list|check|publish`: author, install and ship plugins (a Rust crate plus optional Swift and
+//! Kotlin halves, one version). See `docs/plugins.md`.
+
+mod add;
+mod check;
+mod edit;
+mod list;
+mod manifest;
+mod new;
+mod publish;
+
+use crate::fail::{Done, Fail};
+use crate::project::Project;
+use std::io::IsTerminal;
+use std::path::{Component, Path, PathBuf};
+
+// ---- the plugin kit's published coordinates (decision, 2025-12-03) ----------------------------------------------
+//
+// The kit is the Swift package `RustCanvasPluginKit` (hosts/ios/RustCanvasPluginKit) and the Gradle module `rustcanvas-plugin-kit`
+// (hosts/android/rustcanvas-plugin-kit). Neither is published yet, so a plugin scaffolded today cannot resolve it. The
+// coordinates below are the real ones it will be published under; `unpublished()` keeps that failure honest instead of
+// handing an author a URL that looks real and 404s. Nothing here is reachable until the release below is made, and no
+// placeholder is ever written into a scaffolded plugin: `plugin new` refuses until the author names their repository.
+
+/// The owner of the old placeholder coordinates. `github.com/rustcanvas-rs/rustcanvas` now redirects to an unrelated repository
+/// (`CodeTether/TetherScript`) and `rustcanvas-rs/RustCanvasPluginKit` is free, so the placeholder did not merely 404: it handed a
+/// plugin author someone else's repository. The tests assert no coordinate comes back to it.
+#[cfg(test)]
+pub const OLD_PLACEHOLDER_OWNER: &str = "rustcanvas-rs";
+
+/// Owner of every rustcanvas repository and namespace (`github.com/trmquang93/rustcanvas`). Used by the tests; the coordinates
+/// below carry it literally so that a wrong owner is visible in the constant itself.
+#[cfg(test)]
+pub const RUSTCANVAS_OWNER: &str = "trmquang93";
+
+/// The Swift half takes RustCanvasPluginKit from here. It is the rustcanvas repository itself, not a separate
+/// `RustCanvasPluginKit` repository: the kit lives in the monorepo at `hosts/ios/RustCanvasPluginKit`, so `git push`ing it as its
+/// own repository would fork the source of truth. SwiftPM takes the package from a tag of this URL, whose checkout
+/// holds `Package.swift` at the root (a `RustCanvasPluginKit` split repository is the alternative if a root manifest is
+/// preferred). SwiftPM names a package by the last part of the URL: it must end in `rustcanvas`, and the plugin's
+/// `Package.swift` depends on the product `RustCanvasPluginKit` by that package name. Inside an app the app's own copy
+/// (`ios/RustCanvasPluginKit`, `android/rustcanvas-plugin-kit`) replaces both, so this URL never has to be reached there.
+pub const KIT_SWIFT_URL: &str = "https://github.com/trmquang93/rustcanvas.git";
+
+/// The Maven coordinate of the Android half, owned by `github.com/trmquang93`: group `io.github.trmquang93` (the namespace
+/// Maven Central gives a GitHub account), artifact `rustcanvas-plugin-kit`. The kit's Kotlin package,
+/// `io.github.trmquang93.rustcanvas.plugin`, sits one level below the group.
+pub const KIT_MAVEN: &str = "io.github.trmquang93:rustcanvas-plugin-kit";
+
+/// The kit's first published version. Kept in step with `rustcanvas/Cargo.toml`: the kit speaks a plugin API version, so the
+/// two are released together.
+pub const KIT_VERSION: &str = "0.1.0";
+
+/// What is missing before a plugin can resolve the kit, or `None` once it is published. The kit is not on any registry
+/// yet, so a plugin's `Package.swift` / `build.gradle.kts` cannot fetch it: `plugin new` and `plugin publish` say so.
+/// Reported once the project publishes it (that day both halves resolve and this returns `None`).
+///
+/// The Swift half is confirmed with a read-only `git ls-remote`; the Maven half cannot be checked without uploading,
+/// so a released tag is taken as the release having happened, and Maven Central is named in the message rather than
+/// probed (a POM can 404 for minutes after an accepted upload).
+pub fn unpublished() -> Option<String> {
+    // Test hook (documented in docs/plugins.md for the tests of rustcanvas itself): play the released tag in an offline test.
+    let released = match std::env::var("RUSTCANVAS_KIT_TAGS") {
+        Ok(tags) if !tags.is_empty() => tags.contains(&format!("refs/tags/v{KIT_VERSION}")),
+        _ => kit_tag_exists(),
+    };
+    if released {
+        return None;
+    }
+    Some(format!(
+        "the plugin kit is not published: {} is not tagged with a {KIT_VERSION} release of RustCanvasPluginKit and {KIT_MAVEN}:{KIT_VERSION} is not on Maven Central. Until then this plugin does not resolve the kit outside an app (inside an app the app's own ios/RustCanvasPluginKit and android/rustcanvas-plugin-kit replace it). Who publishes it: the rustcanvas maintainer, by tagging the kit's version in {} and publishing {}:{}",
+        KIT_SWIFT_URL, KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION
+    ))
+}
+
+/// Whether the kit's release tag is on the remote, read-only: `git ls-remote --tags` prints nothing when it is not.
+/// An unreachable remote (offline, no git) counts as unpublished, so the honest message is what a plugin author sees.
+fn kit_tag_exists() -> bool {
+    std::process::Command::new("git")
+        .args([
+            "ls-remote",
+            "--tags",
+            KIT_SWIFT_URL,
+            &format!("refs/tags/v{KIT_VERSION}"),
+        ])
+        .output()
+        .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
+}
+
+/// The owner of a repository or Maven coordinate still left at a placeholder, or `None` when it names someone real.
+/// `your-name` is what the template ships with: it must never become the silent default of a published artifact, since
+/// the URL it produces looks plausible and 404s. `plugin new` uses this to refuse an unedited owner, and
+/// `plugin publish` to refuse to publish one.
+pub fn placeholder_owner(s: &str) -> Option<&'static str> {
+    let low = s.to_ascii_lowercase();
+    if low.contains("your-name") || low.contains("your name") || low.contains("yourname") {
+        return Some("your-name");
+    }
+    if s.contains("__") {
+        return Some("an unreplaced __PLACEHOLDER__");
+    }
+    if s.trim().is_empty() || s.trim() == "/" {
+        return Some("an empty owner");
+    }
+    None
+}
+
+pub const USAGE: &str = "\
+rustcanvas plugin new <name> --owner USER [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--rustcanvas DIR]
+rustcanvas plugin add <path|crate[@version]|git-url> [--yes] [--no-permissions] [--rev REF] [--project DIR]
+rustcanvas plugin list [--project DIR]
+rustcanvas plugin check [--project DIR | --dir PLUGIN_DIR]
+rustcanvas plugin publish [--bump patch|minor|major|X.Y.Z] [--maven central|github|local] [--dry-run] [--resume] [--dir PLUGIN_DIR]
+
+  A plugin is one Rust crate plus an optional Swift package and Gradle module that share one version. See docs/plugins.md.
+  new      scaffold a plugin (rustcanvas-plugin.toml, src/lib.rs with a fake native half, Package.swift + ios/, android/, CI, README).
+           --owner <github user or org> is required: it is the repository the Swift package is fetched from by tag
+  add      wire a plugin into the app: Cargo dependency, SwiftPM package, Gradle module, Info.plist keys and Android
+           permissions (printed first; merged with --yes or after a y/N answer on a terminal), the `.with(..)` line under
+           `// rustcanvas:plugins`, rustcanvas-plugins.toml, and the generated RustCanvasPlugins.swift / .kt
+  list     the plugins the app uses
+  check    Cargo, project.yml, Gradle, lib.rs and the generated files agree (exit 1 and the fix for each problem if not);
+           inside a plugin folder: manifest, Cargo.toml, Swift and Kotlin halves agree
+  publish  from a plugin folder: check, test, bump, `cargo publish`, Maven, git tag. --dry-run changes nothing and lists
+           every step and every missing prerequisite. A failure never rolls back: it stops with a report of what is out;
+           --resume finishes the rest at the same version. Credentials only from environment variables (names in docs/plugins.md).
+  Native code in a plugin runs with the app's full rights: read it before adding a plugin.
+  The plugin kit (RustCanvasPluginKit, io.github.trmquang93:rustcanvas-plugin-kit) is not published yet: a plugin resolves it only inside an app,
+  where the app's own ios/RustCanvasPluginKit and android/rustcanvas-plugin-kit replace it. `new` and `publish` say so; nothing pretends
+  a URL exists.";
+
+pub fn run(tokens: &[String]) -> Result<Done, Fail> {
+    let Some((sub, rest)) = tokens.split_first() else {
+        return Err(Fail::usage(
+            "expected: rustcanvas plugin new|add|list|check|publish (rustcanvas plugin --help)",
+        ));
+    };
+    match sub.as_str() {
+        "new" => new::run(rest),
+        "add" => add::run(rest),
+        "list" => list::run(rest),
+        "check" => check::run(rest),
+        "publish" => publish::run(rest),
+        other => Err(Fail::usage(format!(
+            "unknown plugin command '{other}' (rustcanvas plugin --help)"
+        ))),
+    }
+}
+
+/// `to` relative to the directory `from` (both absolute): `../../plugins/x`.
+pub fn rel_path(from: &Path, to: &Path) -> String {
+    let from: Vec<Component> = from.components().collect();
+    let to: Vec<Component> = to.components().collect();
+    let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut out = PathBuf::new();
+    for _ in common..from.len() {
+        out.push("..");
+    }
+    for c in &to[common..] {
+        out.push(c);
+    }
+    if out.as_os_str().is_empty() {
+        ".".into()
+    } else {
+        out.to_string_lossy().into_owned()
+    }
+}
+
+/// Writes `text` when it differs from the file; says whether it did.
+pub fn write_if_changed(path: &Path, text: &str) -> Result<bool, Fail> {
+    if std::fs::read_to_string(path).is_ok_and(|old| old == text) {
+        return Ok(false);
+    }
+    std::fs::write(path, text).map_err(|e| Fail::new(format!("{}: {e}", path.display())))?;
+    Ok(true)
+}
+
+pub fn read(path: &Path) -> Result<String, Fail> {
+    std::fs::read_to_string(path).map_err(|e| Fail::new(format!("{}: {e}", path.display())))
+}
+
+/// y/N on a terminal. `None` when nobody can answer (not a terminal): the caller must not assume yes.
+pub fn ask(question: &str) -> Option<bool> {
+    if !std::io::stdin().is_terminal() {
+        return None;
+    }
+    eprint!("{question} [y/N] ");
+    let mut line = String::new();
+    std::io::stdin().read_line(&mut line).ok()?;
+    Some(matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
+}
+
+/// Paths of the generated registry files of a project.
+pub fn generated_files(p: &Project) -> (Option<PathBuf>, Option<PathBuf>) {
+    let swift = p
+        .app
+        .as_ref()
+        .filter(|_| p.ios)
+        .map(|a| p.root.join(format!("ios/{a}/RustCanvasPlugins.swift")));
+    let kotlin = p.android.then(|| {
+        p.root.join(format!(
+            "android/app/src/main/kotlin/{}/RustCanvasPlugins.kt",
+            p.bundle_id.replace('.', "/")
+        ))
+    });
+    (swift, kotlin)
+}
+
+/// Regenerates `RustCanvasPlugins.swift` / `.kt` from `rustcanvas-plugins.toml` (through the skill's generator). Files are only
+/// rewritten when the content differs, so Xcode and Gradle do not rebuild for nothing. Returns the files it changed
+/// (with `write` false: the files that are out of date, nothing is written).
+pub fn regenerate(p: &Project, write: bool) -> Result<Vec<PathBuf>, Fail> {
+    let toml = p.root.join(manifest::REGISTRY);
+    if !toml.is_file() {
+        return Ok(vec![]);
+    }
+    let root = crate::new::rustcanvas_root(None)?;
+    let script = root.join("skills/rustcanvas/scripts/gen-plugins.py");
+    let (swift, kotlin) = generated_files(p);
+    let tmp = std::env::temp_dir().join(format!("rustcanvas-gen-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp)?;
+    let mut c = crate::proc::cmd("python3");
+    c.arg(&script).args(["--toml"]).arg(&toml).args([
+        "--crate",
+        &p.crate_name,
+        "--bundle",
+        &p.bundle_id,
+    ]);
+    let (tmp_swift, tmp_kotlin) = (tmp.join("RustCanvasPlugins.swift"), tmp.join("RustCanvasPlugins.kt"));
+    if swift.is_some() {
+        c.arg("--swift").arg(&tmp_swift);
+    }
+    if kotlin.is_some() {
+        c.arg("--kotlin").arg(&tmp_kotlin);
+    }
+    let r = crate::proc::capture(&mut c);
+    let mut changed = vec![];
+    if r.is_ok() {
+        for (dest, src) in [(swift, tmp_swift), (kotlin, tmp_kotlin)] {
+            if let Some(dest) = dest {
+                let new = read(&src)?;
+                if write {
+                    if let Some(dir) = dest.parent() {
+                        std::fs::create_dir_all(dir)?;
+                    }
+                    if write_if_changed(&dest, &new)? {
+                        changed.push(dest);
+                    }
+                } else if std::fs::read_to_string(&dest).ok().as_deref() != Some(new.as_str()) {
+                    changed.push(dest);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    r.map_err(|e| Fail::new(format!("generating RustCanvasPlugins: {}", e.msg)).step("generate"))?;
+    Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_paths() {
+        let r = |a: &str, b: &str| rel_path(Path::new(a), Path::new(b));
+        assert_eq!(r("/p/app/ios", "/p/plugins/x"), "../../plugins/x");
+        assert_eq!(r("/p/app", "/p/app/plugins/x"), "plugins/x");
+        assert_eq!(r("/p/app", "/p/app"), ".");
+        assert_eq!(r("/a/b", "/c"), "../../c");
+    }
+
+    /// A regression guard for the thing this module exists to get right: if someone puts a placeholder back into a
+    /// coordinate, every plugin authored afterwards points at a repository that does not exist, and nothing says so.
+    #[test]
+    fn kit_coordinates_are_real_and_the_kit_is_honestly_reported_as_unpublished() {
+        for (what, value) in [
+            ("KIT_SWIFT_URL", KIT_SWIFT_URL),
+            ("KIT_MAVEN", KIT_MAVEN),
+            ("KIT_VERSION", KIT_VERSION),
+        ] {
+            assert_eq!(placeholder_owner(value), None, "{what} = {value:?}");
+            assert!(
+                !value.contains("rustcanvas-rs") && !value.contains("example.com"),
+                "{what} = {value:?} is not a real rustcanvas coordinate"
+            );
+        }
+        for value in [KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION] {
+            assert!(
+                !value.contains(OLD_PLACEHOLDER_OWNER),
+                "{value:?} is back on the old placeholder owner {OLD_PLACEHOLDER_OWNER}"
+            );
+        }
+        assert_eq!(
+            KIT_SWIFT_URL,
+            format!("https://github.com/{RUSTCANVAS_OWNER}/rustcanvas.git"),
+            "the kit's Swift package is fetched from the rustcanvas repository"
+        );
+        assert!(
+            KIT_SWIFT_URL.ends_with("/rustcanvas.git"),
+            "SwiftPM names the package after the URL: an app-side identity override has to match it"
+        );
+        assert_eq!(KIT_MAVEN, format!("io.github.trmquang93:rustcanvas-plugin-kit"));
+        assert!(KIT_VERSION.starts_with(char::is_numeric), "{KIT_VERSION}");
+        // Honest while it is unpublished, and the message says what is missing and who has to do it.
+        let missing = unpublished().expect("the kit is not published yet");
+        for needle in [
+            KIT_SWIFT_URL,
+            KIT_MAVEN,
+            KIT_VERSION,
+            "not published",
+            "rustcanvas maintainer",
+        ] {
+            assert!(missing.contains(needle), "{missing:?} does not name {needle}");
+        }
+    }
+
+    #[test]
+    fn a_placeholder_owner_is_recognised_in_a_repository_or_a_maven_group() {
+        assert_eq!(
+            placeholder_owner("https://github.com/your-name/rustcanvas-plugin-battery"),
+            Some("your-name")
+        );
+        assert_eq!(placeholder_owner("your name/rustcanvas-thing"), Some("your-name"));
+        assert_eq!(placeholder_owner("__NAME__"), Some("an unreplaced __PLACEHOLDER__"));
+        assert_eq!(placeholder_owner(""), Some("an empty owner"));
+        for real in [
+            "https://github.com/trmquang93/rustcanvas-plugin-battery",
+            "io.github.trmquang93:rustcanvas-plugin-kit",
+            "io.github.trmquang93:rustcanvas-battery",
+        ] {
+            assert_eq!(placeholder_owner(real), None, "{real}");
+        }
+    }
+}

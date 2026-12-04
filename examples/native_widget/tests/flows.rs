@@ -1,7 +1,7 @@
 //! The widget channel end to end, through the generated host surface (`status`, `register_native`,
-//! `take_calls`, `deliver`): exactly what `KilnPluginHost` does on a device, plus the headless fake.
+//! `take_calls`, `deliver`): exactly what `RustCanvasPluginHost` does on a device, plus the headless fake.
 //! The device run of this same app is the phase-2 evidence (see `docs/testing-guide.md`).
-use native_widget::kiln_host::{HostStatus, Insets, NativeDecl, PluginCall, PluginEvent, UiApp};
+use native_widget::rustcanvas_host::{HostStatus, Insets, NativeDecl, PluginCall, PluginEvent, UiApp};
 use serde_json::Value;
 
 const SIZES: [(f32, f32, (f32, f32, f32, f32)); 3] = [(393.0, 852.0, (59.0, 0.0, 34.0, 0.0)), (320.0, 568.0, (20.0, 0.0, 0.0, 0.0)), (852.0, 393.0, (0.0, 59.0, 21.0, 59.0))];

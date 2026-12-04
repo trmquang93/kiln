@@ -2,11 +2,11 @@
 //! copy of the draw commands, which is what crossing to the host costs at minimum), per workload.
 //! No UI, no device: the clock is pinned, so every run does exactly the same work.
 //!
-//!   cargo run --release -p kiln-bench [-- --out bench/results --runs 5]
+//!   cargo run --release -p rustcanvas-bench [-- --out bench/results --runs 5]
 //!
 //! Writes `<out>/headless.json` (one record per run) and prints a summary with the pass check.
 use game2048::Game2048;
-use kiln::{App, Dir, Insets, Phase, Runtime};
+use rustcanvas::{App, Dir, Insets, Phase, Runtime};
 use serde_json::{json, Value};
 use std::time::Instant;
 use todo::Todo;
@@ -49,7 +49,7 @@ impl Sampler {
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let pct = |p: f64| v[(((v.len() - 1) as f64) * p).round() as usize];
         json!({
-            "app": app, "impl": "kiln", "platform": "headless",
+            "app": app, "impl": "rustcanvas", "platform": "headless",
             "device": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
             "workload": workload, "rows": rows, "run": run,
             "frames": { "count": v.len() },
@@ -125,7 +125,7 @@ fn interact(rows: usize) -> Sampler {
     }
     t += 120;
     rt.clock.set(t);
-    rt.key(kiln::Key::Enter);
+    rt.key(rustcanvas::Key::Enter);
     s.frame(&mut rt);
     for k in 0..5 {
         t += 400;

@@ -3,7 +3,7 @@
 //! checked here first, at three sizes: the web view's slot is the layout rect and rides at the end of
 //! `scene()`, it follows a scroll, a page message changes app state, and a push hides the old view and
 //! places the new one.
-use native_app::kiln_host::{DrawCmd, Insets, NativeDecl, PluginCall, PluginEvent, UiApp};
+use native_app::rustcanvas_host::{DrawCmd, Insets, NativeDecl, PluginCall, PluginEvent, UiApp};
 use serde_json::{json, Value};
 
 const SIZES: [(f32, f32, (f32, f32, f32, f32)); 3] = [(393.0, 852.0, (59.0, 0.0, 34.0, 0.0)), (320.0, 568.0, (20.0, 0.0, 0.0, 0.0)), (852.0, 393.0, (0.0, 59.0, 21.0, 59.0))];
@@ -19,7 +19,7 @@ fn ls(app: &UiApp) -> Value {
     serde_json::from_str(&app.describe()).unwrap()
 }
 
-/// A host that linked the built-ins and the webview plugin's native half (what `KilnPlugins.swift` lists).
+/// A host that linked the built-ins and the webview plugin's native half (what `RustCanvasPlugins.swift` lists).
 fn host(size: usize) -> UiApp {
     let a = app(size);
     let decls = ["haptics", "clipboard", "a11y", "open_url", "share", "lifecycle", "webview"].map(|ns| NativeDecl { ns: ns.into(), api: 1 });
@@ -93,7 +93,7 @@ fn a_tap_in_the_page_is_a_message_that_changes_app_state_and_the_view_is_created
         let calls = a.take_calls();
         assert_eq!(ops(&calls), ["webview.native.props"], "size {size}: created once");
         let props: Value = serde_json::from_str(&calls[0].json).unwrap();
-        assert!(props["props"]["html"].as_str().unwrap().contains("kiln.postMessage"), "the page is the one under test");
+        assert!(props["props"]["html"].as_str().unwrap().contains("rustcanvas.postMessage"), "the page is the one under test");
         for _ in 0..5 {
             a.scene();
         }

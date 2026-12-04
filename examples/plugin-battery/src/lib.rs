@@ -1,19 +1,19 @@
-//! kiln-plugin-battery: the Rust half of the `battery` plugin, an example of a third-party plugin
-//! (a crate outside `kiln/`, plus a Swift package and a Gradle module, one version).
+//! rustcanvas-plugin-battery: the Rust half of the `battery` plugin, an example of a third-party plugin
+//! (a crate outside `rustcanvas/`, plus a Swift package and a Gradle module, one version).
 //!
 //! * `level(cx)` asks for the battery level; the answer arrives in `App::on_host`.
 //! * The platform also reports changes on its own (`changed` events), so a screen can follow the battery.
 //! * `BatteryEvent::parse(&event)` turns both into a typed value; the JSON envelope never reaches the app.
 //! * `fake` plays the native half headless: a phone at 80% that is not charging, until a test or the
 //!   reflex CLI says otherwise (`plugin battery set {"percent":15,"charging":false}`).
-use kiln::plugin::{Fake, Token};
-use kiln::{Cx, Plugin, PluginCall, PluginEvent, Requires};
+use rustcanvas::plugin::{Fake, Token};
+use rustcanvas::{Cx, Plugin, PluginCall, PluginEvent, Requires};
 use serde_json::{json, Value};
 use std::any::Any;
 
-/// Namespace of every call and event. Equal to `ns` in `kiln-plugin.toml` and in the Swift and Kotlin halves.
+/// Namespace of every call and event. Equal to `ns` in `rustcanvas-plugin.toml` and in the Swift and Kotlin halves.
 pub const NS: &str = "battery";
-/// Wire version. Equal to `api` in `kiln-plugin.toml` and in both native halves; bump it when ops or json change.
+/// Wire version. Equal to `api` in `rustcanvas-plugin.toml` and in both native halves; bump it when ops or json change.
 pub const API: u32 = 1;
 
 /// Asks the platform for the battery level. The answer is a `BatteryEvent::Level` carrying the returned token.
@@ -78,7 +78,7 @@ impl BatteryEvent {
     }
 }
 
-/// The plugin. Register it in the app: `Plugins::builtin().with(kiln_plugin_battery::Battery::new())`.
+/// The plugin. Register it in the app: `Plugins::builtin().with(rustcanvas_plugin_battery::Battery::new())`.
 pub struct Battery {
     /// What the fake native half reports.
     fake: Reading,
@@ -113,7 +113,7 @@ impl Plugin for Battery {
 
     /// Optional: an app that cannot get a battery reading (a tablet kiosk) still runs; calls are dropped and logged.
     fn requires(&self) -> Requires {
-        Requires { kiln_api: 1, required: false }
+        Requires { rustcanvas_api: 1, required: false }
     }
 
     /// The native half, headless: report `self.fake`.

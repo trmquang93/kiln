@@ -1,7 +1,7 @@
 //! Flow tests: a test-only app shows the battery, through the same `Runtime` a device runs, on the fake native half.
-use kiln::layout::{column, item};
-use kiln::{App, ButtonKind, Cx, Env, Insets, PluginEvent, Plugins, Runtime, Ui};
-use kiln_plugin_battery::{level, Battery, BatteryEvent, Reading};
+use rustcanvas::layout::{column, item};
+use rustcanvas::{App, ButtonKind, Cx, Env, Insets, PluginEvent, Plugins, Runtime, Ui};
+use rustcanvas_plugin_battery::{level, Battery, BatteryEvent, Reading};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,8 +159,8 @@ fn battery_the_refresh_button_is_tappable_at_every_size() {
         let (w, h) = SIZES[size];
         assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= w && r[1] + r[3] <= h && r[3] >= 44.0, "{r:?} at {w}x{h}");
         let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
-        rt.pointer(kiln::Phase::Down, x, y);
-        rt.pointer(kiln::Phase::Up, x, y);
+        rt.pointer(rustcanvas::Phase::Down, x, y);
+        rt.pointer(rustcanvas::Phase::Up, x, y);
         assert!(texts(&ls(&mut rt)).contains(&"Battery 80% (fake)".to_string()));
     }
 }

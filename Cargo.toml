@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["kiln", "examples/counter", "examples/todo", "examples/game2048", "examples/plugin_demo", "examples/plugin-battery", "examples/native_widget", "examples/native", "plugins/kiln-webview", "tools/uniffi-bindgen", "bench", "tools/kiln-cli"]
+members = ["rustcanvas", "examples/counter", "examples/todo", "examples/game2048", "examples/plugin_demo", "examples/plugin-battery", "examples/native_widget", "examples/native", "plugins/rustcanvas-webview", "tools/uniffi-bindgen", "bench", "tools/rustcanvas-cli"]
 
 [workspace.dependencies]
 serde_json = "1"

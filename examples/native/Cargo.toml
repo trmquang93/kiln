@@ -12,12 +12,12 @@ name = "native_app-reflex"
 path = "src/bin/reflex.rs"
 
 [dependencies]
-kiln = { path = "../../kiln" }
-kiln-webview = { path = "../../plugins/kiln-webview" }
+rustcanvas = { path = "../../rustcanvas" }
+rustcanvas-webview = { path = "../../plugins/rustcanvas-webview" }
 serde_json = { workspace = true }
 uniffi = { workspace = true }
 
 [features]
 # Headless `screenshot` command in the reflex binary. Device builds: `cargo build --no-default-features`.
 default = ["render"]
-render = ["kiln/render"]
+render = ["rustcanvas/render"]

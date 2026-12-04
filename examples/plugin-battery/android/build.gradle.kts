@@ -5,12 +5,12 @@ plugins {
     signing
 }
 
-// `kiln plugin publish` rewrites this line; it equals `version` in kiln-plugin.toml.
+// `rustcanvas plugin publish` rewrites this line; it equals `version` in rustcanvas-plugin.toml.
 version = "0.1.0"
-group = "dev.kiln.examples"
+group = "io.github.trmquang93.rustcanvas.examples"
 
 android {
-    namespace = "dev.kiln.examples.battery"
+    namespace = "io.github.trmquang93.rustcanvas.examples.battery"
     compileSdk = 36
     defaultConfig { minSdk = 24 }
     compileOptions {
@@ -21,34 +21,34 @@ android {
 }
 
 dependencies {
-    // The app replaces this with its own copy of the kit (`kiln plugin add` adds the substitution).
-    implementation("dev.kiln:kiln-plugin-kit:0.1.0")
+    // The app replaces this with its own copy of the kit (`rustcanvas plugin add` adds the substitution).
+    implementation("io.github.trmquang93:rustcanvas-plugin-kit:0.1.0")
 }
 
-// Publishing, used by `kiln plugin publish --maven central|github|local`. Credentials come from the environment only.
+// Publishing, used by `rustcanvas plugin publish --maven central|github|local`. Credentials come from the environment only.
 afterEvaluate {
-    val target = (findProperty("kilnMaven") as String?) ?: "local"
+    val target = (findProperty("rustCanvasMaven") as String?) ?: "local"
     publishing {
         publications {
             register<MavenPublication>("release") {
                 from(components["release"])
-                groupId = "dev.kiln.examples"
-                artifactId = "kiln-battery"
+                groupId = "io.github.trmquang93.rustcanvas.examples"
+                artifactId = "rustcanvas-battery"
                 version = project.version.toString()
                 pom {
-                    name.set("kiln-battery")
-                    description.set("battery plugin for kiln")
-                    url.set("https://github.com/your-name/kiln-plugin-battery")
+                    name.set("rustcanvas-battery")
+                    description.set("battery plugin for rustcanvas")
+                    url.set("https://github.com/your-name/rustcanvas-plugin-battery")
                     licenses { license { name.set("MIT OR Apache-2.0") } }
                     developers { developer { name.set("your name") } }
-                    scm { url.set("https://github.com/your-name/kiln-plugin-battery") }
+                    scm { url.set("https://github.com/your-name/rustcanvas-plugin-battery") }
                 }
             }
         }
         repositories {
             when (target) {
                 "central" -> maven {
-                    // Maven Central through the Central Portal's OSSRH staging API; `kiln plugin publish` finishes the upload.
+                    // Maven Central through the Central Portal's OSSRH staging API; `rustcanvas plugin publish` finishes the upload.
                     url = uri("https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/")
                     credentials {
                         username = System.getenv("MAVEN_USERNAME")
@@ -56,7 +56,7 @@ afterEvaluate {
                     }
                 }
                 "github" -> maven {
-                    url = uri("https://maven.pkg.github.com/" + (System.getenv("GITHUB_REPOSITORY") ?: "your-name/kiln-plugin-battery"))
+                    url = uri("https://maven.pkg.github.com/" + (System.getenv("GITHUB_REPOSITORY") ?: "your-name/rustcanvas-plugin-battery"))
                     credentials {
                         username = System.getenv("GITHUB_ACTOR") ?: "token"
                         password = System.getenv("GITHUB_TOKEN")

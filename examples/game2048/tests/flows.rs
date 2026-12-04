@@ -1,6 +1,6 @@
 use game2048::game::{Direction, State};
 use game2048::{Action, Game2048, SLIDE_MS};
-use kiln::{Insets, Runtime};
+use rustcanvas::{Insets, Runtime};
 use serde_json::Value;
 
 const INSETS: Insets = Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 };
@@ -91,7 +91,7 @@ fn tiles_glide_pop_and_settle_on_the_rust_clock() {
     a.clock.set(10_000);
     a.app.game = State::with_cells([0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     let before = a.frame().cmds;
-    a.swipe(kiln::Dir::Left);
+    a.swipe(rustcanvas::Dir::Left);
     assert!(a.is_animating());
     a.clock.set(10_000 + (SLIDE_MS / 2.0) as u64);
     let mid = a.frame().cmds;
@@ -124,7 +124,7 @@ fn game_over_shows_an_overlay_and_new_game_clears_it() {
 
 #[test]
 fn the_best_score_survives_a_restart() {
-    let dir = std::env::temp_dir().join(format!("kiln-2048-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("rustcanvas-2048-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.to_str().unwrap();
     {
@@ -160,7 +160,7 @@ fn small_and_landscape_views_keep_the_button_on_screen_and_tappable() {
 
 #[test]
 fn new_game_action_is_listed_and_parses_leniently() {
-    use kiln::App;
+    use rustcanvas::App;
     assert_eq!(Game2048::parse_action("newgame"), Some(Action::NewGame));
     assert_eq!(Game2048::parse_action("NewGame"), Some(Action::NewGame));
     assert_eq!(Game2048::parse_action("nope"), None);

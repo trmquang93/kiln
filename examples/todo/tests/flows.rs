@@ -1,4 +1,4 @@
-use kiln::{DrawCmd, Insets, Phase, Rect, Runtime};
+use rustcanvas::{DrawCmd, Insets, Phase, Rect, Runtime};
 use serde_json::Value;
 use todo::Todo;
 
@@ -98,7 +98,7 @@ fn a_real_tap_focuses_the_field_and_a_tap_elsewhere_dismisses_the_keyboard() {
 fn text_with_a_semicolon_survives_the_command_splitter() {
     let mut a = app();
     ok(&mut a, "Focus:new_task");
-    for line in kiln::agent::split_commands("type a\\;b; ls") {
+    for line in rustcanvas::agent::split_commands("type a\\;b; ls") {
         a.run_command(&line);
     }
     assert_eq!(ls(&mut a)["state"]["draft"], "a;b");
@@ -194,13 +194,13 @@ fn deleting_rows_shrinks_the_scroll_range() {
 #[test]
 fn host_status_reports_keyboard_and_animation_in_one_call() {
     // What a host asks after every event or frame: `UiApp::status` must agree with the runtime.
-    let app = todo::kiln_host::UiApp::new(String::new());
-    app.resize(393.0, 852.0, todo::kiln_host::Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 });
+    let app = todo::rustcanvas_host::UiApp::new(String::new());
+    app.resize(393.0, 852.0, todo::rustcanvas_host::Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 });
     let idle = app.status();
     assert!(!idle.keyboard && !idle.dark);
     let d: Value = serde_json::from_str(&app.describe()).unwrap();
     let r = d["fields"][0]["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect::<Vec<_>>();
-    for phase in [todo::kiln_host::PointerPhase::Down, todo::kiln_host::PointerPhase::Up] {
+    for phase in [todo::rustcanvas_host::PointerPhase::Down, todo::rustcanvas_host::PointerPhase::Up] {
         app.pointer(phase, r[0] + 20.0, r[1] + 10.0);
     }
     assert!(app.status().keyboard, "tapping the field asks for the keyboard");
@@ -217,7 +217,7 @@ fn px(v: f64) -> u32 {
     (v * 2.0).round() as u32
 }
 
-fn count(img: &kiln::render::Image, want: [u8; 4]) -> usize {
+fn count(img: &rustcanvas::render::Image, want: [u8; 4]) -> usize {
     (0..img.height()).flat_map(|y| (0..img.width()).map(move |x| (x, y))).filter(|&(x, y)| img.pixel(x, y) == want).count()
 }
 

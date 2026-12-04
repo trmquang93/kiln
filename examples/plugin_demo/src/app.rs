@@ -1,10 +1,10 @@
 //! A tiny notes app that uses the built-in plugins: buzz (haptics), copy / paste (clipboard),
 //! share, open a link and a screen-reader announcement. The note is a text field, so a paste lands in
-//! something you can see and edit. Runs headless (reflex, `kiln/tests/plugin_flows.rs`) and on the
+//! something you can see and edit. Runs headless (reflex, `rustcanvas/tests/plugin_flows.rs`) and on the
 //! iOS / Android hosts (`lib.rs` generates the host surface; this is the device test of the plugin channel).
-use kiln::layout::{column, item, row};
-use kiln::plugin::Token;
-use kiln::{App, ButtonKind, Cx, Env, Haptic, Input, PluginEvent, Ui};
+use rustcanvas::layout::{column, item, row};
+use rustcanvas::plugin::Token;
+use rustcanvas::{App, ButtonKind, Cx, Env, Haptic, Input, PluginEvent, Ui};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,7 +31,7 @@ impl App for Notes {
     type Action = Action;
 
     fn new(_: &Env) -> Self {
-        Notes { note: "Hello kiln".into(), waiting: None, status: "Ready".into(), seen: Vec::new(), background: false }
+        Notes { note: "Hello rust".into(), waiting: None, status: "Ready".into(), seen: Vec::new(), background: false }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -70,7 +70,7 @@ impl App for Notes {
                 self.status = "Pasting".into();
             }
             Action::Share => cx.share(&self.note),
-            Action::Open => cx.open_url("https://example.com/kiln"),
+            Action::Open => cx.open_url("https://example.com/rustcanvas"),
             Action::Clear => {
                 self.note.clear();
                 self.status = "Cleared".into();

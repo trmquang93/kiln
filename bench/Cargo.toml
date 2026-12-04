@@ -1,14 +1,14 @@
 [package]
-name = "kiln-bench"
+name = "rustcanvas-bench"
 version = "0.1.0"
 edition = "2021"
 
 [[bin]]
-name = "kiln-bench"
+name = "rustcanvas-bench"
 path = "src/main.rs"
 
 [dependencies]
-kiln = { path = "../kiln" }
+rustcanvas = { path = "../rustcanvas" }
 todo = { path = "../examples/todo" }
 game2048 = { path = "../examples/game2048" }
 serde_json = { workspace = true }
