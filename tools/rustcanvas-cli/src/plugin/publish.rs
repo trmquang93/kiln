@@ -234,7 +234,7 @@ fn tag_on_remote(dir: &Path, remote: &str, tag: &str) -> Seen {
     ) {
         Ok(out) if out.trim().is_empty() => Seen::No,
         Ok(_) => Seen::Yes,
-        Err(e) => Seen::Unknown(e.msg),
+        Err(e) => Seen::Unknown(e.msg.clone()),
     }
 }
 
@@ -1040,7 +1040,7 @@ fn dry_run(
         .current_dir(&plan.dir);
     let cargo_probe = capture(&mut c)
         .map(|_| "cargo publish --dry-run: ok".to_string())
-        .map_err(|e| e.msg);
+        .map_err(|e| e.msg.clone());
     let mut extra_missing: Vec<Value> = vec![];
     let mut probe = |id: &str, r: Result<String, String>, fix: &str| match r {
         Ok(note) => results.push(json!({ "id": id, "status": "ok", "note": note })),
@@ -1061,7 +1061,7 @@ fn dry_run(
             }
             capture(&mut c)
                 .map(|_| "gradle --dry-run: ok".to_string())
-                .map_err(|e| e.msg)
+                .map_err(|e| e.msg.clone())
         } else {
             Err(format!(
                 "{}/gradlew is missing",

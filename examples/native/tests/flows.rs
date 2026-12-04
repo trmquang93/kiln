@@ -6,7 +6,10 @@
 use native_app::rustcanvas_host::{DrawCmd, Insets, NativeDecl, PluginCall, PluginEvent, UiApp};
 use serde_json::{json, Value};
 
-const SIZES: [(f32, f32, (f32, f32, f32, f32)); 3] = [
+/// Safe-area insets as (top, left, bottom, right).
+type Safe = (f32, f32, f32, f32);
+
+const SIZES: [(f32, f32, Safe); 3] = [
     (393.0, 852.0, (59.0, 0.0, 34.0, 0.0)),
     (320.0, 568.0, (20.0, 0.0, 0.0, 0.0)),
     (852.0, 393.0, (0.0, 59.0, 21.0, 59.0)),
@@ -53,8 +56,11 @@ fn host(size: usize) -> UiApp {
     a
 }
 
+/// (id, rect, visible rect, and two flags) of a `Native` entry.
+type Slot = (String, [f32; 4], [f32; 4], bool, bool);
+
 /// The `Native` entries a host places: they come last in `scene()`, in z-order.
-fn slots(a: &UiApp) -> Vec<(String, [f32; 4], [f32; 4], bool, bool)> {
+fn slots(a: &UiApp) -> Vec<Slot> {
     a.scene()
         .into_iter()
         .filter_map(|c| match c {

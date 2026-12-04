@@ -659,6 +659,8 @@ impl Host {
         &self.blocking
     }
 
+    // Private log helper: its 8 fields are the log entry itself; a params struct would only restate LogEntry.
+    #[allow(clippy::too_many_arguments)]
     fn record(
         &mut self,
         at: u64,
@@ -871,7 +873,7 @@ impl<A: App> Runtime<A> {
             }
             // A view the host could not create: the placeholder stays, `describe()` shows why, and no
             // `native.destroy` is owed for a view that never existed.
-            if ev.ns != "" && ev.name == EV_ERROR {
+            if !ev.ns.is_empty() && ev.name == EV_ERROR {
                 let id = ev.native_id().to_string();
                 if !id.is_empty() {
                     self.native_dying.remove(&id);

@@ -96,11 +96,11 @@ fn clip(rt: &mut Runtime<Notes>) -> Option<String> {
 
 #[test]
 fn plugin_copy_buzz_and_paste_work_with_no_host_at_every_size() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = notes(size);
         // Every control is on screen and big enough to tap.
         let d = ls(&mut rt);
-        let (w, h) = (SIZES[size].0 as f64, SIZES[size].1 as f64);
+        let (w, h) = (dims.0 as f64, dims.1 as f64);
         for a in d["actions"].as_array().unwrap() {
             let v: Vec<f64> = a["rect"]
                 .as_array()
@@ -720,12 +720,9 @@ impl App for Wired {
         ui.label("app screen", ui.safe, 20.0, false);
     }
     fn update(&mut self, a: Probe, cx: &mut Cx) {
-        match a {
-            Probe::Get => {
-                cx.plugin("gps").call("locate", json!({}));
-                cx.haptic(Haptic::Light);
-            }
-            _ => {}
+        if a == Probe::Get {
+            cx.plugin("gps").call("locate", json!({}));
+            cx.haptic(Haptic::Light);
         }
     }
     fn on_host(&mut self, ev: PluginEvent, _: &mut Cx) -> bool {
@@ -816,9 +813,9 @@ fn plugin_register_native_with_every_required_half_present_runs_the_app_on_the_q
 
 #[test]
 fn plugin_a_required_plugin_without_a_native_half_shows_the_error_screen_at_every_size() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = wired(size);
-        let (w, h, _) = SIZES[size];
+        let &(w, h, _) = dims;
         let problems = rt.register_native(natives(&[("gps", 1)])); // no "vault"
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(

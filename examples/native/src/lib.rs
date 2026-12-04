@@ -175,7 +175,7 @@ impl NativeApp {
                 // view must be clipped there (the evidence for "follows the keyboard").
                 .child(item("web").h(380.0));
             for i in 0..5 {
-                col = col.child(item(&format!("row{i}")).h(56.0));
+                col = col.child(item(format!("row{i}")).h(56.0));
             }
             let l = col.solve(content);
             ui.label("Native web view", l["title"], 24.0, true);

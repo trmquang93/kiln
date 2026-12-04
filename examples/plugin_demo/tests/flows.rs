@@ -6,7 +6,10 @@ use plugin_demo::rustcanvas_host::{
 };
 use serde_json::Value;
 
-const SIZES: [(f32, f32, (f32, f32, f32, f32)); 3] = [
+/// Safe-area insets as (top, left, bottom, right).
+type Safe = (f32, f32, f32, f32);
+
+const SIZES: [(f32, f32, Safe); 3] = [
     (393.0, 852.0, (59.0, 0.0, 34.0, 0.0)),
     (320.0, 480.0, (20.0, 0.0, 0.0, 0.0)),
     (852.0, 393.0, (0.0, 59.0, 21.0, 59.0)),

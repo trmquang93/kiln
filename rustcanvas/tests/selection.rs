@@ -233,7 +233,7 @@ fn announcements(rt: &mut Runtime<Reader>) -> Vec<(String, String)> {
 fn a_paragraph_is_one_node_with_the_full_label_at_every_size() {
     let mut line_counts = Vec::new();
     let mut text_node_counts = Vec::new();
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = at(size);
         let d = ls(&mut rt);
         let p = paragraph(&d);
@@ -241,14 +241,14 @@ fn a_paragraph_is_one_node_with_the_full_label_at_every_size() {
             p.len(),
             1,
             "one node for the paragraph at {:?}: {:?}",
-            SIZES[size].0,
+            dims.0,
             nodes(&d, "text")
         );
         let lines = p[0]["lines"].as_u64().unwrap();
         assert!(
             lines >= 2,
             "the body must wrap at every size, got {lines} at {}",
-            SIZES[size].0
+            dims.0
         );
         // `texts` stays per drawn line (the pixels), and the lines are exactly what the node's `lines` counts.
         let drawn: Vec<&str> = texts(&d)

@@ -54,9 +54,6 @@ pub const KIT_ANDROID_URL: &str = "https://github.com/trmquang93/RustCanvasPlugi
 /// unrelated to the coordinate and does not change.
 pub const KIT_MAVEN: &str = "com.github.trmquang93:RustCanvasPluginKit-Android";
 
-/// The JitPack repository a plugin's Gradle build has to list to resolve `KIT_MAVEN`.
-pub const KIT_MAVEN_REPOSITORY: &str = "https://jitpack.io";
-
 /// The kit's first published version. Kept in step with `rustcanvas/Cargo.toml`: the kit speaks a plugin API version, so the
 /// two are released together.
 pub const KIT_VERSION: &str = "0.1.0";

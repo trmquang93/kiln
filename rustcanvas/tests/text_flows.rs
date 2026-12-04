@@ -444,9 +444,9 @@ fn a_host_can_hand_over_the_font_after_start_and_the_text_re_wraps() {
 // ---- variable-height rows: their heights come from the engine's wrapped text ----------------------
 
 #[derive(Default)]
-struct Feed(State);
+struct Feed;
 #[derive(Default)]
-struct PlainFeed(State);
+struct PlainFeed;
 
 fn note(i: usize) -> String {
     format!(
@@ -464,23 +464,16 @@ fn feed_row_h(i: usize, w: f32) -> f32 {
 fn feed_view(ui: &mut Ui<Act>) {
     let c = ui.theme.text;
     let area = ui.safe;
-    ui.list_var(
-        "notes",
-        area,
-        40,
-        80.0,
-        |i, w| feed_row_h(i, w),
-        |ui, i, r| {
-            let card = Rect::new(r.x, r.y + 4.0, r.w, r.h - 8.0);
-            ui.card(card);
-            ui.paragraph(
-                &note(i),
-                Rect::new(card.x + 12.0, card.y + 12.0, card.w - 24.0, card.h - 24.0),
-                16.0,
-                c,
-            );
-        },
-    );
+    ui.list_var("notes", area, 40, 80.0, feed_row_h, |ui, i, r| {
+        let card = Rect::new(r.x, r.y + 4.0, r.w, r.h - 8.0);
+        ui.card(card);
+        ui.paragraph(
+            &note(i),
+            Rect::new(card.x + 12.0, card.y + 12.0, card.w - 24.0, card.h - 24.0),
+            16.0,
+            c,
+        );
+    });
 }
 
 macro_rules! feed {

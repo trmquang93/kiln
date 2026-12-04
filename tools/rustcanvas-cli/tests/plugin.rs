@@ -1133,14 +1133,7 @@ fn publish_stops_with_a_report_on_failure_and_resume_finishes_without_republishi
             .filter(|l| l.starts_with("gradle publishToMavenLocal") && !l.contains("--dry-run"))
             .count();
         assert_eq!(
-            gradles,
-            if fail_at == "tag" {
-                1
-            } else if fail_at == "maven" {
-                1
-            } else {
-                1
-            },
+            gradles, 1,
             "{fail_at}: Maven published exactly once: {calls}"
         );
         assert_eq!(p.remote_tags().trim(), "v0.1.1", "{fail_at}");

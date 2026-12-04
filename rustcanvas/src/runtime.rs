@@ -162,6 +162,7 @@ enum Rival {
 ///    release) and the area keeps the sequence, locked to its axis, even if the finger turns.
 /// 3. If no area scrolls that way and the touch began on empty space of an app that handles swipes,
 ///    the **swipe** claims it.
+///
 /// 1b. Before rule 2: a touch that began within `EDGE_BACK_W` of the left screen edge, in an app whose
 ///    `back()` is Some, **claims** the sequence on the first move past the slop that is mostly
 ///    rightward (the swipe back). Every later move is `App::back_drag(Update(p))`; the lift is
@@ -1314,7 +1315,7 @@ impl<A: App> Runtime<A> {
                     .iter()
                     .filter(|g| g.kinds.contains(Kinds::DRAG) && g.rect.contains(x, y))
                     .collect();
-                regions.sort_by(|a, b| (b.order).cmp(&a.order));
+                regions.sort_by_key(|g| std::cmp::Reverse(g.order));
                 for g in regions {
                     let size = g.rect.w * g.rect.h;
                     let at = rivals

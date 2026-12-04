@@ -155,7 +155,7 @@ impl State {
         }
         let r = self.next_rand();
         let cell = empty[(r % empty.len() as u64) as usize];
-        self.cells[cell] = if (r >> 32) % 10 == 0 { 4 } else { 2 };
+        self.cells[cell] = if (r >> 32).is_multiple_of(10) { 4 } else { 2 };
         Some(cell)
     }
 

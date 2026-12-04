@@ -423,7 +423,15 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// selection, bubble and agent handle as `selectable_paragraph`.
     pub fn selectable_label(&mut self, id: &str, s: &str, r: Rect, size: f32, bold: bool) {
         let c = self.theme.text;
-        self.selectable_lines(id, s, size, bold, c, vec![0..s.len()], vec![r]);
+        self.selectable_lines(
+            id,
+            s,
+            size,
+            bold,
+            c,
+            std::iter::once(0..s.len()).collect(),
+            vec![r],
+        );
     }
 
     /// The shared body of the selectable widgets: highlight, the lines, the node, the bubble.

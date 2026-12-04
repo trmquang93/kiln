@@ -226,7 +226,7 @@ fn battery_typed_events_ignore_other_plugins_and_unknown_names() {
 
 #[test]
 fn battery_the_refresh_button_is_tappable_at_every_size() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = app(size);
         let d = ls(&mut rt);
         let a = d["actions"]
@@ -242,7 +242,7 @@ fn battery_the_refresh_button_is_tappable_at_every_size() {
             .iter()
             .map(|v| v.as_f64().unwrap() as f32)
             .collect();
-        let (w, h) = SIZES[size];
+        let &(w, h) = dims;
         assert!(
             r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= w && r[1] + r[3] <= h && r[3] >= 44.0,
             "{r:?} at {w}x{h}"

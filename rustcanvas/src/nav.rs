@@ -160,7 +160,7 @@ impl<S: Clone> Nav<S> {
         } else {
             by_distance
         };
-        ms.max(MIN_MS).min(NAV_MS)
+        ms.clamp(MIN_MS, NAV_MS)
     }
 
     /// Goes back to the root screen in one pop transition.

@@ -424,7 +424,7 @@ fn the_highlight_is_in_the_pixels_and_goes_away_with_the_selection() {
 
 #[test]
 fn the_bubble_is_drawn_and_tappable_where_describe_says() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = at(size);
         cmd(&mut rt, "select intro \"wrap where\"");
         let d = ls(&mut rt);
@@ -447,16 +447,12 @@ fn the_bubble_is_drawn_and_tappable_where_describe_says() {
             );
         }
         assert!(copy[0] + copy[2] <= all[0] + 0.1);
-        let (w, _) = (SIZES[size].0, SIZES[size].1);
+        let (w, _) = (dims.0, dims.1);
         assert!(
-            bubble[0] >= SIZES[size].2.left
-                && bubble[0] + bubble[2] <= w - SIZES[size].2.right + 0.1,
+            bubble[0] >= dims.2.left && bubble[0] + bubble[2] <= w - dims.2.right + 0.1,
             "bubble {bubble:?} inside the safe width"
         );
-        assert!(
-            bubble[1] >= SIZES[size].2.top,
-            "{bubble:?} clear of the notch"
-        );
+        assert!(bubble[1] >= dims.2.top, "{bubble:?} clear of the notch");
         // Its text is drawn.
         let texts: Vec<&str> = d["texts"]
             .as_array()
@@ -646,7 +642,7 @@ fn only_one_text_is_selected_at_a_time() {
 
 #[test]
 fn a_tap_elsewhere_ends_the_selection_and_still_does_its_job() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = at(size);
         cmd(&mut rt, "select intro \"wrap where\"");
         let d = ls(&mut rt);
@@ -662,7 +658,7 @@ fn a_tap_elsewhere_ends_the_selection_and_still_does_its_job() {
         assert_eq!(ls(&mut rt)["selection"], Value::Null, "size {size}");
         // Empty space ends it too.
         cmd(&mut rt, "select intro \"wrap where\"");
-        tap(&mut rt, (SIZES[size].0 - 3.0, SIZES[size].1 - 3.0));
+        tap(&mut rt, (dims.0 - 3.0, dims.1 - 3.0));
         assert_eq!(ls(&mut rt)["selection"], Value::Null, "size {size}");
     }
 }
