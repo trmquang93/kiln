@@ -385,7 +385,7 @@ mod tests {
         let r = gradle_ensure_kit_substitution(root);
         assert!(
             r.contains("subprojects {")
-                && r.contains("substitute(module(\"io.github.trmquang93:rustcanvas-plugin-kit\"))")
+                && r.contains("substitute(module(\"com.github.trmquang93:RustCanvasPluginKit-Android\"))")
         );
         assert_eq!(gradle_ensure_kit_substitution(&r), r);
     }

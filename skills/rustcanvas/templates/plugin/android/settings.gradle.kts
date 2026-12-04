@@ -14,6 +14,7 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        maven { url = uri("https://jitpack.io") }   // the plugin kit (com.github.trmquang93:RustCanvasPluginKit-Android)
         mavenLocal()
     }
 }

@@ -149,7 +149,7 @@ fn plugin_add_wires_every_file_then_check_is_green_and_goes_red_when_a_line_is_d
     assert!(read(app.join("android/app/build.gradle.kts"))
         .contains("implementation(project(\":rustcanvas-battery\"))"));
     assert!(read(app.join("android/build.gradle.kts"))
-        .contains("substitute(module(\"io.github.trmquang93:rustcanvas-plugin-kit\"))"));
+        .contains("substitute(module(\"com.github.trmquang93:RustCanvasPluginKit-Android\"))"));
     let registry = read(app.join("rustcanvas-plugins.toml"));
     assert!(
         registry.contains("ns = \"battery\"")
@@ -422,15 +422,17 @@ fn plugin_new_needs_a_real_owner_and_never_writes_a_placeholder_one() {
     let _ = std::fs::remove_dir_all(&parent);
 }
 
-/// The kit (`RustCanvasPluginKit`, `io.github.trmquang93:rustcanvas-plugin-kit`) is what the Swift and Kotlin halves depend on. It is not
-/// published yet, so the coordinates must be the real ones *and* the commands must say the dependency is missing
+/// The kit (`RustCanvasPluginKit`, `com.github.trmquang93:RustCanvasPluginKit-Android` from JitPack) is what the Swift and Kotlin halves depend on.
+/// Until its tag is on both mirrors the coordinates must be the real ones *and* the commands must say the dependency is missing
 /// instead of handing back a URL that does not resolve. This is the regression guard for that pair.
 #[test]
 fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
     let parent = tmp("kit");
-    let n = ok(&rustcanvas(
+    // "none" plays a remote without the release tag: the test must not depend on whether the mirrors are published today
+    let n = ok(&rustcanvas_in(
         &parent,
         &["plugin", "new", "thing", "--owner", "acme", "--json"],
+        &[("RUSTCANVAS_KIT_TAGS", "none")],
     ));
     let dest = parent.join("rustcanvas-plugin-thing");
     let swift = read(dest.join("Package.swift"));
@@ -441,8 +443,14 @@ fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
         "Package.swift does not name the kit's repository:\n{swift}"
     );
     assert!(
-        gradle.contains("\"io.github.trmquang93:rustcanvas-plugin-kit:0.1.0\""),
-        "build.gradle.kts does not name the kit's Maven coordinate:\n{gradle}"
+        gradle.contains("\"com.github.trmquang93:RustCanvasPluginKit-Android:v0.1.0\""),
+        "build.gradle.kts does not name the kit's Maven coordinate (JitPack: the version is the tag):\n{gradle}"
+    );
+    // JitPack is where that coordinate lives: the plugin's own settings must list it or the dependency does not resolve
+    let settings = read(dest.join("android/settings.gradle.kts"));
+    assert!(
+        settings.contains("maven { url = uri(\"https://jitpack.io\") }"),
+        "settings.gradle.kts does not list the JitPack repository:\n{settings}"
     );
     for (what, text) in [("Package.swift", &swift), ("build.gradle.kts", &gradle)] {
         assert!(
@@ -457,12 +465,14 @@ fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
     );
     // the machine-readable half says the same thing: real coordinates, and `unpublished` naming what is missing
     assert_eq!(n["kit"]["url"], "https://github.com/trmquang93/RustCanvasPluginKit.git");
-    assert_eq!(n["kit"]["maven"], "io.github.trmquang93:rustcanvas-plugin-kit");
+    assert_eq!(n["kit"]["android_url"], "https://github.com/trmquang93/RustCanvasPluginKit-Android.git");
+    assert_eq!(n["kit"]["maven"], "com.github.trmquang93:RustCanvasPluginKit-Android");
+    assert_eq!(n["kit"]["maven_version"], "v0.1.0");
     assert_eq!(n["kit"]["version"], "0.1.0");
     let unpublished = n["kit"]["unpublished"].as_str().unwrap_or_else(|| {
         panic!("kit.unpublished is gone: the kit is not on any registry yet, so this must not be null")
     });
-    for needle in ["not published", "trmquang93/RustCanvasPluginKit.git", "io.github.trmquang93:rustcanvas-plugin-kit"] {
+    for needle in ["not published", "trmquang93/RustCanvasPluginKit.git", "com.github.trmquang93:RustCanvasPluginKit-Android"] {
         assert!(unpublished.contains(needle), "{unpublished:?} lacks {needle}");
     }
     let _ = std::fs::remove_dir_all(&parent);

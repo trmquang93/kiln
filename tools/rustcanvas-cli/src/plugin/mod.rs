@@ -17,9 +17,9 @@ use std::path::{Component, Path, PathBuf};
 // ---- the plugin kit's published coordinates (decision, 2025-12-03) ----------------------------------------------
 //
 // The kit is the Swift package `RustCanvasPluginKit` (hosts/ios/RustCanvasPluginKit) and the Gradle module `rustcanvas-plugin-kit`
-// (hosts/android/rustcanvas-plugin-kit). Neither is published yet, so a plugin scaffolded today cannot resolve it. The
-// coordinates below are the real ones it will be published under; `unpublished()` keeps that failure honest instead of
-// handing an author a URL that looks real and 404s. Nothing here is reachable until the release below is made, and no
+// (hosts/android/rustcanvas-plugin-kit). Each is mirrored to its own public repository by `scripts/mirror-kits.sh` (git
+// subtree split, tagged v<KIT_VERSION>); Android is served from there by JitPack. Until a tag is on both, a plugin scaffolded
+// today cannot resolve the kit; `unpublished()` keeps that failure honest instead of handing an author a URL that looks real and 404s. Nothing here is reachable until the release below is made, and no
 // placeholder is ever written into a scaffolded plugin: `plugin new` refuses until the author names their repository.
 
 /// The owner of the old placeholder coordinates. `github.com/rustcanvas-rs/rustcanvas` now redirects to an unrelated repository
@@ -43,47 +43,66 @@ pub const RUSTCANVAS_OWNER: &str = "trmquang93";
 /// `android/rustcanvas-plugin-kit`) replaces both coordinates, so this URL never has to be reached there.
 pub const KIT_SWIFT_URL: &str = "https://github.com/trmquang93/RustCanvasPluginKit.git";
 
-/// The Maven coordinate of the Android half, owned by `github.com/trmquang93`: group `io.github.trmquang93` (the namespace
-/// Maven Central gives a GitHub account), artifact `rustcanvas-plugin-kit`. The kit's Kotlin package,
-/// `io.github.trmquang93.rustcanvas.plugin`, sits one level below the group.
-pub const KIT_MAVEN: &str = "io.github.trmquang93:rustcanvas-plugin-kit";
+/// The Android half's repository: a mirror (`git subtree split` of `hosts/android/rustcanvas-plugin-kit` plus the build files a
+/// standalone Gradle project needs, `scripts/mirror-kits.sh`), tagged with the kit's version like the Swift one.
+pub const KIT_ANDROID_URL: &str = "https://github.com/trmquang93/RustCanvasPluginKit-Android.git";
+
+/// The Maven coordinate of the Android half, served by JitPack (https://jitpack.io builds the mirror's tag on demand, no account and
+/// no token): group `com.github.<owner>`, artifact = the repository name (a single-module root project), version = the git tag
+/// (`KIT_MAVEN_VERSION`). Maven Central (`io.github.trmquang93:rustcanvas-plugin-kit`) is a later step; changing it is changing
+/// this constant, the tests and `docs/plugins.md`. The kit's Kotlin package, `io.github.trmquang93.rustcanvas.plugin`, is
+/// unrelated to the coordinate and does not change.
+pub const KIT_MAVEN: &str = "com.github.trmquang93:RustCanvasPluginKit-Android";
+
+/// The JitPack repository a plugin's Gradle build has to list to resolve `KIT_MAVEN`.
+pub const KIT_MAVEN_REPOSITORY: &str = "https://jitpack.io";
 
 /// The kit's first published version. Kept in step with `rustcanvas/Cargo.toml`: the kit speaks a plugin API version, so the
 /// two are released together.
 pub const KIT_VERSION: &str = "0.1.0";
 
-/// What is missing before a plugin can resolve the kit, or `None` once it is published. The kit is not on any registry
-/// yet, so a plugin's `Package.swift` / `build.gradle.kts` cannot fetch it: `plugin new` and `plugin publish` say so.
-/// Reported once the project publishes it (that day both halves resolve and this returns `None`).
+/// The version part of the Maven coordinate: JitPack's version is the git tag, which is `v` + `KIT_VERSION` (SwiftPM's is the
+/// same tag, matched by `from: "0.1.0"`).
+pub fn kit_maven_version() -> String {
+    format!("v{KIT_VERSION}")
+}
+
+/// What is missing before a plugin can resolve the kit, or `None` once it is published. A plugin's `Package.swift` /
+/// `build.gradle.kts` cannot fetch a kit that has no release tag: `plugin new` and `plugin publish` say so.
 ///
-/// The Swift half is confirmed with a read-only `git ls-remote`; the Maven half cannot be checked without uploading,
-/// so a released tag is taken as the release having happened, and Maven Central is named in the message rather than
-/// probed (a POM can 404 for minutes after an accepted upload).
+/// One check covers both halves, a read-only `git ls-remote --tags` of each mirror (`KIT_SWIFT_URL`, `KIT_ANDROID_URL`) for the
+/// release tag `v{KIT_VERSION}`: JitPack builds the Android artifact from that very tag on the first request, so the tag *is* the
+/// release, and probing jitpack.io itself would trigger a build from inside a CLI. Both mirrors are pushed by one script
+/// (`scripts/mirror-kits.sh`), so a missing one is named in the message.
 pub fn unpublished() -> Option<String> {
     // Test hook (documented in docs/plugins.md for the tests of rustcanvas itself): play the released tag in an offline test.
-    let released = match std::env::var("RUSTCANVAS_KIT_TAGS") {
-        Ok(tags) if !tags.is_empty() => tags.contains(&format!("refs/tags/v{KIT_VERSION}")),
-        _ => kit_tag_exists(),
-    };
-    if released {
+    let tag = format!("refs/tags/v{KIT_VERSION}");
+    let hook = std::env::var("RUSTCANVAS_KIT_TAGS").ok().filter(|t| !t.is_empty());
+    unpublished_where(|url| match &hook {
+        Some(tags) => tags.contains(&tag),
+        None => kit_tag_exists(url),
+    })
+}
+
+/// `unpublished` with the "is the release tag on this remote" question answered by the caller (the unit tests answer it
+/// without a network).
+fn unpublished_where(released: impl Fn(&str) -> bool) -> Option<String> {
+    let missing: Vec<&str> = [KIT_SWIFT_URL, KIT_ANDROID_URL].into_iter().filter(|u| !released(u)).collect();
+    if missing.is_empty() {
         return None;
     }
     Some(format!(
-        "the plugin kit is not published: {} is not tagged with a {KIT_VERSION} release of RustCanvasPluginKit and {KIT_MAVEN}:{KIT_VERSION} is not on Maven Central. Until then this plugin does not resolve the kit outside an app (inside an app the app's own ios/RustCanvasPluginKit and android/rustcanvas-plugin-kit replace it). Who publishes it: the rustcanvas maintainer, by tagging the kit's version in {} and publishing {}:{}",
-        KIT_SWIFT_URL, KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION
+        "the plugin kit is not published: {} not tagged v{KIT_VERSION} (RustCanvasPluginKit for Swift, {KIT_MAVEN}:{} from JitPack for Kotlin). Until then this plugin does not resolve the kit outside an app (inside an app the app's own ios/RustCanvasPluginKit and android/rustcanvas-plugin-kit replace it). Who publishes it: the rustcanvas maintainer, with scripts/mirror-kits.sh --tag v{KIT_VERSION}",
+        missing.join(" and "),
+        kit_maven_version()
     ))
 }
 
 /// Whether the kit's release tag is on the remote, read-only: `git ls-remote --tags` prints nothing when it is not.
 /// An unreachable remote (offline, no git) counts as unpublished, so the honest message is what a plugin author sees.
-fn kit_tag_exists() -> bool {
+fn kit_tag_exists(url: &str) -> bool {
     std::process::Command::new("git")
-        .args([
-            "ls-remote",
-            "--tags",
-            KIT_SWIFT_URL,
-            &format!("refs/tags/v{KIT_VERSION}"),
-        ])
+        .args(["ls-remote", "--tags", url, &format!("refs/tags/v{KIT_VERSION}")])
         .output()
         .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
 }
@@ -128,7 +147,7 @@ rustcanvas plugin publish [--bump patch|minor|major|X.Y.Z] [--maven central|gith
            every step and every missing prerequisite. A failure never rolls back: it stops with a report of what is out;
            --resume finishes the rest at the same version. Credentials only from environment variables (names in docs/plugins.md).
   Native code in a plugin runs with the app's full rights: read it before adding a plugin.
-  The plugin kit (RustCanvasPluginKit, io.github.trmquang93:rustcanvas-plugin-kit) is not published yet: a plugin resolves it only inside an app,
+  The plugin kit (RustCanvasPluginKit for Swift, com.github.trmquang93:RustCanvasPluginKit-Android from JitPack for Kotlin) resolves outside an app only once its v0.1.0 tag is on both mirrors (scripts/mirror-kits.sh): until then a plugin resolves it only inside an app,
   where the app's own ios/RustCanvasPluginKit and android/rustcanvas-plugin-kit replace it. `new` and `publish` say so; nothing pretends
   a URL exists.";
 
@@ -282,6 +301,7 @@ mod tests {
     fn kit_coordinates_are_real_and_the_kit_is_honestly_reported_as_unpublished() {
         for (what, value) in [
             ("KIT_SWIFT_URL", KIT_SWIFT_URL),
+            ("KIT_ANDROID_URL", KIT_ANDROID_URL),
             ("KIT_MAVEN", KIT_MAVEN),
             ("KIT_VERSION", KIT_VERSION),
         ] {
@@ -291,7 +311,7 @@ mod tests {
                 "{what} = {value:?} is not a real rustcanvas coordinate"
             );
         }
-        for value in [KIT_SWIFT_URL, KIT_MAVEN, KIT_VERSION] {
+        for value in [KIT_SWIFT_URL, KIT_ANDROID_URL, KIT_MAVEN, KIT_VERSION] {
             assert!(
                 !value.contains(OLD_PLACEHOLDER_OWNER),
                 "{value:?} is back on the old placeholder owner {OLD_PLACEHOLDER_OWNER}"
@@ -306,12 +326,20 @@ mod tests {
             KIT_SWIFT_URL.ends_with("/RustCanvasPluginKit.git"),
             "SwiftPM names the package after the URL: an app-side identity override has to match it"
         );
-        assert_eq!(KIT_MAVEN, format!("io.github.trmquang93:rustcanvas-plugin-kit"));
+        assert_eq!(KIT_MAVEN, "com.github.trmquang93:RustCanvasPluginKit-Android");
+        assert_eq!(
+            KIT_ANDROID_URL,
+            format!("https://github.com/{RUSTCANVAS_OWNER}/RustCanvasPluginKit-Android.git"),
+            "JitPack's artifact is the repository name: group com.github.<owner>, artifact <repo>"
+        );
+        assert_eq!(KIT_MAVEN, format!("com.github.{RUSTCANVAS_OWNER}:RustCanvasPluginKit-Android"));
+        assert_eq!(kit_maven_version(), format!("v{KIT_VERSION}"), "JitPack's version is the git tag");
         assert!(KIT_VERSION.starts_with(char::is_numeric), "{KIT_VERSION}");
         // Honest while it is unpublished, and the message says what is missing and who has to do it.
-        let missing = unpublished().expect("the kit is not published yet");
+        let missing = unpublished_where(|_| false).expect("no tag on either mirror: not published");
         for needle in [
             KIT_SWIFT_URL,
+            KIT_ANDROID_URL,
             KIT_MAVEN,
             KIT_VERSION,
             "not published",
@@ -319,6 +347,17 @@ mod tests {
         ] {
             assert!(missing.contains(needle), "{missing:?} does not name {needle}");
         }
+    }
+
+    /// One mirror tagged and the other not is still "not published", and the message names only the one that is missing.
+    #[test]
+    fn the_kit_counts_as_published_only_when_both_mirrors_carry_the_tag() {
+        assert_eq!(unpublished_where(|_| true), None);
+        let only_swift = unpublished_where(|u| u == KIT_SWIFT_URL).expect("android half missing");
+        assert!(only_swift.contains("RustCanvasPluginKit-Android.git not tagged"), "{only_swift}");
+        assert!(!only_swift.contains(&format!("{KIT_SWIFT_URL} ")), "{only_swift}");
+        let only_android = unpublished_where(|u| u == KIT_ANDROID_URL).expect("swift half missing");
+        assert!(only_android.starts_with(&format!("the plugin kit is not published: {KIT_SWIFT_URL} not tagged")), "{only_android}");
     }
 
     #[test]
@@ -332,7 +371,7 @@ mod tests {
         assert_eq!(placeholder_owner(""), Some("an empty owner"));
         for real in [
             "https://github.com/trmquang93/rustcanvas-plugin-battery",
-            "io.github.trmquang93:rustcanvas-plugin-kit",
+            "com.github.trmquang93:RustCanvasPluginKit-Android",
             "io.github.trmquang93:rustcanvas-battery",
         ] {
             assert_eq!(placeholder_owner(real), None, "{real}");

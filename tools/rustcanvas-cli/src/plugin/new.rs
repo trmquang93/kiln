@@ -1,6 +1,6 @@
 //! `rustcanvas plugin new <name>`: renders `skills/rustcanvas/templates/plugin/`.
 
-use super::{placeholder_owner, rel_path, unpublished, KIT_MAVEN, KIT_SWIFT_URL, KIT_VERSION};
+use super::{kit_maven_version, placeholder_owner, rel_path, unpublished, KIT_ANDROID_URL, KIT_MAVEN, KIT_SWIFT_URL, KIT_VERSION};
 use crate::args::Args;
 use crate::fail::{Done, Fail};
 use crate::proc::{capture, cmd};
@@ -187,6 +187,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         ("__OWNER__", owner.clone()),
         ("__KIT_URL__", KIT_SWIFT_URL.to_string()),
         ("__KIT_MAVEN__", KIT_MAVEN.to_string()),
+        ("__KIT_MAVEN_VERSION__", kit_maven_version()),
         ("__KIT_VERSION__", KIT_VERSION.to_string()),
     ];
     let mut vars = vars;
@@ -234,7 +235,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
             "ios": ios.then_some(&n.swift_pkg), "android": android.then(|| format!("{group}:{}", n.artifact)),
             "files": files, "gradle_wrapper": wrapper, "rustcanvas": root, "owner": owner,
             "repository": format!("https://github.com/{owner}/{}", n.crate_name),
-            "kit": { "url": KIT_SWIFT_URL, "maven": KIT_MAVEN, "version": KIT_VERSION, "unpublished": kit.clone() },
+            "kit": { "url": KIT_SWIFT_URL, "android_url": KIT_ANDROID_URL, "maven": KIT_MAVEN, "maven_version": kit_maven_version(), "version": KIT_VERSION, "unpublished": kit.clone() },
         }),
     })
 }

@@ -87,15 +87,13 @@ Running it again changes nothing.
 (`plugin check` then fails until they exist). `--yes` merges, `--no-permissions` skips on purpose.
 
 **One copy of the kit.** The plugin's `Package.swift` and Gradle module depend on the kit (`RustCanvasPluginKit`,
-`io.github.trmquang93:rustcanvas-plugin-kit`) by URL / coordinates so they build on their own. In an app, the local copy of the kit in the
+`com.github.trmquang93:RustCanvasPluginKit-Android`) by URL / coordinates so they build on their own. In an app, the local copy of the kit in the
 project replaces them (SwiftPM identity override; a Gradle dependency substitution that `add` writes), so there is exactly
 one kit and no version to keep in step.
 
-**The kit is not published yet.** `RustCanvasPluginKit` (`https://github.com/trmquang93/RustCanvasPluginKit.git`, a split repository, created but still empty until the kit's sources are pushed and tagged; the URL must end in the app copy's folder name so SwiftPM lets the app's copy replace it) and
-`io.github.trmquang93:rustcanvas-plugin-kit` have no release, so a plugin built *outside* an app cannot resolve its Swift or Kotlin half yet.
-Inside an app this never matters: the app's own `ios/RustCanvasPluginKit` and `android/rustcanvas-plugin-kit` replace the coordinates.
-`rustcanvas plugin new` and `rustcanvas plugin publish` say so, and `publish` reports it as a missing prerequisite naming the maintainer
-action in One-time setup.
+**Where the kit comes from.** Swift: `https://github.com/trmquang93/RustCanvasPluginKit.git` (tag `v0.1.0`; the URL must end in the app copy's folder name so SwiftPM lets the app's copy replace it). Kotlin: `com.github.trmquang93:RustCanvasPluginKit-Android:v0.1.0` from [JitPack](https://jitpack.io) (the version is the git tag; the plugin's `settings.gradle.kts` lists `maven { url = uri("https://jitpack.io") }`). Both repositories are mirrors of the monorepo, see [Publishing the kits](#publishing-the-kits).
+Until the release tag is on both, a plugin built *outside* an app cannot resolve its Swift or Kotlin half. Inside an app this never matters: the app's own `ios/RustCanvasPluginKit` and `android/rustcanvas-plugin-kit` replace the coordinates.
+`rustcanvas plugin new` and `rustcanvas plugin publish` check the tag on both mirrors (`git ls-remote --tags`; no JitPack request) and say what is missing; `publish` reports it as a missing prerequisite naming the maintainer action.
 
 ### Security
 
@@ -135,7 +133,7 @@ fetches the git tag.
 | a git remote you can push to, and a real `repository` URL in `rustcanvas-plugin.toml` | the Swift package is fetched from it |
 | a Maven target: **Central** (`--maven central`), **GitHub Packages** (`--maven github`) or a local folder (`--maven local`, for trying it) | |
 | for Central: a verified namespace (`io.github.<user>` or a domain you own), a Portal user token, a GPG key | proving you own a namespace and creating keys is done by you, on their sites |
-| the kit published: push the contents of `hosts/ios/RustCanvasPluginKit` (`Package.swift` at the root) to `github.com/trmquang93/RustCanvasPluginKit` and tag `v0.1.0`, and `io.github.trmquang93:rustcanvas-plugin-kit:0.1.0` on Maven Central | `rustcanvas plugin publish` refuses until it exists; the plugin's own Swift and Kotlin halves resolve the kit by these coordinates |
+| the kit published (maintainer only): `scripts/mirror-kits.sh --push --tag v0.1.0` (see [Publishing the kits](#publishing-the-kits)) | `rustcanvas plugin publish` refuses until the tag is on both mirrors; the plugin's own Swift and Kotlin halves resolve the kit by these coordinates |
 | the name `rustcanvas` on crates.io | it belongs to an **unrelated 2019 crate** (a relational database), so `cargo publish` of the RustCanvas framework — and therefore of any plugin that depends on it — fails under that name. A naming decision, not a yank to wait out |
 
 Credentials are read **only from environment variables**, checked for presence, and never printed or written to a file
@@ -308,3 +306,25 @@ permissions = ["android.permission.EXAMPLE"]        # optional
 ```
 
 The app side keeps `rustcanvas-plugins.toml` (written by `add`), the input of `skills/rustcanvas/scripts/gen-plugins.py`.
+
+## Publishing the kits
+
+Maintainer only. The monorepo is the source of truth; the two kits are mirrored, never edited in their own repositories.
+
+| Kit | Monorepo folder | Mirror | Consumed as |
+| --- | --- | --- | --- |
+| Swift | `hosts/ios/RustCanvasPluginKit` | `github.com/trmquang93/RustCanvasPluginKit` | SwiftPM, `from: "0.1.0"` |
+| Kotlin | `hosts/android/rustcanvas-plugin-kit` | `github.com/trmquang93/RustCanvasPluginKit-Android` | JitPack, `com.github.trmquang93:RustCanvasPluginKit-Android:v0.1.0` |
+
+```bash
+scripts/mirror-kits.sh --tag v0.1.0              # dry run (the default): splits locally, prints the exact `git push` commands
+scripts/mirror-kits.sh --push --tag v0.1.0       # runs them
+```
+
+Or push the tag `kit-v0.1.0` and let `.github/workflows/mirror-kits.yml` run the script (it needs the repository secret `KIT_MIRROR_TOKEN`: a token you create, with write access to the two mirrors only).
+
+- **How.** `git subtree split --prefix=<folder>` per kit, then `scripts/kit-overlay/<kit>` is added to every split commit (same files, same dates and authors, so the result is deterministic and a re-run is a no-op). Swift: a README and `.gitignore`. Kotlin: the monorepo folder has no Gradle settings (an app includes it), so the mirror root gets `settings.gradle.kts`, the Gradle wrapper, `jitpack.yml` and a `maven-publish` block appended to `build.gradle.kts`. That makes it a standalone single-module project, which is what gives JitPack the short coordinate (artifact = repository name).
+- **Tags.** `--tag vX.Y.Z` puts the same tag on both mirrors (SwiftPM and JitPack both take the version from it). An existing tag on a different commit is never moved. Keep the tag in step with `KIT_VERSION` in `tools/rustcanvas-cli/src/plugin/mod.rs` and with `rustcanvas/Cargo.toml`.
+- **Non-fast-forward.** A mirror seeded by hand has history the split does not contain, so the first sync is refused. `--force-first-sync` replaces it with `--force-with-lease` pinned to the sha the dry run printed, and only if the mirror's tree equals the new one (nothing is lost); an existing tag with that same tree is moved onto the mirrored history. Changing an overlay file rewrites the Kotlin mirror's history, which needs the flag again.
+- **JitPack.** Nothing to set up: the first request for a tag (`https://jitpack.io/#trmquang93/RustCanvasPluginKit-Android/v0.1.0`, or a Gradle resolve) builds it from the tag; the build log is at `https://jitpack.io/com/github/trmquang93/RustCanvasPluginKit-Android/v0.1.0/build.log`. Build with `./gradlew publishToMavenLocal` (see `jitpack.yml`), JDK 21.
+- **Maven Central, later.** Needs a verified namespace (`io.github.trmquang93`), a Central Portal token and a GPG key (yours to create). Then the coordinate becomes `io.github.trmquang93:rustcanvas-plugin-kit`: change `KIT_MAVEN` in `mod.rs`, the tests that name it, and drop the JitPack repository line from the template's `settings.gradle.kts`.

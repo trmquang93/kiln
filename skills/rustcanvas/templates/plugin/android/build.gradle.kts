@@ -22,7 +22,7 @@ android {
 
 dependencies {
     // The app replaces this with its own copy of the kit (`rustcanvas plugin add` adds the substitution).
-    implementation("__KIT_MAVEN__:__KIT_VERSION__")
+    implementation("__KIT_MAVEN__:__KIT_MAVEN_VERSION__")   // JitPack: the version is the git tag
 }
 
 // Publishing, used by `rustcanvas plugin publish --maven central|github|local`. Credentials come from the environment only.
