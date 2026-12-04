@@ -437,7 +437,7 @@ fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
     let gradle = read(dest.join("android/build.gradle.kts"));
     // the coordinates a plugin resolves the kit by, as the CLI hands them to the template
     assert!(
-        swift.contains("https://github.com/trmquang93/rustcanvas.git"),
+        swift.contains("https://github.com/trmquang93/RustCanvasPluginKit.git"),
         "Package.swift does not name the kit's repository:\n{swift}"
     );
     assert!(
@@ -452,17 +452,17 @@ fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
     }
     // SwiftPM names a package after the last part of its URL, so an app's own copy has to match this one
     assert!(
-        swift.contains(".package(url: \"https://github.com/trmquang93/rustcanvas.git\", from: \"0.1.0\")"),
+        swift.contains(".package(url: \"https://github.com/trmquang93/RustCanvasPluginKit.git\", from: \"0.1.0\")"),
         "the Swift dependency line changed shape:\n{swift}"
     );
     // the machine-readable half says the same thing: real coordinates, and `unpublished` naming what is missing
-    assert_eq!(n["kit"]["url"], "https://github.com/trmquang93/rustcanvas.git");
+    assert_eq!(n["kit"]["url"], "https://github.com/trmquang93/RustCanvasPluginKit.git");
     assert_eq!(n["kit"]["maven"], "io.github.trmquang93:rustcanvas-plugin-kit");
     assert_eq!(n["kit"]["version"], "0.1.0");
     let unpublished = n["kit"]["unpublished"].as_str().unwrap_or_else(|| {
         panic!("kit.unpublished is gone: the kit is not on any registry yet, so this must not be null")
     });
-    for needle in ["not published", "trmquang93/rustcanvas.git", "io.github.trmquang93:rustcanvas-plugin-kit"] {
+    for needle in ["not published", "trmquang93/RustCanvasPluginKit.git", "io.github.trmquang93:rustcanvas-plugin-kit"] {
         assert!(unpublished.contains(needle), "{unpublished:?} lacks {needle}");
     }
     let _ = std::fs::remove_dir_all(&parent);

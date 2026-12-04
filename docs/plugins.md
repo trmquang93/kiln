@@ -7,6 +7,7 @@ one version**. Everything below is done with the `rustcanvas plugin` commands; n
 | You want to | Run |
 | --- | --- |
 | start a plugin | `rustcanvas plugin new battery` |
+| start a plugin with a native view (map, video, web) | `rustcanvas plugin new maps --widget map` (see section 5) |
 | use someone's plugin in your app | `rustcanvas plugin add <path \| crate \| git-url>` |
 | see what an app uses | `rustcanvas plugin list` |
 | find what is not wired | `rustcanvas plugin check` (exit 1 and a fix for each problem) |
@@ -90,7 +91,7 @@ Running it again changes nothing.
 project replaces them (SwiftPM identity override; a Gradle dependency substitution that `add` writes), so there is exactly
 one kit and no version to keep in step.
 
-**The kit is not published yet.** `RustCanvasPluginKit` (`https://github.com/trmquang93/rustcanvas.git`, the monorepo) and
+**The kit is not published yet.** `RustCanvasPluginKit` (`https://github.com/trmquang93/RustCanvasPluginKit.git`, a split repository, created but still empty until the kit's sources are pushed and tagged; the URL must end in the app copy's folder name so SwiftPM lets the app's copy replace it) and
 `io.github.trmquang93:rustcanvas-plugin-kit` have no release, so a plugin built *outside* an app cannot resolve its Swift or Kotlin half yet.
 Inside an app this never matters: the app's own `ios/RustCanvasPluginKit` and `android/rustcanvas-plugin-kit` replace the coordinates.
 `rustcanvas plugin new` and `rustcanvas plugin publish` say so, and `publish` reports it as a missing prerequisite naming the maintainer
@@ -134,7 +135,7 @@ fetches the git tag.
 | a git remote you can push to, and a real `repository` URL in `rustcanvas-plugin.toml` | the Swift package is fetched from it |
 | a Maven target: **Central** (`--maven central`), **GitHub Packages** (`--maven github`) or a local folder (`--maven local`, for trying it) | |
 | for Central: a verified namespace (`io.github.<user>` or a domain you own), a Portal user token, a GPG key | proving you own a namespace and creating keys is done by you, on their sites |
-| the kit published: tag `v0.1.0` at `https://github.com/trmquang93/rustcanvas.git` with the kit's `Package.swift` resolvable, and `io.github.trmquang93:rustcanvas-plugin-kit:0.1.0` on Maven Central | `rustcanvas plugin publish` refuses until it exists; the plugin's own Swift and Kotlin halves resolve the kit by these coordinates |
+| the kit published: push the contents of `hosts/ios/RustCanvasPluginKit` (`Package.swift` at the root) to `github.com/trmquang93/RustCanvasPluginKit` and tag `v0.1.0`, and `io.github.trmquang93:rustcanvas-plugin-kit:0.1.0` on Maven Central | `rustcanvas plugin publish` refuses until it exists; the plugin's own Swift and Kotlin halves resolve the kit by these coordinates |
 | the name `rustcanvas` on crates.io | it belongs to an **unrelated 2019 crate** (a relational database), so `cargo publish` of the RustCanvas framework — and therefore of any plugin that depends on it — fails under that name. A naming decision, not a yank to wait out |
 
 Credentials are read **only from environment variables**, checked for presence, and never printed or written to a file
@@ -168,6 +169,36 @@ The generated `release.yml` (run by hand from the Actions tab, with the bump and
 - A failure before **cargo** (checks, tests, credentials) has published nothing: fix it and run again.
 
 ## 5. Plugins with a native widget
+
+### Start one: `plugin new --widget`
+
+```bash
+rustcanvas plugin new maps --widget map --owner <github-user> --group com.acme   # ./rustcanvas-plugin-maps
+cd rustcanvas-plugin-maps && cargo test && rustcanvas plugin check
+cd ../my-app && rustcanvas plugin add ../rustcanvas-plugin-maps && rustcanvas plugin check
+```
+
+`--widget <kind>` writes everything of a plain plugin (section 1) with a view kind on top: the kind is lower-case snake
+(`map`, `video_player`) and names the Rust builder (`Map`, `VideoPlayer`; `plugin new video --widget video` makes it `VideoView`
+so it does not collide with the `Video` plugin type).
+
+| File | What `--widget` adds |
+| --- | --- |
+| `rustcanvas-plugin.toml` | a `[[widget]] kind = "map"` entry |
+| `src/lib.rs` | `Map` (the `Widget` builder: id, props, label, touch), `MapEvent` + `parse`, `Maps::widgets()` and a `fake` for `native.props` / `native.cmd` / `native.destroy`, the reflex `plugin maps tapped {"id":".."}` |
+| `tests/flows.rs` | the slot at three sizes, one `native.props` per change, a tap reaching app state (agent path and queue transport), events of other plugins ignored |
+| `ios/.../MapsPlugin.swift` | a `RustCanvasWidgetProvider` whose `makeWidget(kind:id:emit:)` returns a `RustCanvasWidget` (a `UIButton` showing `text`, emitting `tapped`) |
+| `android/.../MapsPlugin.kt` | the same in Kotlin (a `Button`) |
+
+The scaffold is a working button view, so it builds and shows on a device straight away; replace the view and the props with
+yours. `plugin check` then also compares the kinds in all four places (`widget.manifest`, `widget.<kind>.rust`, `.ios`,
+`.android`), so a kind added to one half and forgotten in another is reported with its fix.
+`rustcanvas plugin add` of a widget plugin is the same command as any plugin (the in-repo `plugins/rustcanvas-webview` too);
+it wires the Cargo dependency, the SwiftPM and Gradle dependencies, the `.with(..)` line and the generated registry, and
+`rustcanvas-plugins.toml` needs no widget field: the host finds the kinds by asking each plugin's `makeWidget`.
+`tools/rustcanvas-cli/tests/widget.rs` runs the whole path (new, add both plugins, check, `cargo test` in the plugin and the app).
+
+### The protocol
 
 A plugin may also provide a **view kind** (a map, a video surface). Same package, same `ns`, same `api`, same version: a
 widget is a plugin that declares its kinds and answers three more ops.
