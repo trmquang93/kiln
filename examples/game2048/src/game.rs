@@ -86,10 +86,22 @@ impl CellPos {
 fn cell_of(p: LinePos) -> CellPos {
     let LinePos { dir, line, pos } = p;
     match dir {
-        Direction::Left => CellPos { row: line, col: pos },
-        Direction::Right => CellPos { row: line, col: 3 - pos },
-        Direction::Up => CellPos { row: pos, col: line },
-        Direction::Down => CellPos { row: 3 - pos, col: line },
+        Direction::Left => CellPos {
+            row: line,
+            col: pos,
+        },
+        Direction::Right => CellPos {
+            row: line,
+            col: 3 - pos,
+        },
+        Direction::Up => CellPos {
+            row: pos,
+            col: line,
+        },
+        Direction::Down => CellPos {
+            row: 3 - pos,
+            col: line,
+        },
     }
 }
 
@@ -103,7 +115,12 @@ pub struct State {
 impl State {
     /// A board with the given tiles and no randomness needed.
     pub fn with_cells(cells: [u32; 16]) -> Self {
-        State { cells, score: 0, rng: 1, last: SlideInfo::default() }
+        State {
+            cells,
+            score: 0,
+            rng: 1,
+            last: SlideInfo::default(),
+        }
     }
 
     pub fn max_tile(&self) -> u32 {
@@ -112,7 +129,12 @@ impl State {
 
     /// A fresh board with two tiles. The same seed gives the same game on every platform.
     pub fn new(seed: u64) -> Self {
-        let mut s = State { cells: [0; 16], score: 0, rng: seed | 1, last: SlideInfo::default() };
+        let mut s = State {
+            cells: [0; 16],
+            score: 0,
+            rng: seed | 1,
+            last: SlideInfo::default(),
+        };
         s.spawn();
         s.spawn();
         s
@@ -149,7 +171,10 @@ impl State {
     /// Slide, optionally without spawning a new tile (the tutorial needs a predictable board).
     pub fn slide_with(&mut self, dir: Direction, spawn: bool) -> bool {
         let mut moved = false;
-        let mut info = SlideInfo { prev: self.cells, ..SlideInfo::default() };
+        let mut info = SlideInfo {
+            prev: self.cells,
+            ..SlideInfo::default()
+        };
         for i in 0..4 {
             let line = self.line(dir, i);
             let (new, points, moves) = slide_line_moves(line);
@@ -158,12 +183,27 @@ impl State {
             }
             self.score += points;
             for j in 0..4 {
-                self.cells[cell_of(LinePos { dir, line: i, pos: j }).index()] = new[j];
+                self.cells[cell_of(LinePos {
+                    dir,
+                    line: i,
+                    pos: j,
+                })
+                .index()] = new[j];
             }
             for (from, to, merged) in moves {
                 info.moves.push(Move {
-                    from: cell_of(LinePos { dir, line: i, pos: from }).index(),
-                    to: cell_of(LinePos { dir, line: i, pos: to }).index(),
+                    from: cell_of(LinePos {
+                        dir,
+                        line: i,
+                        pos: from,
+                    })
+                    .index(),
+                    to: cell_of(LinePos {
+                        dir,
+                        line: i,
+                        pos: to,
+                    })
+                    .index(),
                     merged,
                 });
             }
@@ -211,7 +251,12 @@ mod tests {
     #[test]
     fn same_seed_same_game() {
         let (mut a, mut b) = (State::new(42), State::new(42));
-        for d in [Direction::Left, Direction::Up, Direction::Right, Direction::Down] {
+        for d in [
+            Direction::Left,
+            Direction::Up,
+            Direction::Right,
+            Direction::Down,
+        ] {
             a.slide(d);
             b.slide(d);
         }
@@ -234,9 +279,21 @@ mod tests {
         let m = &s.last.moves;
         assert_eq!(m.len(), 3);
         // 4 stays put at the right edge, the pair merges into cell 2.
-        assert!(m.contains(&Move { from: 3, to: 3, merged: false }));
-        assert!(m.contains(&Move { from: 1, to: 2, merged: false }));
-        assert!(m.contains(&Move { from: 0, to: 2, merged: true }));
+        assert!(m.contains(&Move {
+            from: 3,
+            to: 3,
+            merged: false
+        }));
+        assert!(m.contains(&Move {
+            from: 1,
+            to: 2,
+            merged: false
+        }));
+        assert!(m.contains(&Move {
+            from: 0,
+            to: 2,
+            merged: true
+        }));
         assert_eq!(s.last.prev[0], 2);
         assert_eq!(s.last.spawned, None);
     }
@@ -244,9 +301,14 @@ mod tests {
     #[test]
     fn spawned_tile_is_reported_and_noop_keeps_old_info() {
         let mut s = State::new(7);
-        let moved = [Direction::Left, Direction::Up, Direction::Right, Direction::Down]
-            .into_iter()
-            .any(|d| s.slide(d));
+        let moved = [
+            Direction::Left,
+            Direction::Up,
+            Direction::Right,
+            Direction::Down,
+        ]
+        .into_iter()
+        .any(|d| s.slide(d));
         assert!(moved);
         let spawned = s.last.spawned.expect("spawn after a real move");
         assert_ne!(s.cells[spawned], 0);

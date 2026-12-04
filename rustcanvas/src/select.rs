@@ -37,7 +37,9 @@ impl SelOp {
     }
 
     pub fn parse(id: &str) -> Option<SelOp> {
-        [SelOp::Copy, SelOp::SelectAll, SelOp::Cut, SelOp::Paste].into_iter().find(|o| o.id().eq_ignore_ascii_case(id.trim()))
+        [SelOp::Copy, SelOp::SelectAll, SelOp::Cut, SelOp::Paste]
+            .into_iter()
+            .find(|o| o.id().eq_ignore_ascii_case(id.trim()))
     }
 
     pub fn label(self) -> &'static str {
@@ -93,7 +95,14 @@ pub struct Caret {
 
 impl Caret {
     pub fn at(id: &str, at: usize, len: usize) -> Caret {
-        Caret { id: id.to_string(), anchor: at, focus: at, from: 0, menu: false, len }
+        Caret {
+            id: id.to_string(),
+            anchor: at,
+            focus: at,
+            from: 0,
+            menu: false,
+            len,
+        }
     }
 
     pub fn range(&self) -> Range<usize> {
@@ -152,15 +161,25 @@ impl SelectableInfo {
             return 0;
         };
         let (range, b) = (&self.lines[i], &self.boxes[i]);
-        range.start + crate::text::index_at(&self.text[range.clone()], x - b.x, self.size, self.bold)
+        range.start
+            + crate::text::index_at(&self.text[range.clone()], x - b.x, self.size, self.bold)
     }
 
     /// Where the caret before byte `idx` is: its x and the vertical middle of its line.
     pub fn caret_point(&self, idx: usize) -> (f32, f32) {
-        let i = self.lines.iter().position(|r| idx >= r.start && idx <= r.end).unwrap_or(self.lines.len().saturating_sub(1));
-        let (Some(range), Some(b)) = (self.lines.get(i), self.boxes.get(i)) else { return (self.rect.x, self.rect.y) };
+        let i = self
+            .lines
+            .iter()
+            .position(|r| idx >= r.start && idx <= r.end)
+            .unwrap_or(self.lines.len().saturating_sub(1));
+        let (Some(range), Some(b)) = (self.lines.get(i), self.boxes.get(i)) else {
+            return (self.rect.x, self.rect.y);
+        };
         let at = idx.clamp(range.start, range.end) - range.start;
-        (b.x + crate::text::caret_x(&self.text[range.clone()], at, self.size, self.bold), b.y + b.h / 2.0)
+        (
+            b.x + crate::text::caret_x(&self.text[range.clone()], at, self.size, self.bold),
+            b.y + b.h / 2.0,
+        )
     }
 
     pub(crate) fn shift(&mut self, dx: f32) {

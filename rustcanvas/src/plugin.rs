@@ -80,12 +80,18 @@ impl PluginCall {
 
     /// The view kind (`native.props`), e.g. `"map"`; equal to `Widget::KIND`.
     pub fn kind(&self) -> String {
-        self.value()["kind"].as_str().unwrap_or_default().to_string()
+        self.value()["kind"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// The command of a `native.cmd`: `"fit"`, `"seek"`, `"play"`.
     pub fn cmd(&self) -> String {
-        self.value()["name"].as_str().unwrap_or_default().to_string()
+        self.value()["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// The whole payload of a `native.cmd` (the fields beside `id` and `name`).
@@ -105,7 +111,12 @@ pub struct PluginEvent {
 
 impl PluginEvent {
     pub fn new(ns: &str, name: &str, value: &Value) -> Self {
-        PluginEvent { ns: ns.into(), name: name.into(), json: value.to_string(), bytes: Vec::new() }
+        PluginEvent {
+            ns: ns.into(),
+            name: name.into(),
+            json: value.to_string(),
+            bytes: Vec::new(),
+        }
     }
 
     /// The answer to a call: json is the value's fields plus `token` (a non-object value becomes `value`).
@@ -130,7 +141,9 @@ impl PluginEvent {
 
     /// The token of a `reply` or `fail` event.
     pub fn token(&self) -> Option<Token> {
-        matches!(self.name.as_str(), "reply" | "fail").then(|| self.value()["token"].as_u64()).flatten()
+        matches!(self.name.as_str(), "reply" | "fail")
+            .then(|| self.value()["token"].as_u64())
+            .flatten()
     }
 
     pub fn is_reply(&self) -> bool {
@@ -143,7 +156,12 @@ impl PluginEvent {
 
     /// The message of a `fail` event.
     pub fn error(&self) -> Option<String> {
-        self.is_fail().then(|| self.value()["error"].as_str().unwrap_or("failed").to_string())
+        self.is_fail().then(|| {
+            self.value()["error"]
+                .as_str()
+                .unwrap_or("failed")
+                .to_string()
+        })
     }
 
     /// A string field of the json (`ev.str("text")` of a clipboard reply).
@@ -160,7 +178,10 @@ impl PluginEvent {
 
     /// What happened inside the view (`native.event`'s `event`: `"moved"`, `"tap"`, `"ended"`).
     pub fn native_name(&self) -> String {
-        self.value()["event"].as_str().unwrap_or_default().to_string()
+        self.value()["event"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
     }
 
     /// The event's payload (`native.event`'s `data`); `Null` when there is none.
@@ -175,7 +196,12 @@ impl PluginEvent {
 
     /// The message of a `native.error`.
     pub fn native_error(&self) -> Option<String> {
-        (self.name == EV_ERROR).then(|| self.value()["error"].as_str().unwrap_or("the view could not be created").to_string())
+        (self.name == EV_ERROR).then(|| {
+            self.value()["error"]
+                .as_str()
+                .unwrap_or("the view could not be created")
+                .to_string()
+        })
     }
 }
 
@@ -198,7 +224,10 @@ pub struct Requires {
 
 impl Default for Requires {
     fn default() -> Self {
-        Requires { rustcanvas_api: 1, required: true }
+        Requires {
+            rustcanvas_api: 1,
+            required: true,
+        }
     }
 }
 
@@ -210,7 +239,10 @@ pub struct Fake {
 
 impl Fake {
     fn new(ns: &str) -> Self {
-        Fake { ns: ns.into(), out: Vec::new() }
+        Fake {
+            ns: ns.into(),
+            out: Vec::new(),
+        }
     }
 
     /// Answers a call (ignored for token 0).
@@ -256,11 +288,19 @@ impl Fake {
     /// The error rides in the event's own fields, next to `id`, so `PluginEvent::native_error` reads it
     /// without unwrapping `data`.
     pub fn native_failed(&mut self, view: &str, error: &str) {
-        self.out.push(PluginEvent::new(&self.ns, EV_ERROR, &json!({ "id": view, "event": "error", "error": error })));
+        self.out.push(PluginEvent::new(
+            &self.ns,
+            EV_ERROR,
+            &json!({ "id": view, "event": "error", "error": error }),
+        ));
     }
 
     fn push_native(&mut self, view: &str, event: &str, data: Value, bytes: Vec<u8>) {
-        let mut ev = PluginEvent::new(&self.ns, EV_EVENT, &json!({ "id": view, "event": event, "data": data }));
+        let mut ev = PluginEvent::new(
+            &self.ns,
+            EV_EVENT,
+            &json!({ "id": view, "event": event, "data": data }),
+        );
         ev.bytes = bytes;
         self.out.push(ev);
     }
@@ -356,7 +396,13 @@ impl Plugins {
 
     /// `haptics`, `clipboard`, `a11y`, `open_url`, `share`, `lifecycle`.
     pub fn builtin() -> Self {
-        Plugins::none().with(Haptics::default()).with(Clipboard::default()).with(A11y::default()).with(OpenUrl::default()).with(Share::default()).with(Lifecycle::new())
+        Plugins::none()
+            .with(Haptics::default())
+            .with(Clipboard::default())
+            .with(A11y::default())
+            .with(OpenUrl::default())
+            .with(Share::default())
+            .with(Lifecycle::new())
     }
 
     /// Adds a plugin; one with the same namespace is replaced (an app can swap a built-in).
@@ -419,7 +465,13 @@ impl PluginHandle<'_> {
     }
 
     fn push(self, op: &str, args: Value, token: Token, bytes: Vec<u8>) {
-        self.cx.calls.push(PluginCall { ns: self.ns.into(), op: op.into(), token, json: args.to_string(), bytes });
+        self.cx.calls.push(PluginCall {
+            ns: self.ns.into(),
+            op: op.into(),
+            token,
+            json: args.to_string(),
+            bytes,
+        });
     }
 }
 
@@ -430,12 +482,14 @@ impl Cx {
 
     /// A short physical tap.
     pub fn haptic(&mut self, kind: Haptic) {
-        self.plugin("haptics").notify("play", json!({ "kind": kind.name() }));
+        self.plugin("haptics")
+            .notify("play", json!({ "kind": kind.name() }));
     }
 
     /// Puts text on the system clipboard.
     pub fn copy(&mut self, text: &str) {
-        self.plugin("clipboard").notify("copy", json!({ "text": text }));
+        self.plugin("clipboard")
+            .notify("copy", json!({ "text": text }));
     }
 
     /// Asks for the clipboard text. The answer is a `clipboard` `reply` event with `text` (null when empty).
@@ -447,22 +501,26 @@ impl Cx {
     /// At most 3 polite announcements wait for the host; the oldest are dropped, and a repeat of one that
     /// still waits is ignored. Hosts say nothing when no screen reader runs.
     pub fn announce(&mut self, text: &str) {
-        self.plugin("a11y").notify("announce", json!({ "text": text, "priority": "polite" }));
+        self.plugin("a11y")
+            .notify("announce", json!({ "text": text, "priority": "polite" }));
     }
 
     /// `announce` that interrupts the screen reader (an error, something time-critical).
     pub fn announce_assertive(&mut self, text: &str) {
-        self.plugin("a11y").notify("announce", json!({ "text": text, "priority": "assertive" }));
+        self.plugin("a11y")
+            .notify("announce", json!({ "text": text, "priority": "assertive" }));
     }
 
     /// Opens a link in the system handler.
     pub fn open_url(&mut self, url: &str) {
-        self.plugin("open_url").notify("open", json!({ "url": url }));
+        self.plugin("open_url")
+            .notify("open", json!({ "url": url }));
     }
 
     /// Opens the system share sheet with some text.
     pub fn share(&mut self, text: &str) {
-        self.plugin("share").notify("share", json!({ "text": text }));
+        self.plugin("share")
+            .notify("share", json!({ "text": text }));
     }
 }
 
@@ -478,7 +536,15 @@ pub enum Haptic {
 }
 
 impl Haptic {
-    pub const ALL: [Haptic; 7] = [Haptic::Selection, Haptic::Light, Haptic::Medium, Haptic::Heavy, Haptic::Success, Haptic::Warning, Haptic::Error];
+    pub const ALL: [Haptic; 7] = [
+        Haptic::Selection,
+        Haptic::Light,
+        Haptic::Medium,
+        Haptic::Heavy,
+        Haptic::Success,
+        Haptic::Warning,
+        Haptic::Error,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -493,7 +559,9 @@ impl Haptic {
     }
 
     pub fn parse(s: &str) -> Option<Haptic> {
-        Haptic::ALL.into_iter().find(|h| h.name().eq_ignore_ascii_case(s))
+        Haptic::ALL
+            .into_iter()
+            .find(|h| h.name().eq_ignore_ascii_case(s))
     }
 }
 
@@ -563,7 +631,22 @@ impl Host {
         for p in plugins.list.iter_mut() {
             p.start(env);
         }
-        Host { plugins, transport: Transport::Headless, log: Vec::new(), seq: 0, inbox: Vec::new(), outbox: Vec::new(), pending: BTreeMap::new(), held: Vec::new(), hold: false, next_token: 0, native: None, disabled: BTreeMap::new(), blocking: Vec::new(), announcements: Vec::new() }
+        Host {
+            plugins,
+            transport: Transport::Headless,
+            log: Vec::new(),
+            seq: 0,
+            inbox: Vec::new(),
+            outbox: Vec::new(),
+            pending: BTreeMap::new(),
+            held: Vec::new(),
+            hold: false,
+            next_token: 0,
+            native: None,
+            disabled: BTreeMap::new(),
+            blocking: Vec::new(),
+            announcements: Vec::new(),
+        }
     }
 
     /// The host has work: events wait for the next frame, or (queue transport) calls wait for `take_calls`.
@@ -576,9 +659,27 @@ impl Host {
         &self.blocking
     }
 
-    fn record(&mut self, at: u64, dir: LogDir, ns: &str, name: &str, token: Token, json: Value, dropped: bool) {
+    fn record(
+        &mut self,
+        at: u64,
+        dir: LogDir,
+        ns: &str,
+        name: &str,
+        token: Token,
+        json: Value,
+        dropped: bool,
+    ) {
         self.seq += 1;
-        self.log.push(LogEntry { seq: self.seq, at, dir, ns: ns.into(), name: name.into(), token, json, dropped });
+        self.log.push(LogEntry {
+            seq: self.seq,
+            at,
+            dir,
+            ns: ns.into(),
+            name: name.into(),
+            token,
+            json,
+            dropped,
+        });
         if self.log.len() > LOG_CAP {
             self.log.remove(0);
         }
@@ -611,7 +712,10 @@ impl Host {
     /// Remembers an announcement for `describe()["announcements"]`.
     fn note_announcement(&mut self, at: u64, call: &PluginCall) {
         let v = call.value();
-        let (text, priority) = (v["text"].as_str().unwrap_or_default().to_string(), v["priority"].as_str().unwrap_or("polite").to_string());
+        let (text, priority) = (
+            v["text"].as_str().unwrap_or_default().to_string(),
+            v["priority"].as_str().unwrap_or("polite").to_string(),
+        );
         self.announcements.push((at, text, priority));
         if self.announcements.len() > ANNOUNCEMENTS_CAP {
             self.announcements.remove(0);
@@ -619,19 +723,34 @@ impl Host {
     }
 
     fn announcements_json(&self) -> Value {
-        Value::Array(self.announcements.iter().map(|(t, text, priority)| json!({ "t": t, "text": text, "priority": priority })).collect())
+        Value::Array(
+            self.announcements
+                .iter()
+                .map(|(t, text, priority)| json!({ "t": t, "text": text, "priority": priority }))
+                .collect(),
+        )
     }
 
     /// Puts a call in the outbox. Polite announcements wait in a queue of at most `POLITE_QUEUE`: a repeat
     /// of one that is already waiting is ignored, and the oldest goes when the queue is full.
     fn queue(&mut self, call: PluginCall) {
-        let polite = |c: &PluginCall| c.ns == "a11y" && c.op == "announce" && c.value()["priority"].as_str().unwrap_or("polite") == "polite";
+        let polite = |c: &PluginCall| {
+            c.ns == "a11y"
+                && c.op == "announce"
+                && c.value()["priority"].as_str().unwrap_or("polite") == "polite"
+        };
         if polite(&call) {
             let text = call.value()["text"].clone();
-            if self.outbox.iter().any(|c| polite(c) && c.value()["text"] == text) {
+            if self
+                .outbox
+                .iter()
+                .any(|c| polite(c) && c.value()["text"] == text)
+            {
                 return;
             }
-            let waiting: Vec<usize> = (0..self.outbox.len()).filter(|&i| polite(&self.outbox[i])).collect();
+            let waiting: Vec<usize> = (0..self.outbox.len())
+                .filter(|&i| polite(&self.outbox[i]))
+                .collect();
             if waiting.len() >= POLITE_QUEUE {
                 self.outbox.remove(waiting[0]);
             }
@@ -665,14 +784,28 @@ impl<A: App> Runtime<A> {
     pub(crate) fn route_call(&mut self, call: PluginCall) {
         let (now, value) = (self.now(), call.value());
         let known = self.host.plugins.get(&call.ns).is_some();
-        self.host.record(now, LogDir::Call, &call.ns, &call.op, call.token, value, !known);
+        self.host.record(
+            now,
+            LogDir::Call,
+            &call.ns,
+            &call.op,
+            call.token,
+            value,
+            !known,
+        );
         if known && call.ns == "a11y" && call.op == "announce" {
             self.host.note_announcement(now, &call);
         }
         if !known {
             if call.token != 0 {
-                let error = format!("no plugin '{}' (registered: {})", call.ns, self.host.plugins.names().join(", "));
-                self.host.inbox.push(PluginEvent::fail(&call.ns, call.token, &error));
+                let error = format!(
+                    "no plugin '{}' (registered: {})",
+                    call.ns,
+                    self.host.plugins.names().join(", ")
+                );
+                self.host
+                    .inbox
+                    .push(PluginEvent::fail(&call.ns, call.token, &error));
             }
             return;
         }
@@ -683,12 +816,16 @@ impl<A: App> Runtime<A> {
             }
             if call.token != 0 {
                 let error = format!("plugin '{}' is unavailable: {why}", call.ns);
-                self.host.inbox.push(PluginEvent::fail(&call.ns, call.token, &error));
+                self.host
+                    .inbox
+                    .push(PluginEvent::fail(&call.ns, call.token, &error));
             }
             return;
         }
         if call.token != 0 {
-            self.host.pending.insert(call.token, (call.ns.clone(), call.op.clone()));
+            self.host
+                .pending
+                .insert(call.token, (call.ns.clone(), call.op.clone()));
         }
         match self.host.transport {
             Transport::Queue => self.host.queue(call),
@@ -714,13 +851,18 @@ impl<A: App> Runtime<A> {
         for ev in std::mem::take(&mut self.host.inbox) {
             let (now, value) = (self.now(), ev.value());
             let token = ev.token().unwrap_or(0);
-            self.host.record(now, LogDir::Event, &ev.ns, &ev.name, token, value, false);
+            self.host
+                .record(now, LogDir::Event, &ev.ns, &ev.name, token, value, false);
             self.host.pending.remove(&token);
             if let Some(p) = self.host.plugins.find(&ev.ns) {
                 p.on_event(&ev);
             }
             // The answer to a paste the runtime asked for on behalf of a field: it edits the field, the app never sees it.
-            if let Some((_, field)) = self.paste_for.clone().filter(|(t, _)| ev.ns == "clipboard" && matches!(ev.name.as_str(), "reply" | "fail") && ev.token() == Some(*t)) {
+            if let Some((_, field)) = self.paste_for.clone().filter(|(t, _)| {
+                ev.ns == "clipboard"
+                    && matches!(ev.name.as_str(), "reply" | "fail")
+                    && ev.token() == Some(*t)
+            }) {
                 self.paste_for = None;
                 if let Some(text) = ev.str("text") {
                     self.paste_arrived(&field, &text);
@@ -733,7 +875,10 @@ impl<A: App> Runtime<A> {
                 let id = ev.native_id().to_string();
                 if !id.is_empty() {
                     self.native_dying.remove(&id);
-                    let error = ev.value()["error"].as_str().unwrap_or("the view could not be created").to_string();
+                    let error = ev.value()["error"]
+                        .as_str()
+                        .unwrap_or("the view could not be created")
+                        .to_string();
                     self.native_errors.insert(id.clone(), error);
                     if let Some(v) = self.native_live.get_mut(&id) {
                         v.ok = false;
@@ -775,7 +920,10 @@ impl<A: App> Runtime<A> {
             } else {
                 match native.get(ns) {
                     None => Some(format!("native half missing. {ADD_HINT}")),
-                    Some(&n) if n != p.api() => Some(format!("api mismatch: rust {}, native {n}: update the native half", p.api())),
+                    Some(&n) if n != p.api() => Some(format!(
+                        "api mismatch: rust {}, native {n}: update the native half",
+                        p.api()
+                    )),
                     Some(_) => None,
                 }
             };
@@ -819,7 +967,11 @@ impl<A: App> Runtime<A> {
 
     /// A registered plugin by type, for raw access in tests: `rt.plugin::<Clipboard>().unwrap().text`.
     pub fn plugin<T: Plugin>(&mut self) -> Option<&mut T> {
-        self.host.plugins.list.iter_mut().find_map(|p| p.as_any().downcast_mut::<T>())
+        self.host
+            .plugins
+            .list
+            .iter_mut()
+            .find_map(|p| p.as_any().downcast_mut::<T>())
     }
 
     /// `describe()["announcements"]`: what Rust asked the screen reader to say, last 20, oldest first
@@ -830,7 +982,11 @@ impl<A: App> Runtime<A> {
 
     /// `describe()["plugins"]`: one entry per registered plugin.
     pub(crate) fn describe_plugins(&self) -> Value {
-        let live = if self.host.transport == Transport::Queue { "native" } else { "fake" };
+        let live = if self.host.transport == Transport::Queue {
+            "native"
+        } else {
+            "fake"
+        };
         let list: Vec<Value> = self
             .host
             .plugins
@@ -857,17 +1013,36 @@ impl<A: App> Runtime<A> {
     /// `host` | `host reply <token> [json]` | `host fail <token> [message]` | `host hold on|off`.
     pub(crate) fn host_command(&mut self, rest: &str) -> String {
         const USAGE: &str = "usage: host | host reply <token> [json] | host fail <token> [message] | host hold on|off";
-        let (sub, tail) = rest.trim().split_once(char::is_whitespace).map_or((rest.trim(), ""), |(a, b)| (a, b.trim()));
+        let (sub, tail) = rest
+            .trim()
+            .split_once(char::is_whitespace)
+            .map_or((rest.trim(), ""), |(a, b)| (a, b.trim()));
         match sub {
             "" => {
                 self.frame();
-                let log: Vec<Value> = self.host.tail(HOST_SHOWN).into_iter().map(|e| self.host.entry_json(e, true)).collect();
-                let pending: Vec<Value> = self.host.pending.iter().map(|(t, (ns, op))| json!({ "token": t, "ns": ns, "op": op })).collect();
-                let transport = if self.host.transport == Transport::Queue { "queue" } else { "headless" };
+                let log: Vec<Value> = self
+                    .host
+                    .tail(HOST_SHOWN)
+                    .into_iter()
+                    .map(|e| self.host.entry_json(e, true))
+                    .collect();
+                let pending: Vec<Value> = self
+                    .host
+                    .pending
+                    .iter()
+                    .map(|(t, (ns, op))| json!({ "token": t, "ns": ns, "op": op }))
+                    .collect();
+                let transport = if self.host.transport == Transport::Queue {
+                    "queue"
+                } else {
+                    "headless"
+                };
                 json!({ "ok": true, "transport": transport, "hold": self.host.hold, "queued": self.host.outbox.len(), "pending": pending, "log": log, "problems": self.host.blocking }).to_string()
             }
             "reply" | "fail" => {
-                let (tok, arg) = tail.split_once(char::is_whitespace).map_or((tail, ""), |(a, b)| (a, b.trim()));
+                let (tok, arg) = tail
+                    .split_once(char::is_whitespace)
+                    .map_or((tail, ""), |(a, b)| (a, b.trim()));
                 let Some(token) = tok.parse::<Token>().ok() else {
                     return json!({ "ok": false, "error": USAGE }).to_string();
                 };
@@ -876,7 +1051,17 @@ impl<A: App> Runtime<A> {
                     return json!({ "ok": false, "error": format!("no pending call with token {token}"), "pending": open }).to_string();
                 };
                 let ev = if sub == "reply" {
-                    let value = if arg.is_empty() { Value::Null } else { match serde_json::from_str(arg) { Ok(v) => v, Err(e) => return json!({ "ok": false, "error": format!("json: {e}") }).to_string() } };
+                    let value = if arg.is_empty() {
+                        Value::Null
+                    } else {
+                        match serde_json::from_str(arg) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                return json!({ "ok": false, "error": format!("json: {e}") })
+                                    .to_string()
+                            }
+                        }
+                    };
                     PluginEvent::reply(&ns, token, value)
                 } else {
                     PluginEvent::fail(&ns, token, if arg.is_empty() { "failed" } else { arg })
@@ -895,7 +1080,8 @@ impl<A: App> Runtime<A> {
                         }
                         self.frame();
                     }
-                    json!({ "ok": true, "hold": self.host.hold, "held": self.host.held.len() }).to_string()
+                    json!({ "ok": true, "hold": self.host.hold, "held": self.host.held.len() })
+                        .to_string()
                 }
                 _ => json!({ "ok": false, "error": USAGE }).to_string(),
             },
@@ -906,20 +1092,36 @@ impl<A: App> Runtime<A> {
     /// `plugin <ns> <op> [json]`: plays the platform's part (see `Plugin::agent`).
     pub(crate) fn plugin_command(&mut self, rest: &str) -> String {
         let mut words = rest.trim().splitn(3, char::is_whitespace);
-        let (ns, op, args) = (words.next().unwrap_or(""), words.next().unwrap_or(""), words.next().unwrap_or("").trim());
+        let (ns, op, args) = (
+            words.next().unwrap_or(""),
+            words.next().unwrap_or(""),
+            words.next().unwrap_or("").trim(),
+        );
         if ns.is_empty() || op.is_empty() {
             return json!({ "ok": false, "error": "usage: plugin <ns> <op> [json]", "plugins": self.host.plugins.names() }).to_string();
         }
-        let args = if args.is_empty() { Value::Null } else { match serde_json::from_str(args) { Ok(v) => v, Err(e) => return json!({ "ok": false, "error": format!("json: {e}") }).to_string() } };
+        let args = if args.is_empty() {
+            Value::Null
+        } else {
+            match serde_json::from_str(args) {
+                Ok(v) => v,
+                Err(e) => return json!({ "ok": false, "error": format!("json: {e}") }).to_string(),
+            }
+        };
         let names = self.host.plugins.names();
         let Some(p) = self.host.plugins.find(ns) else {
-            return json!({ "ok": false, "error": format!("no plugin '{ns}'"), "plugins": names }).to_string();
+            return json!({ "ok": false, "error": format!("no plugin '{ns}'"), "plugins": names })
+                .to_string();
         };
         let mut fx = Fake::new(ns);
         let result = p.agent(op, &args, &mut fx);
         self.host.inbox.extend(fx.out);
         self.frame();
-        let state = self.host.plugins.find(ns).map_or(Value::Null, |p| p.state());
+        let state = self
+            .host
+            .plugins
+            .find(ns)
+            .map_or(Value::Null, |p| p.state());
         json!({ "ok": result["ok"] != json!(false), "ns": ns, "op": op, "result": result, "state": state }).to_string()
     }
 }
@@ -946,7 +1148,10 @@ impl Plugin for Haptics {
         "haptics"
     }
     fn fake(&mut self, call: &PluginCall, fx: &mut Fake) {
-        match (call.op.as_str(), text_of(call, "kind").and_then(|k| Haptic::parse(&k))) {
+        match (
+            call.op.as_str(),
+            text_of(call, "kind").and_then(|k| Haptic::parse(&k)),
+        ) {
             ("play", Some(kind)) => self.played.push(kind),
             ("play", None) => fx.fail(call.token, "unknown haptic kind"),
             _ => unknown(call, fx),
@@ -1025,7 +1230,9 @@ impl Plugin for A11y {
     fn fake(&mut self, call: &PluginCall, fx: &mut Fake) {
         let priority = text_of(call, "priority").unwrap_or_else(|| "polite".into());
         match (call.op.as_str(), text_of(call, "text")) {
-            ("announce", Some(_)) if priority != "polite" && priority != "assertive" => fx.fail(call.token, "priority is polite or assertive"),
+            ("announce", Some(_)) if priority != "polite" && priority != "assertive" => {
+                fx.fail(call.token, "priority is polite or assertive")
+            }
             ("announce", Some(t)) => {
                 self.announced.push(t);
                 self.priorities.push(priority);
@@ -1105,7 +1312,10 @@ pub struct Lifecycle {
 
 impl Lifecycle {
     pub fn new() -> Self {
-        Lifecycle { foreground: true, url: None }
+        Lifecycle {
+            foreground: true,
+            url: None,
+        }
     }
 }
 
@@ -1145,10 +1355,27 @@ pub(crate) fn draw_error_screen<A: Clone + PartialEq>(ui: &mut Ui<A>, problems: 
     let (text, muted, danger) = (ui.theme.text, ui.theme.muted, ui.theme.danger);
     let area = ui.safe.inset(20.0);
     let mut y = area.y + 16.0;
-    ui.text("Plugin setup problem", crate::geom::Rect::new(area.x, y, area.w, 32.0), 24.0, true, danger, crate::draw::TextAlign::Left);
+    ui.text(
+        "Plugin setup problem",
+        crate::geom::Rect::new(area.x, y, area.w, 32.0),
+        24.0,
+        true,
+        danger,
+        crate::draw::TextAlign::Left,
+    );
     y += 40.0;
     for p in problems {
-        y += ui.paragraph(p, crate::geom::Rect::new(area.x, y, area.w, 400.0), 16.0, text) + 12.0;
+        y += ui.paragraph(
+            p,
+            crate::geom::Rect::new(area.x, y, area.w, 400.0),
+            16.0,
+            text,
+        ) + 12.0;
     }
-    ui.paragraph("The app cannot run until each native half is linked in the host.", crate::geom::Rect::new(area.x, y + 4.0, area.w, 120.0), 14.0, muted);
+    ui.paragraph(
+        "The app cannot run until each native half is linked in the host.",
+        crate::geom::Rect::new(area.x, y + 4.0, area.w, 120.0),
+        14.0,
+        muted,
+    );
 }

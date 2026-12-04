@@ -20,7 +20,11 @@ impl App for Probe {
     type Action = Action;
 
     fn new(_: &Env) -> Self {
-        Probe { waiting: None, reading: None, changes: 0 }
+        Probe {
+            waiting: None,
+            reading: None,
+            changes: 0,
+        }
     }
 
     fn plugins() -> Plugins {
@@ -28,7 +32,12 @@ impl App for Probe {
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
-        let l = column().gap(12.0).child(item("level").h(32.0)).child(item("warn").h(24.0)).child(item("refresh").h(48.0)).solve(ui.safe.inset(16.0));
+        let l = column()
+            .gap(12.0)
+            .child(item("level").h(32.0))
+            .child(item("warn").h(24.0))
+            .child(item("refresh").h(48.0))
+            .solve(ui.safe.inset(16.0));
         let text = match &self.reading {
             Some(r) => format!("Battery {} ({})", r.label(), r.source),
             None => "Battery: asking".to_string(),
@@ -37,7 +46,12 @@ impl App for Probe {
         if self.reading.as_ref().is_some_and(Reading::low) {
             ui.muted("Battery low", l["warn"], 15.0);
         }
-        ui.button(l["refresh"], "Refresh", ButtonKind::Primary, Action::Refresh);
+        ui.button(
+            l["refresh"],
+            "Refresh",
+            ButtonKind::Primary,
+            Action::Refresh,
+        );
     }
 
     fn update(&mut self, a: Action, cx: &mut Cx) {
@@ -88,7 +102,12 @@ fn ls(rt: &mut Runtime<Probe>) -> Value {
 }
 
 fn texts(d: &Value) -> Vec<String> {
-    d["texts"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
+    d["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_string())
+        .collect()
 }
 
 fn command(rt: &mut Runtime<Probe>, line: &str) -> Value {
@@ -104,30 +123,58 @@ fn battery_the_fake_reports_80_percent_labelled_as_fake_at_every_size() {
         let d = ls(&mut rt); // describe() runs the next frame, which delivers the reply
         assert!(texts(&d).contains(&"Battery 80% (fake)".to_string()), "{d}");
         assert!(!texts(&d).contains(&"Battery low".to_string()));
-        let plugin = d["plugins"].as_array().unwrap().iter().find(|p| p["ns"] == "battery").unwrap().clone();
-        assert_eq!((plugin["status"].clone(), plugin["state"]["last"]["percent"].clone()), ("fake".into(), 80.into()));
+        let plugin = d["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["ns"] == "battery")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (
+                plugin["status"].clone(),
+                plugin["state"]["last"]["percent"].clone()
+            ),
+            ("fake".into(), 80.into())
+        );
     }
 }
 
 #[test]
 fn battery_a_change_the_platform_reports_reaches_the_app_without_asking() {
     let mut rt = app(0);
-    let r = command(&mut rt, r#"plugin battery set {"percent":15,"charging":false}"#);
+    let r = command(
+        &mut rt,
+        r#"plugin battery set {"percent":15,"charging":false}"#,
+    );
     assert_eq!(r["ok"], true, "{r}");
     let d = ls(&mut rt);
     assert!(texts(&d).contains(&"Battery 15% (fake)".to_string()), "{d}");
-    assert!(texts(&d).contains(&"Battery low".to_string()), "low battery warning");
+    assert!(
+        texts(&d).contains(&"Battery low".to_string()),
+        "low battery warning"
+    );
     assert_eq!(d["state"]["changes"], 1);
     // charging clears the warning
-    command(&mut rt, r#"plugin battery set {"percent":15,"charging":true}"#);
+    command(
+        &mut rt,
+        r#"plugin battery set {"percent":15,"charging":true}"#,
+    );
     let d = ls(&mut rt);
-    assert!(texts(&d).contains(&"Battery 15% (charging) (fake)".to_string()) && !texts(&d).contains(&"Battery low".to_string()), "{d}");
+    assert!(
+        texts(&d).contains(&"Battery 15% (charging) (fake)".to_string())
+            && !texts(&d).contains(&"Battery low".to_string()),
+        "{d}"
+    );
 }
 
 #[test]
 fn battery_a_refresh_after_a_change_reads_the_new_value() {
     let mut rt = app(1);
-    command(&mut rt, r#"plugin battery set {"percent":42,"charging":false}"#);
+    command(
+        &mut rt,
+        r#"plugin battery set {"percent":42,"charging":false}"#,
+    );
     command(&mut rt, "do Refresh");
     assert!(texts(&ls(&mut rt)).contains(&"Battery 42% (fake)".to_string()));
 }
@@ -137,16 +184,44 @@ fn battery_unknown_percent_is_shown_as_unknown_not_as_zero() {
     let mut rt = app(2);
     command(&mut rt, r#"plugin battery set {"charging":false}"#);
     let d = ls(&mut rt);
-    assert!(texts(&d).contains(&"Battery unknown (fake)".to_string()), "{d}");
+    assert!(
+        texts(&d).contains(&"Battery unknown (fake)".to_string()),
+        "{d}"
+    );
     assert!(!texts(&d).contains(&"Battery low".to_string()));
 }
 
 #[test]
 fn battery_typed_events_ignore_other_plugins_and_unknown_names() {
-    assert_eq!(BatteryEvent::parse(&PluginEvent::new("clipboard", "reply", &serde_json::json!({ "token": 1 }))), None);
-    assert_eq!(BatteryEvent::parse(&PluginEvent::new("battery", "mystery", &serde_json::json!({}))), None);
-    let ev = PluginEvent::new("battery", "changed", &serde_json::json!({ "percent": 7, "charging": true, "source": "ios" }));
-    assert_eq!(BatteryEvent::parse(&ev), Some(BatteryEvent::Changed(Reading { percent: Some(7), charging: true, source: "ios".into() })));
+    assert_eq!(
+        BatteryEvent::parse(&PluginEvent::new(
+            "clipboard",
+            "reply",
+            &serde_json::json!({ "token": 1 })
+        )),
+        None
+    );
+    assert_eq!(
+        BatteryEvent::parse(&PluginEvent::new(
+            "battery",
+            "mystery",
+            &serde_json::json!({})
+        )),
+        None
+    );
+    let ev = PluginEvent::new(
+        "battery",
+        "changed",
+        &serde_json::json!({ "percent": 7, "charging": true, "source": "ios" }),
+    );
+    assert_eq!(
+        BatteryEvent::parse(&ev),
+        Some(BatteryEvent::Changed(Reading {
+            percent: Some(7),
+            charging: true,
+            source: "ios".into()
+        }))
+    );
 }
 
 #[test]
@@ -154,10 +229,24 @@ fn battery_the_refresh_button_is_tappable_at_every_size() {
     for size in 0..3 {
         let mut rt = app(size);
         let d = ls(&mut rt);
-        let a = d["actions"].as_array().unwrap().iter().find(|a| a["id"] == "Refresh").unwrap().clone();
-        let r: Vec<f32> = a["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+        let a = d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "Refresh")
+            .unwrap()
+            .clone();
+        let r: Vec<f32> = a["rect"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() as f32)
+            .collect();
         let (w, h) = SIZES[size];
-        assert!(r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= w && r[1] + r[3] <= h && r[3] >= 44.0, "{r:?} at {w}x{h}");
+        assert!(
+            r[0] >= 0.0 && r[1] >= 0.0 && r[0] + r[2] <= w && r[1] + r[3] <= h && r[3] >= 44.0,
+            "{r:?} at {w}x{h}"
+        );
         let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
         rt.pointer(rustcanvas::Phase::Down, x, y);
         rt.pointer(rustcanvas::Phase::Up, x, y);

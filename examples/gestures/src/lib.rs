@@ -33,33 +33,77 @@ impl App for Gestures {
     type Action = Action;
 
     fn new(_env: &Env) -> Self {
-        Gestures { scale: 1.0, rotation: 0.0, base: (1.0, 0.0), pinches: 0, taps: 0, last_row: None }
+        Gestures {
+            scale: 1.0,
+            rotation: 0.0,
+            base: (1.0, 0.0),
+            pinches: 0,
+            taps: 0,
+            last_row: None,
+        }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
         let (card, accent, muted) = (ui.theme.card, ui.theme.accent, ui.theme.muted);
-        ui.scroll_area("page", ui.safe.inset(16.0), 44.0 + CARD_H + 16.0 + ROWS as f32 * 60.0, |ui, c| {
-            ui.label("Pinch the card", Rect::new(c.x, c.y, c.w - 100.0, 32.0), 24.0, true);
-            ui.button(Rect::new(c.x + c.w - 90.0, c.y, 90.0, 32.0), "Reset", ButtonKind::Secondary, Action::Reset);
-            let area = Rect::new(c.x, c.y + 44.0, c.w, CARD_H);
-            ui.fill(area, 14.0, card);
-            let mid = area.center();
-            let side = 100.0 * self.scale;
-            ui.fill(Rect::new(mid.0 - side / 2.0, mid.1 - side / 2.0, side, side), 16.0 * self.scale.max(0.5), accent);
-            // A row of dots from the centre in the turned direction: rotation you can see without a rotating draw call.
-            let (sin, cos) = self.rotation.sin_cos();
-            for k in 1..=7 {
-                let d = 12.0 * k as f32 + side / 2.0 - 12.0;
-                ui.fill(Rect::new(mid.0 + cos * d - 4.0, mid.1 + sin * d - 4.0, 8.0, 8.0), 4.0, muted);
-            }
-            // The readout sits in the card's top strip: a screen reader (and a UI test) finds the card by it.
-            ui.muted(&format!("Zoom {:.2}x  Turn {:.0}°  Taps {}", self.scale, self.rotation.to_degrees(), self.taps), Rect::new(area.x, area.y, area.w, 36.0), 16.0);
-            ui.gesture("zoom", area, Kinds::PINCH);
-            for i in 0..ROWS {
-                let r = Rect::new(c.x, c.y + 44.0 + CARD_H + 16.0 + i as f32 * 60.0, c.w, 52.0);
-                ui.button(r, &format!("Row {i}"), ButtonKind::Secondary, Action::Row(i));
-            }
-        });
+        ui.scroll_area(
+            "page",
+            ui.safe.inset(16.0),
+            44.0 + CARD_H + 16.0 + ROWS as f32 * 60.0,
+            |ui, c| {
+                ui.label(
+                    "Pinch the card",
+                    Rect::new(c.x, c.y, c.w - 100.0, 32.0),
+                    24.0,
+                    true,
+                );
+                ui.button(
+                    Rect::new(c.x + c.w - 90.0, c.y, 90.0, 32.0),
+                    "Reset",
+                    ButtonKind::Secondary,
+                    Action::Reset,
+                );
+                let area = Rect::new(c.x, c.y + 44.0, c.w, CARD_H);
+                ui.fill(area, 14.0, card);
+                let mid = area.center();
+                let side = 100.0 * self.scale;
+                ui.fill(
+                    Rect::new(mid.0 - side / 2.0, mid.1 - side / 2.0, side, side),
+                    16.0 * self.scale.max(0.5),
+                    accent,
+                );
+                // A row of dots from the centre in the turned direction: rotation you can see without a rotating draw call.
+                let (sin, cos) = self.rotation.sin_cos();
+                for k in 1..=7 {
+                    let d = 12.0 * k as f32 + side / 2.0 - 12.0;
+                    ui.fill(
+                        Rect::new(mid.0 + cos * d - 4.0, mid.1 + sin * d - 4.0, 8.0, 8.0),
+                        4.0,
+                        muted,
+                    );
+                }
+                // The readout sits in the card's top strip: a screen reader (and a UI test) finds the card by it.
+                ui.muted(
+                    &format!(
+                        "Zoom {:.2}x  Turn {:.0}°  Taps {}",
+                        self.scale,
+                        self.rotation.to_degrees(),
+                        self.taps
+                    ),
+                    Rect::new(area.x, area.y, area.w, 36.0),
+                    16.0,
+                );
+                ui.gesture("zoom", area, Kinds::PINCH);
+                for i in 0..ROWS {
+                    let r = Rect::new(c.x, c.y + 44.0 + CARD_H + 16.0 + i as f32 * 60.0, c.w, 52.0);
+                    ui.button(
+                        r,
+                        &format!("Row {i}"),
+                        ButtonKind::Secondary,
+                        Action::Row(i),
+                    );
+                }
+            },
+        );
     }
 
     fn update(&mut self, action: Action, _cx: &mut Cx) {
@@ -73,7 +117,15 @@ impl App for Gestures {
     }
 
     fn on_gesture(&mut self, id: &str, event: GestureEvent, _cx: &mut Cx) -> bool {
-        let GestureEvent::Pinch { phase, scale, rotation, .. } = event else { return false };
+        let GestureEvent::Pinch {
+            phase,
+            scale,
+            rotation,
+            ..
+        } = event
+        else {
+            return false;
+        };
         if id != "zoom" {
             return false;
         }

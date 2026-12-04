@@ -37,13 +37,19 @@ pub struct Clock {
 
 impl Default for Clock {
     fn default() -> Self {
-        Clock { start: Instant::now(), manual: Cell::new(None), offset: Cell::new(0) }
+        Clock {
+            start: Instant::now(),
+            manual: Cell::new(None),
+            offset: Cell::new(0),
+        }
     }
 }
 
 impl Clock {
     pub fn now(&self) -> u64 {
-        self.manual.get().unwrap_or_else(|| self.start.elapsed().as_millis() as u64 + self.offset.get())
+        self.manual
+            .get()
+            .unwrap_or_else(|| self.start.elapsed().as_millis() as u64 + self.offset.get())
     }
     pub fn skip(&self, ms: u64) {
         match self.manual.get() {

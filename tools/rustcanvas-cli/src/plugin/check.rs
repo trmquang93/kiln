@@ -119,7 +119,10 @@ pub fn check_project(p: &Project) -> Result<Report, Fail> {
         format!("rustcanvas plugin add <plugin> adds `fn plugins()` with the marker"),
     );
     if p.ios {
-        let ok = p.root.join("ios/RustCanvasPluginKit/Package.swift").is_file()
+        let ok = p
+            .root
+            .join("ios/RustCanvasPluginKit/Package.swift")
+            .is_file()
             && edit::yml_has_package(&yml, "RustCanvasPluginKit");
         r.add("ios.kit", ok, "ios/RustCanvasPluginKit is in the project", "copy hosts/ios/RustCanvasPluginKit into ios/ and add it to project.yml (skills/rustcanvas/scripts/add-plugin-kit.sh)");
     }

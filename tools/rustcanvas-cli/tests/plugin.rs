@@ -15,7 +15,10 @@ fn rustcanvas_root() -> PathBuf {
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rustcanvas-plugin-e2e-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "rustcanvas-plugin-e2e-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d.canonicalize().unwrap()
@@ -24,7 +27,10 @@ fn tmp(name: &str) -> PathBuf {
 fn rustcanvas_in(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_rustcanvas"));
     c.args(args).current_dir(dir).stdin(Stdio::null());
-    c.env("CARGO_TARGET_DIR", rustcanvas_root().join("target/e2e-plugins"));
+    c.env(
+        "CARGO_TARGET_DIR",
+        rustcanvas_root().join("target/e2e-plugins"),
+    );
     for (k, v) in envs {
         c.env(k, v);
     }
@@ -138,14 +144,18 @@ fn plugin_add_wires_every_file_then_check_is_green_and_goes_red_when_a_line_is_d
     );
     // every platform file got its edit
     assert!(read(app.join("demo/Cargo.toml")).contains("rustcanvas-plugin-battery"));
-    assert!(read(app.join("demo/src/lib.rs"))
-        .contains(".with(rustcanvas_plugin_battery::Battery::new())\n            // rustcanvas:plugins"));
+    assert!(read(app.join("demo/src/lib.rs")).contains(
+        ".with(rustcanvas_plugin_battery::Battery::new())\n            // rustcanvas:plugins"
+    ));
     let yml = read(app.join("ios/project.yml"));
     assert!(
-        yml.contains("  RustCanvasBattery:\n    path: ") && yml.contains("      - package: RustCanvasBattery"),
+        yml.contains("  RustCanvasBattery:\n    path: ")
+            && yml.contains("      - package: RustCanvasBattery"),
         "{yml}"
     );
-    assert!(read(app.join("android/settings.gradle.kts")).contains("include(\":rustcanvas-battery\")"));
+    assert!(
+        read(app.join("android/settings.gradle.kts")).contains("include(\":rustcanvas-battery\")")
+    );
     assert!(read(app.join("android/app/build.gradle.kts"))
         .contains("implementation(project(\":rustcanvas-battery\"))"));
     assert!(read(app.join("android/build.gradle.kts"))
@@ -160,10 +170,10 @@ fn plugin_add_wires_every_file_then_check_is_green_and_goes_red_when_a_line_is_d
         read(app.join("ios/Demo/RustCanvasPlugins.swift")).contains("import RustCanvasBattery")
             && read(app.join("ios/Demo/RustCanvasPlugins.swift")).contains("BatteryPlugin()")
     );
-    assert!(
-        read(app.join("android/app/src/main/kotlin/io/github/trmquang93/rustcanvas/demo/RustCanvasPlugins.kt"))
-            .contains("io.github.trmquang93.rustcanvas.examples.battery.BatteryPlugin()")
-    );
+    assert!(read(app.join(
+        "android/app/src/main/kotlin/io/github/trmquang93/rustcanvas/demo/RustCanvasPlugins.kt"
+    ))
+    .contains("io.github.trmquang93.rustcanvas.examples.battery.BatteryPlugin()"));
 
     // the registration compiles and runs headless: the app sees the plugin and its fake
     let o = Command::new("cargo")
@@ -177,7 +187,10 @@ fn plugin_add_wires_every_file_then_check_is_green_and_goes_red_when_a_line_is_d
                 std::env::var("PATH").unwrap()
             ),
         )
-        .env("CARGO_TARGET_DIR", rustcanvas_root().join("target/e2e-plugins"))
+        .env(
+            "CARGO_TARGET_DIR",
+            rustcanvas_root().join("target/e2e-plugins"),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", all_output(&o));
@@ -217,7 +230,11 @@ fn plugin_add_wires_every_file_then_check_is_green_and_goes_red_when_a_line_is_d
     // red: the Gradle include is deleted
     let settings = app.join("android/settings.gradle.kts");
     let kept = read(&settings);
-    std::fs::write(&settings, kept.replace("include(\":rustcanvas-battery\")\n", "")).unwrap();
+    std::fs::write(
+        &settings,
+        kept.replace("include(\":rustcanvas-battery\")\n", ""),
+    )
+    .unwrap();
     let red = rustcanvas(&app, &["plugin", "check", "--json"]);
     assert_eq!(red.status.code(), Some(1), "{}", all_output(&red));
     let r = json(&red);
@@ -285,7 +302,9 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
     let dest = parent.join("rustcanvas-plugin-thing");
     let n = ok(&rustcanvas(
         &parent,
-        &["plugin", "new", "thing", "--owner", "acme", "--group", "com.acme", "--json"],
+        &[
+            "plugin", "new", "thing", "--owner", "acme", "--group", "com.acme", "--json",
+        ],
     ));
     assert_eq!(
         (
@@ -356,7 +375,10 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
                 std::env::var("PATH").unwrap()
             ),
         )
-        .env("CARGO_TARGET_DIR", rustcanvas_root().join("target/e2e-plugins"))
+        .env(
+            "CARGO_TARGET_DIR",
+            rustcanvas_root().join("target/e2e-plugins"),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", all_output(&o));
@@ -375,7 +397,9 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
     // an Android-only plugin has no Swift half
     let a = ok(&rustcanvas(
         &parent,
-        &["plugin", "new", "solo", "--owner", "acme", "--no-ios", "--json"],
+        &[
+            "plugin", "new", "solo", "--owner", "acme", "--no-ios", "--json",
+        ],
     ));
     assert!(a["ios"].is_null());
     let solo = parent.join("rustcanvas-plugin-solo");
@@ -383,7 +407,9 @@ fn plugin_new_makes_a_plugin_that_passes_its_own_check_and_tests() {
     assert!(!read(solo.join("rustcanvas-plugin.toml")).contains("[ios]"));
     assert!(rustcanvas(&solo, &["plugin", "check"]).status.success());
     assert_eq!(
-        rustcanvas(&parent, &["plugin", "new", "clipboard"]).status.code(),
+        rustcanvas(&parent, &["plugin", "new", "clipboard"])
+            .status
+            .code(),
         Some(2),
         "built-in namespaces are refused"
     );
@@ -411,7 +437,12 @@ fn plugin_new_needs_a_real_owner_and_never_writes_a_placeholder_one() {
             &parent,
             &["plugin", "new", "thing", "--owner", bad, "--json"],
         );
-        assert_eq!(o.status.code(), Some(2), "--owner {bad:?}: {}", all_output(&o));
+        assert_eq!(
+            o.status.code(),
+            Some(2),
+            "--owner {bad:?}: {}",
+            all_output(&o)
+        );
         assert!(!parent.join("rustcanvas-plugin-thing").exists());
     }
     // a real owner goes into the three files that name the repository, and only there
@@ -420,7 +451,11 @@ fn plugin_new_needs_a_real_owner_and_never_writes_a_placeholder_one() {
         &["plugin", "new", "thing", "--owner", "trmquang93", "--json"],
     ));
     let dest = parent.join("rustcanvas-plugin-thing");
-    for f in ["rustcanvas-plugin.toml", "Cargo.toml", "android/build.gradle.kts"] {
+    for f in [
+        "rustcanvas-plugin.toml",
+        "Cargo.toml",
+        "android/build.gradle.kts",
+    ] {
         let text = read(dest.join(f));
         assert!(
             text.contains("https://github.com/trmquang93/rustcanvas-plugin-thing"),
@@ -473,26 +508,47 @@ fn the_kit_coordinates_are_real_and_its_absence_is_reported_not_hidden() {
         "the Swift dependency line changed shape:\n{swift}"
     );
     // the machine-readable half says the same thing: real coordinates, and `unpublished` naming what is missing
-    assert_eq!(n["kit"]["url"], "https://github.com/trmquang93/RustCanvasPluginKit.git");
-    assert_eq!(n["kit"]["android_url"], "https://github.com/trmquang93/RustCanvasPluginKit-Android.git");
-    assert_eq!(n["kit"]["maven"], "com.github.trmquang93:RustCanvasPluginKit-Android");
+    assert_eq!(
+        n["kit"]["url"],
+        "https://github.com/trmquang93/RustCanvasPluginKit.git"
+    );
+    assert_eq!(
+        n["kit"]["android_url"],
+        "https://github.com/trmquang93/RustCanvasPluginKit-Android.git"
+    );
+    assert_eq!(
+        n["kit"]["maven"],
+        "com.github.trmquang93:RustCanvasPluginKit-Android"
+    );
     assert_eq!(n["kit"]["maven_version"], "v0.1.0");
     assert_eq!(n["kit"]["version"], "0.1.0");
     let unpublished = n["kit"]["unpublished"].as_str().unwrap_or_else(|| {
-        panic!("kit.unpublished is gone: the kit is not on any registry yet, so this must not be null")
+        panic!(
+            "kit.unpublished is gone: the kit is not on any registry yet, so this must not be null"
+        )
     });
-    for needle in ["not published", "trmquang93/RustCanvasPluginKit.git", "com.github.trmquang93:RustCanvasPluginKit-Android"] {
-        assert!(unpublished.contains(needle), "{unpublished:?} lacks {needle}");
+    for needle in [
+        "not published",
+        "trmquang93/RustCanvasPluginKit.git",
+        "com.github.trmquang93:RustCanvasPluginKit-Android",
+    ] {
+        assert!(
+            unpublished.contains(needle),
+            "{unpublished:?} lacks {needle}"
+        );
     }
     let _ = std::fs::remove_dir_all(&parent);
 }
 
 /// A plugin that asks for an Info.plist key and an Android permission: printed, never merged without a yes.
 #[test]
-fn plugin_add_prints_permissions_and_merges_them_only_with_a_yes() {    let parent = tmp("perm");
+fn plugin_add_prints_permissions_and_merges_them_only_with_a_yes() {
+    let parent = tmp("perm");
     ok(&rustcanvas(
         &parent,
-        &["plugin", "new", "motion", "--owner", "acme", "--group", "com.acme", "--json"],
+        &[
+            "plugin", "new", "motion", "--owner", "acme", "--group", "com.acme", "--json",
+        ],
     ));
     let plugin = parent.join("rustcanvas-plugin-motion");
     let m = plugin.join("rustcanvas-plugin.toml");
@@ -566,7 +622,9 @@ fn plugin_add_from_a_git_url_clones_into_the_project() {
     let parent = tmp("git");
     ok(&rustcanvas(
         &parent,
-        &["plugin", "new", "remote", "--owner", "acme", "--group", "com.acme", "--json"],
+        &[
+            "plugin", "new", "remote", "--owner", "acme", "--group", "com.acme", "--json",
+        ],
     ));
     let origin = parent.join("rustcanvas-plugin-remote");
     git(&origin, &["init", "-q", "-b", "main"]);
@@ -618,18 +676,27 @@ fn publish_setup(name: &str) -> Pub {
     let root = tmp(name);
     ok(&rustcanvas(
         &root,
-        &["plugin", "new", "thing", "--owner", "acme", "--group", "com.acme", "--json"],
+        &[
+            "plugin", "new", "thing", "--owner", "acme", "--group", "com.acme", "--json",
+        ],
     ));
     let plugin = root.join("rustcanvas-plugin-thing");
     // `plugin new` writes the owner the author named; nothing is a placeholder to scrub out afterwards.
-    for f in ["rustcanvas-plugin.toml", "Cargo.toml", "android/build.gradle.kts"] {
+    for f in [
+        "rustcanvas-plugin.toml",
+        "Cargo.toml",
+        "android/build.gradle.kts",
+    ] {
         let p = plugin.join(f);
         let text = read(&p);
         assert!(
             !text.contains("your-name") && !text.contains("__"),
             "{f} came out of `plugin new` with a placeholder:\n{text}"
         );
-        assert!(text.contains("acme"), "{f} does not name the owner:\n{text}");
+        assert!(
+            text.contains("acme"),
+            "{f} does not name the owner:\n{text}"
+        );
     }
     let remote = root.join("remote.git");
     git(&root, &["init", "-q", "--bare", "remote.git"]);
@@ -781,7 +848,10 @@ fn publish_dry_run_lists_every_step_and_changes_nothing() {
         "a dry run writes no progress file"
     );
     assert!(
-        p.calls().lines().filter(|l| !l.starts_with("gradle-env")).all(|l| l.contains("--dry-run")),
+        p.calls()
+            .lines()
+            .filter(|l| !l.starts_with("gradle-env"))
+            .all(|l| l.contains("--dry-run")),
         "only read-only tool calls: {}",
         p.calls()
     );
@@ -832,7 +902,10 @@ fn publish_dry_run_lists_every_step_and_changes_nothing() {
     assert!(diff
         .iter()
         .all(|d| d["from"] == "0.1.0" && d["to"] == "0.1.1"));
-    assert_eq!(v["ready"], true, "with the kit's tag stubbed as released: {v}");
+    assert_eq!(
+        v["ready"], true,
+        "with the kit's tag stubbed as released: {v}"
+    );
     assert!(
         v["steps"]
             .as_array()
@@ -958,7 +1031,8 @@ fn publish_runs_the_steps_in_order_and_never_prints_the_secret() {
         test < publish && publish < gradle,
         "cargo test, cargo publish, then Maven: {calls}"
     );
-    let state: Value = serde_json::from_str(&read(p.plugin.join(".rustcanvas-publish.json"))).unwrap();
+    let state: Value =
+        serde_json::from_str(&read(p.plugin.join(".rustcanvas-publish.json"))).unwrap();
     for step in ["bump", "cargo", "maven", "tag"] {
         assert_eq!(state["steps"][step]["status"], "done", "{step}: {state}");
     }
@@ -986,7 +1060,10 @@ fn publish_stops_with_a_report_on_failure_and_resume_finishes_without_republishi
         [("cargo", false, 0), ("maven", true, 1), ("tag", true, 2)]
     {
         let p = publish_setup(&format!("resume-{fail_at}"));
-        let o = p.publish(&["--bump", "patch"], &[("RUSTCANVAS_PUBLISH_FAIL_AT", fail_at)]);
+        let o = p.publish(
+            &["--bump", "patch"],
+            &[("RUSTCANVAS_PUBLISH_FAIL_AT", fail_at)],
+        );
         assert_eq!(o.status.code(), Some(1), "{fail_at}: {}", all_output(&o));
         let v = json(&o);
         assert_eq!(
@@ -1082,7 +1159,10 @@ fn publish_stops_with_a_report_on_failure_and_resume_finishes_without_republishi
 #[test]
 fn publish_resume_republishes_a_half_that_the_registry_does_not_have() {
     let p = publish_setup("verify");
-    let o = p.publish(&["--bump", "patch"], &[("RUSTCANVAS_PUBLISH_FAIL_AT", "tag")]);
+    let o = p.publish(
+        &["--bump", "patch"],
+        &[("RUSTCANVAS_PUBLISH_FAIL_AT", "tag")],
+    );
     assert_eq!(o.status.code(), Some(1));
     // the crate was marked done, but the registry lost it (a crash right after the upload, a yanked index): resume checks
     std::fs::remove_dir_all(&p.index).unwrap();
@@ -1160,7 +1240,10 @@ fn publish_refuses_to_start_when_something_is_not_ready() {
     }
     assert_eq!(p.fingerprint(), before, "nothing happened");
     assert!(
-        p.calls().lines().filter(|l| !l.starts_with("gradle-env")).all(|l| l.contains("--dry-run")),
+        p.calls()
+            .lines()
+            .filter(|l| !l.starts_with("gradle-env"))
+            .all(|l| l.contains("--dry-run")),
         "only read-only probes ran: {}",
         p.calls()
     );
@@ -1228,7 +1311,9 @@ fn gh_creds() -> [(&'static str, &'static str); 2] {
 fn gradle_publishes(calls: &str) -> usize {
     calls
         .lines()
-        .filter(|l| l.starts_with("gradle publish -PrustCanvasMaven=github") && !l.contains("--dry-run"))
+        .filter(|l| {
+            l.starts_with("gradle publish -PrustCanvasMaven=github") && !l.contains("--dry-run")
+        })
         .count()
 }
 
@@ -1240,25 +1325,70 @@ fn publish_github_dry_run_lists_the_packages_url_the_credentials_and_changes_not
     // without credentials: not ready, both variables named, still a successful doctor run
     let o = p.publish_to("github", &["--bump", "patch", "--dry-run"], &NO_GH);
     let v = ok(&o);
-    assert_eq!((v["ready"].clone(), v["maven"].as_str()), (false.into(), Some("github")), "{v}");
-    let missing: Vec<&str> = v["missing"].as_array().unwrap().iter().map(|m| m["missing"].as_str().unwrap()).collect();
+    assert_eq!(
+        (v["ready"].clone(), v["maven"].as_str()),
+        (false.into(), Some("github")),
+        "{v}"
+    );
+    let missing: Vec<&str> = v["missing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["missing"].as_str().unwrap())
+        .collect();
     for name in ["GITHUB_ACTOR", "GITHUB_TOKEN"] {
-        assert!(missing.iter().any(|m| m.contains(name)), "{name} not reported: {missing:?}");
+        assert!(
+            missing.iter().any(|m| m.contains(name)),
+            "{name} not reported: {missing:?}"
+        );
     }
-    assert!(!missing.iter().any(|m| m.contains("MAVEN_") || m.contains("signing")), "no Central variables: {missing:?}");
-    let maven = v["steps"].as_array().unwrap().iter().find(|s| s["id"] == "maven").unwrap();
-    assert!(maven["what"].as_str().unwrap().contains(GH_URL), "the Maven URL is listed: {maven}");
-    assert_eq!(maven["command"], "(cd android && ./gradlew publish -PrustCanvasMaven=github)", "{maven}");
-    assert_eq!(maven["env"], serde_json::json!(["GITHUB_ACTOR", "GITHUB_TOKEN"]), "{maven}");
-    assert!(all_output(&o).contains(GH_URL), "the human listing shows the URL too");
+    assert!(
+        !missing
+            .iter()
+            .any(|m| m.contains("MAVEN_") || m.contains("signing")),
+        "no Central variables: {missing:?}"
+    );
+    let maven = v["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "maven")
+        .unwrap();
+    assert!(
+        maven["what"].as_str().unwrap().contains(GH_URL),
+        "the Maven URL is listed: {maven}"
+    );
+    assert_eq!(
+        maven["command"], "(cd android && ./gradlew publish -PrustCanvasMaven=github)",
+        "{maven}"
+    );
+    assert_eq!(
+        maven["env"],
+        serde_json::json!(["GITHUB_ACTOR", "GITHUB_TOKEN"]),
+        "{maven}"
+    );
+    assert!(
+        all_output(&o).contains(GH_URL),
+        "the human listing shows the URL too"
+    );
 
     // with credentials: ready, and the secret value never appears
     let o = p.publish_to("github", &["--bump", "patch", "--dry-run"], &gh_creds());
     let v = ok(&o);
     assert_eq!(v["ready"], true, "{v}");
-    assert!(!all_output(&o).contains(CANARY), "the token value is never printed");
+    assert!(
+        !all_output(&o).contains(CANARY),
+        "the token value is never printed"
+    );
     assert!(all_output(&o).contains("GITHUB_TOKEN"), "its name is");
-    assert!(p.calls().lines().filter(|l| l.starts_with("gradle ") && !l.starts_with("gradle-env")).all(|l| l.contains("--dry-run")), "{}", p.calls());
+    assert!(
+        p.calls()
+            .lines()
+            .filter(|l| l.starts_with("gradle ") && !l.starts_with("gradle-env"))
+            .all(|l| l.contains("--dry-run")),
+        "{}",
+        p.calls()
+    );
     assert!(!p.plugin.join(".rustcanvas-publish.json").exists());
     assert_eq!(p.fingerprint(), before);
 
@@ -1270,7 +1400,10 @@ fn publish_github_dry_run_lists_the_packages_url_the_credentials_and_changes_not
     let v = ok(&p.publish_to("github", &["--dry-run"], &gh_creds()));
     assert_eq!(v["ready"], false, "{v}");
     assert!(
-        v["missing"].as_array().unwrap().iter().any(|m| m["missing"].as_str().unwrap().contains("GitHub Packages URL cannot be formed")),
+        v["missing"].as_array().unwrap().iter().any(|m| m["missing"]
+            .as_str()
+            .unwrap()
+            .contains("GitHub Packages URL cannot be formed")),
         "{v}"
     );
     let _ = std::fs::remove_dir_all(&p.root);
@@ -1281,15 +1414,25 @@ fn publish_github_runs_gradle_publish_with_credentials_from_the_environment_only
     let p = publish_setup("gh-run");
     // `.git` and a trailing slash in the repository must still give owner/repo
     let m = p.plugin.join("rustcanvas-plugin.toml");
-    let text = read(&m).replace("https://github.com/acme/rustcanvas-plugin-thing", "https://github.com/acme/rustcanvas-plugin-thing.git/");
+    let text = read(&m).replace(
+        "https://github.com/acme/rustcanvas-plugin-thing",
+        "https://github.com/acme/rustcanvas-plugin-thing.git/",
+    );
     std::fs::write(&m, text).unwrap();
     git(&p.plugin, &["commit", "-q", "-am", "repository with .git"]);
     let o = p.publish_to("github", &["--bump", "minor"], &gh_creds());
     let v = ok(&o);
     assert_eq!(v["partial"], false, "{v}");
     let out = v["out"].as_array().unwrap();
-    assert!(out.iter().any(|s| s == "Maven (github): com.acme:rustcanvas-thing:0.2.0"), "{v}");
-    assert!(!all_output(&o).contains(CANARY), "the secret never appears in output");
+    assert!(
+        out.iter()
+            .any(|s| s == "Maven (github): com.acme:rustcanvas-thing:0.2.0"),
+        "{v}"
+    );
+    assert!(
+        !all_output(&o).contains(CANARY),
+        "the secret never appears in output"
+    );
     let calls = p.calls();
     assert_eq!(gradle_publishes(&calls), 1, "{calls}");
     assert!(!calls.contains("publishToMavenLocal"), "{calls}");
@@ -1298,17 +1441,28 @@ fn publish_github_runs_gradle_publish_with_credentials_from_the_environment_only
         "Gradle got the repository the dry run named, and the credentials from the environment: {calls}"
     );
     assert!(!calls.contains(CANARY), "{calls}");
-    let state: Value = serde_json::from_str(&read(p.plugin.join(".rustcanvas-publish.json"))).unwrap();
+    let state: Value =
+        serde_json::from_str(&read(p.plugin.join(".rustcanvas-publish.json"))).unwrap();
     assert_eq!(state["maven"], "github", "{state}");
     assert_eq!(state["steps"]["maven"]["status"], "done", "{state}");
-    assert_eq!(state["steps"]["maven"]["url"], "https://github.com/acme/rustcanvas-plugin-thing/packages", "{state}");
-    assert!(!read(p.plugin.join(".rustcanvas-publish.json")).contains(CANARY), "no secret in the state file");
+    assert_eq!(
+        state["steps"]["maven"]["url"], "https://github.com/acme/rustcanvas-plugin-thing/packages",
+        "{state}"
+    );
+    assert!(
+        !read(p.plugin.join(".rustcanvas-publish.json")).contains(CANARY),
+        "no secret in the state file"
+    );
 
     // a real run without credentials stops before anything is published
     let q = publish_setup("gh-run-nocreds");
     let o = q.publish_to("github", &["--bump", "patch"], &NO_GH);
     assert_eq!(o.status.code(), Some(1), "{}", all_output(&o));
-    assert!(all_output(&o).contains("GITHUB_TOKEN"), "{}", all_output(&o));
+    assert!(
+        all_output(&o).contains("GITHUB_TOKEN"),
+        "{}",
+        all_output(&o)
+    );
     assert!(q.calls().is_empty(), "nothing ran: {}", q.calls());
     assert!(q.remote_tags().trim().is_empty());
     let _ = std::fs::remove_dir_all(&p.root);
@@ -1326,22 +1480,43 @@ fn publish_github_resume_after_an_injected_failure_publishes_each_half_once() {
         assert_eq!(o.status.code(), Some(1), "{fail_at}: {}", all_output(&o));
         let v = json(&o);
         assert_eq!(v["partial"], true, "{fail_at}: {v}");
-        assert!(v["not_out"].as_array().unwrap().iter().any(|s| s == fail_at), "{v}");
+        assert!(
+            v["not_out"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == fail_at),
+            "{v}"
+        );
         assert!(!all_output(&o).contains(CANARY));
-        assert_eq!(gradle_publishes(&p.calls()), if fail_at == "maven" { 0 } else { 1 }, "{}", p.calls());
+        assert_eq!(
+            gradle_publishes(&p.calls()),
+            if fail_at == "maven" { 0 } else { 1 },
+            "{}",
+            p.calls()
+        );
 
         // resume reads the target from the progress file: `--maven github` is not needed to stay on GitHub Packages
-        let state: Value = serde_json::from_str(&read(p.plugin.join(".rustcanvas-publish.json"))).unwrap();
+        let state: Value =
+            serde_json::from_str(&read(p.plugin.join(".rustcanvas-publish.json"))).unwrap();
         assert_eq!(state["maven"], "github", "{state}");
         let o = p.publish_to("local", &["--resume"], &gh_creds());
         let v = ok(&o);
         assert_eq!(v["partial"], false, "{fail_at}: {v}");
         assert!(
-            v["out"].as_array().unwrap().iter().any(|s| s == "Maven (github): com.acme:rustcanvas-thing:0.1.1"),
+            v["out"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "Maven (github): com.acme:rustcanvas-thing:0.1.1"),
             "{fail_at}: resumed on GitHub Packages, not on the target named by the flag: {v}"
         );
         let calls = p.calls();
-        assert_eq!(gradle_publishes(&calls), 1, "{fail_at}: uploaded to GitHub Packages exactly once: {calls}");
+        assert_eq!(
+            gradle_publishes(&calls),
+            1,
+            "{fail_at}: uploaded to GitHub Packages exactly once: {calls}"
+        );
         assert!(!calls.contains("publishToMavenLocal"), "{fail_at}: {calls}");
         assert_eq!(p.remote_tags().trim(), "v0.1.1", "{fail_at}");
         let _ = std::fs::remove_dir_all(&p.root);
@@ -1355,9 +1530,21 @@ fn licence_copies_match_the_root() {
     let root = rustcanvas_root();
     for f in ["LICENSE-MIT", "LICENSE-APACHE"] {
         let want = read(root.join(f));
-        assert!(want.contains(if f == "LICENSE-MIT" { "Copyright (c) 2026 Quang Tran" } else { "Apache License" }));
-        for dir in ["rustcanvas", "tools/rustcanvas-cli", "plugins/rustcanvas-webview"] {
-            assert_eq!(read(root.join(dir).join(f)), want, "{dir}/{f} differs from the root {f}");
+        assert!(want.contains(if f == "LICENSE-MIT" {
+            "Copyright (c) 2026 Quang Tran"
+        } else {
+            "Apache License"
+        }));
+        for dir in [
+            "rustcanvas",
+            "tools/rustcanvas-cli",
+            "plugins/rustcanvas-webview",
+        ] {
+            assert_eq!(
+                read(root.join(dir).join(f)),
+                want,
+                "{dir}/{f} differs from the root {f}"
+            );
         }
     }
     // the template's MIT file is the root's with the holder as the placeholder

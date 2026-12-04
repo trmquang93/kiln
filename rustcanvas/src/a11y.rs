@@ -92,7 +92,24 @@ pub struct Node<A> {
 
 impl<A> Node<A> {
     pub fn new(role: Role, rect: Rect) -> Self {
-        Node { role, label: None, rect, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, target: None, scroll: None, long: None, lines: None, live: None, selectable: false, selected_text: None }
+        Node {
+            role,
+            label: None,
+            rect,
+            enabled: true,
+            focused: false,
+            checked: None,
+            selected: None,
+            value: None,
+            id: None,
+            target: None,
+            scroll: None,
+            long: None,
+            lines: None,
+            live: None,
+            selectable: false,
+            selected_text: None,
+        }
     }
 }
 
@@ -191,7 +208,15 @@ impl<A: App> Runtime<A> {
         let texts: Vec<(&str, Rect)> = crate::agent::visible(&frame.cmds)
             .into_iter()
             .filter_map(|c| match c {
-                DrawCmd::Text { text, x, y, w, h, color, .. } if color >> 24 >= 0x30 => Some((text.as_str(), Rect::new(*x, *y, *w, *h))),
+                DrawCmd::Text {
+                    text,
+                    x,
+                    y,
+                    w,
+                    h,
+                    color,
+                    ..
+                } if color >> 24 >= 0x30 => Some((text.as_str(), Rect::new(*x, *y, *w, *h))),
                 _ => None,
             })
             .collect();
@@ -199,7 +224,12 @@ impl<A: App> Runtime<A> {
         // A paragraph is one element (the whole text), unless it sits inside something that already
         // speaks for it (a button, switch, check box or field: its text stays in that label) or none of
         // its lines is visible (clipped away, faded out): then its lines are handled as plain text.
-        let speaks = |n: &&Node<A::Action>| matches!(n.role, Role::Button | Role::Switch | Role::Checkbox | Role::TextField);
+        let speaks = |n: &&Node<A::Action>| {
+            matches!(
+                n.role,
+                Role::Button | Role::Switch | Role::Checkbox | Role::TextField
+            )
+        };
         let kept: Vec<bool> = frame
             .nodes
             .iter()
@@ -208,7 +238,12 @@ impl<A: App> Runtime<A> {
                     return n.label.as_deref().is_some_and(|l| !l.is_empty()); // an empty live region has nothing to say yet
                 }
                 n.lines.is_none()
-                    || (texts.iter().any(|(_, t)| inside(&n.rect, t)) && !frame.nodes.iter().filter(speaks).any(|o| inside(&o.rect, &n.rect)))
+                    || (texts.iter().any(|(_, t)| inside(&n.rect, t))
+                        && !frame
+                            .nodes
+                            .iter()
+                            .filter(speaks)
+                            .any(|o| inside(&o.rect, &n.rect)))
             })
             .collect();
         let mut out = Vec::new();
@@ -219,7 +254,12 @@ impl<A: App> Runtime<A> {
                 Target::Selection(op) => op.id().to_string(),
             });
             let label = n.label.clone().unwrap_or_else(|| {
-                let joined = texts.iter().filter(|(_, t)| inside(&n.rect, t)).map(|(s, _)| *s).collect::<Vec<_>>().join(", ");
+                let joined = texts
+                    .iter()
+                    .filter(|(_, t)| inside(&n.rect, t))
+                    .map(|(s, _)| *s)
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 if joined.is_empty() {
                     action.clone().or_else(|| n.id.clone()).unwrap_or_default()
                 } else {
@@ -247,15 +287,45 @@ impl<A: App> Runtime<A> {
             });
         }
         // Text that no button, switch, field or paragraph already speaks for.
-        let leaves: Vec<Rect> = frame.nodes.iter().zip(&kept).filter(|(n, k)| **k && n.role != Role::ScrollArea).map(|(n, _)| n.rect).collect();
+        let leaves: Vec<Rect> = frame
+            .nodes
+            .iter()
+            .zip(&kept)
+            .filter(|(n, k)| **k && n.role != Role::ScrollArea)
+            .map(|(n, _)| n.rect)
+            .collect();
         for (s, t) in texts {
             if !leaves.iter().any(|r| inside(r, &t)) {
-                out.push(A11yNode { role: Role::Text, label: s.to_string(), rect: t, enabled: true, focused: false, checked: None, selected: None, value: None, id: None, action: None, offset: None, max_offset: None, long_action: None, lines: None, live: None, selectable: false, selected_text: None });
+                out.push(A11yNode {
+                    role: Role::Text,
+                    label: s.to_string(),
+                    rect: t,
+                    enabled: true,
+                    focused: false,
+                    checked: None,
+                    selected: None,
+                    value: None,
+                    id: None,
+                    action: None,
+                    offset: None,
+                    max_offset: None,
+                    long_action: None,
+                    lines: None,
+                    live: None,
+                    selectable: false,
+                    selected_text: None,
+                });
             }
         }
         // Reading order; a scroll area comes before what is inside it.
         out.sort_by(|a, b| {
-            let key = |n: &A11yNode| (n.rect.y.round() as i64, n.rect.x.round() as i64, n.role != Role::ScrollArea);
+            let key = |n: &A11yNode| {
+                (
+                    n.rect.y.round() as i64,
+                    n.rect.x.round() as i64,
+                    n.role != Role::ScrollArea,
+                )
+            };
             key(a).cmp(&key(b))
         });
         out

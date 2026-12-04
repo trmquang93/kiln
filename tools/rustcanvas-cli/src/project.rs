@@ -108,7 +108,8 @@ mod tests {
 
     #[test]
     fn reads_the_scaffolded_files() {
-        let dir = std::env::temp_dir().join(format!("rustcanvas-cli-project-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rustcanvas-cli-project-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("ios")).unwrap();
         std::fs::write(

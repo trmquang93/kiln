@@ -8,11 +8,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 fn rustcanvas_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rustcanvas-widget-e2e-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!(
+        "rustcanvas-widget-e2e-{name}-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d.canonicalize().unwrap()
@@ -23,17 +29,25 @@ fn rustcanvas(dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(dir)
         .stdin(Stdio::null())
-        .env("CARGO_TARGET_DIR", rustcanvas_root().join("target/e2e-plugins"))
+        .env(
+            "CARGO_TARGET_DIR",
+            rustcanvas_root().join("target/e2e-plugins"),
+        )
         .output()
         .unwrap()
 }
 
 fn all_output(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 fn json(o: &Output) -> Value {
-    serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("stdout is not one JSON object ({e}): {}", all_output(o)))
+    serde_json::from_slice(&o.stdout)
+        .unwrap_or_else(|e| panic!("stdout is not one JSON object ({e}): {}", all_output(o)))
 }
 
 fn ok(o: &Output) -> Value {
@@ -61,9 +75,16 @@ fn cargo_test(dir: &Path) -> Output {
         .current_dir(dir)
         .env(
             "PATH",
-            format!("/opt/homebrew/opt/rustup/bin:{}/.cargo/bin:{}", std::env::var("HOME").unwrap(), std::env::var("PATH").unwrap()),
+            format!(
+                "/opt/homebrew/opt/rustup/bin:{}/.cargo/bin:{}",
+                std::env::var("HOME").unwrap(),
+                std::env::var("PATH").unwrap()
+            ),
         )
-        .env("CARGO_TARGET_DIR", rustcanvas_root().join("target/e2e-plugins"))
+        .env(
+            "CARGO_TARGET_DIR",
+            rustcanvas_root().join("target/e2e-plugins"),
+        )
         .output()
         .unwrap()
 }
@@ -103,13 +124,23 @@ fn two_widget_plugins_put_two_slots_on_the_details_screen_and_their_events_reach
 "#;
 
 #[test]
-fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and_everything_passes() {
+fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and_everything_passes()
+{
     let root = rustcanvas_root();
     let parent = tmp("app");
 
     // 1. the widget plugin: scaffold, own check, own flow tests on its fake native half
-    let n = ok(&rustcanvas(&parent, &["plugin", "new", "gauge", "--widget", "dial", "--owner", "acme", "--group", "com.acme", "--json"]));
-    assert_eq!((n["widget"]["kind"].as_str(), n["widget"]["type"].as_str()), (Some("dial"), Some("Dial")));
+    let n = ok(&rustcanvas(
+        &parent,
+        &[
+            "plugin", "new", "gauge", "--widget", "dial", "--owner", "acme", "--group", "com.acme",
+            "--json",
+        ],
+    ));
+    assert_eq!(
+        (n["widget"]["kind"].as_str(), n["widget"]["type"].as_str()),
+        (Some("dial"), Some("Dial"))
+    );
     let plugin = parent.join("rustcanvas-plugin-gauge");
     for f in [
         "src/lib.rs",
@@ -120,74 +151,200 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
         assert!(plugin.join(f).is_file(), "missing {f}");
     }
     let manifest = read(plugin.join("rustcanvas-plugin.toml"));
-    assert!(manifest.contains("[[widget]]\nkind = \"dial\""), "{manifest}");
-    assert!(read(plugin.join("src/lib.rs")).contains("fn widgets(&self) -> &'static [&'static str]"));
-    assert!(read(plugin.join("ios/Sources/RustCanvasGauge/GaugePlugin.swift")).contains("RustCanvasWidgetProvider"));
-    assert!(read(plugin.join("android/src/main/kotlin/com/acme/gauge/GaugePlugin.kt")).contains("RustCanvasWidgetProvider"));
-    let left = Command::new("grep").args(["-rlE", "__[A-Z_]+__"]).arg(&plugin).args(["--exclude-dir=.gradle", "--exclude-dir=gradle"]).output().unwrap();
-    assert!(left.stdout.is_empty(), "placeholders left in: {}", String::from_utf8_lossy(&left.stdout));
+    assert!(
+        manifest.contains("[[widget]]\nkind = \"dial\""),
+        "{manifest}"
+    );
+    assert!(
+        read(plugin.join("src/lib.rs")).contains("fn widgets(&self) -> &'static [&'static str]")
+    );
+    assert!(
+        read(plugin.join("ios/Sources/RustCanvasGauge/GaugePlugin.swift"))
+            .contains("RustCanvasWidgetProvider")
+    );
+    assert!(
+        read(plugin.join("android/src/main/kotlin/com/acme/gauge/GaugePlugin.kt"))
+            .contains("RustCanvasWidgetProvider")
+    );
+    let left = Command::new("grep")
+        .args(["-rlE", "__[A-Z_]+__"])
+        .arg(&plugin)
+        .args(["--exclude-dir=.gradle", "--exclude-dir=gradle"])
+        .output()
+        .unwrap();
+    assert!(
+        left.stdout.is_empty(),
+        "placeholders left in: {}",
+        String::from_utf8_lossy(&left.stdout)
+    );
     let c = ok(&rustcanvas(&plugin, &["plugin", "check", "--json"]));
-    assert_eq!((c["mode"].as_str(), c["problems"].as_i64()), (Some("plugin"), Some(0)));
-    let ids: Vec<&str> = c["checks"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-    for id in ["widget.manifest", "widget.dial.rust", "widget.dial.ios", "widget.dial.android"] {
+    assert_eq!(
+        (c["mode"].as_str(), c["problems"].as_i64()),
+        (Some("plugin"), Some(0))
+    );
+    let ids: Vec<&str> = c["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_str().unwrap())
+        .collect();
+    for id in [
+        "widget.manifest",
+        "widget.dial.rust",
+        "widget.dial.ios",
+        "widget.dial.android",
+    ] {
         assert!(ids.contains(&id), "check {id} is missing: {ids:?}");
     }
     let t = cargo_test(&plugin);
-    assert!(t.status.success(), "the plugin's own flows fail: {}", all_output(&t));
+    assert!(
+        t.status.success(),
+        "the plugin's own flows fail: {}",
+        all_output(&t)
+    );
 
     // `check` goes red when a native half stops answering the kind, or the manifest and the Rust half disagree
     let swift = plugin.join("ios/Sources/RustCanvasGauge/GaugePlugin.swift");
     let kept = read(&swift);
-    std::fs::write(&swift, kept.replace("kind == \"dial\"", "kind == \"other\"")).unwrap();
-    assert_eq!(failed_checks(&rustcanvas(&plugin, &["plugin", "check", "--json"])), ["widget.dial.ios"]);
+    std::fs::write(
+        &swift,
+        kept.replace("kind == \"dial\"", "kind == \"other\""),
+    )
+    .unwrap();
+    assert_eq!(
+        failed_checks(&rustcanvas(&plugin, &["plugin", "check", "--json"])),
+        ["widget.dial.ios"]
+    );
     std::fs::write(&swift, kept).unwrap();
     let lib = plugin.join("src/lib.rs");
     let kept = read(&lib);
     std::fs::write(&lib, kept.replace("fn widgets(", "fn widgets_off(")).unwrap();
     let red = failed_checks(&rustcanvas(&plugin, &["plugin", "check", "--json"]));
-    assert!(red.contains(&"widget.manifest".to_string()) && red.contains(&"widget.dial.rust".to_string()), "{red:?}");
+    assert!(
+        red.contains(&"widget.manifest".to_string())
+            && red.contains(&"widget.dial.rust".to_string()),
+        "{red:?}"
+    );
     std::fs::write(&lib, kept).unwrap();
 
     // 2. a fresh app gets both widget plugins
-    ok(&rustcanvas(&parent, &["new", "demo", "--bundle-id", "io.github.trmquang93.rustcanvas.demo", "--json"]));
+    ok(&rustcanvas(
+        &parent,
+        &[
+            "new",
+            "demo",
+            "--bundle-id",
+            "io.github.trmquang93.rustcanvas.demo",
+            "--json",
+        ],
+    ));
     let app = parent.join("demo");
     let web = root.join("plugins/rustcanvas-webview");
-    let a = ok(&rustcanvas(&app, &["plugin", "add", &web.to_string_lossy(), "--json"]));
-    assert_eq!((a["plugin"].as_str(), a["ios"].as_str()), (Some("webview"), Some("RustCanvasWebview")));
-    let b = ok(&rustcanvas(&app, &["plugin", "add", &plugin.to_string_lossy(), "--json"]));
-    assert_eq!((b["plugin"].as_str(), b["ios"].as_str()), (Some("gauge"), Some("RustCanvasGauge")));
+    let a = ok(&rustcanvas(
+        &app,
+        &["plugin", "add", &web.to_string_lossy(), "--json"],
+    ));
+    assert_eq!(
+        (a["plugin"].as_str(), a["ios"].as_str()),
+        (Some("webview"), Some("RustCanvasWebview"))
+    );
+    let b = ok(&rustcanvas(
+        &app,
+        &["plugin", "add", &plugin.to_string_lossy(), "--json"],
+    ));
+    assert_eq!(
+        (b["plugin"].as_str(), b["ios"].as_str()),
+        (Some("gauge"), Some("RustCanvasGauge"))
+    );
     let lib = read(app.join("demo/src/lib.rs"));
-    assert!(lib.contains(".with(rustcanvas_webview::Webview::new())") && lib.contains(".with(rustcanvas_plugin_gauge::Gauge::new())"), "{lib}");
-    assert!(lib.find(".with(rustcanvas_plugin_gauge").unwrap() < lib.find("// rustcanvas:plugins").unwrap(), "added above the marker");
+    assert!(
+        lib.contains(".with(rustcanvas_webview::Webview::new())")
+            && lib.contains(".with(rustcanvas_plugin_gauge::Gauge::new())"),
+        "{lib}"
+    );
+    assert!(
+        lib.find(".with(rustcanvas_plugin_gauge").unwrap()
+            < lib.find("// rustcanvas:plugins").unwrap(),
+        "added above the marker"
+    );
     let cargo = read(app.join("demo/Cargo.toml"));
-    assert!(cargo.contains("rustcanvas-webview") && cargo.contains("rustcanvas-plugin-gauge"), "{cargo}");
+    assert!(
+        cargo.contains("rustcanvas-webview") && cargo.contains("rustcanvas-plugin-gauge"),
+        "{cargo}"
+    );
     let project = read(app.join("ios/project.yml"));
-    assert!(project.contains("RustCanvasWebview") && project.contains("RustCanvasGauge"), "{project}");
+    assert!(
+        project.contains("RustCanvasWebview") && project.contains("RustCanvasGauge"),
+        "{project}"
+    );
     assert!(read(app.join("android/settings.gradle.kts")).contains(":rustcanvas-gauge"));
-    assert!(read(app.join("android/app/build.gradle.kts")).contains("implementation(project(\":rustcanvas-gauge\"))"));
+    assert!(read(app.join("android/app/build.gradle.kts"))
+        .contains("implementation(project(\":rustcanvas-gauge\"))"));
     let swift = read(app.join("ios/Demo/RustCanvasPlugins.swift"));
-    assert!(swift.contains("WebviewPlugin()") && swift.contains("GaugePlugin()") && swift.contains("import RustCanvasGauge"), "{swift}");
-    let kt = read(app.join("android/app/src/main/kotlin/io/github/trmquang93/rustcanvas/demo/RustCanvasPlugins.kt"));
-    assert!(kt.contains("WebviewPlugin()") && kt.contains("com.acme.gauge.GaugePlugin()"), "{kt}");
-    let files = ["ios/project.yml", "android/settings.gradle.kts", "android/app/build.gradle.kts", "demo/src/lib.rs", "demo/Cargo.toml", "rustcanvas-plugins.toml"];
+    assert!(
+        swift.contains("WebviewPlugin()")
+            && swift.contains("GaugePlugin()")
+            && swift.contains("import RustCanvasGauge"),
+        "{swift}"
+    );
+    let kt = read(app.join(
+        "android/app/src/main/kotlin/io/github/trmquang93/rustcanvas/demo/RustCanvasPlugins.kt",
+    ));
+    assert!(
+        kt.contains("WebviewPlugin()") && kt.contains("com.acme.gauge.GaugePlugin()"),
+        "{kt}"
+    );
+    let files = [
+        "ios/project.yml",
+        "android/settings.gradle.kts",
+        "android/app/build.gradle.kts",
+        "demo/src/lib.rs",
+        "demo/Cargo.toml",
+        "rustcanvas-plugins.toml",
+    ];
     let before: Vec<String> = files.iter().map(|f| read(app.join(f))).collect();
-    ok(&rustcanvas(&app, &["plugin", "add", &plugin.to_string_lossy(), "--json"]));
+    ok(&rustcanvas(
+        &app,
+        &["plugin", "add", &plugin.to_string_lossy(), "--json"],
+    ));
     let after: Vec<String> = files.iter().map(|f| read(app.join(f))).collect();
     assert_eq!(before, after, "adding twice changes nothing");
     let listed = ok(&rustcanvas(&app, &["plugin", "list", "--json"]));
-    assert!(listed.to_string().contains("gauge") && listed.to_string().contains("webview"), "{listed}");
+    assert!(
+        listed.to_string().contains("gauge") && listed.to_string().contains("webview"),
+        "{listed}"
+    );
     let c = ok(&rustcanvas(&app, &["plugin", "check", "--json"]));
-    assert_eq!((c["mode"].as_str(), c["problems"].as_i64()), (Some("project"), Some(0)), "{c}");
+    assert_eq!(
+        (c["mode"].as_str(), c["problems"].as_i64()),
+        (Some("project"), Some(0)),
+        "{c}"
+    );
 
     // 3. the scaffold's own flow tests still pass with both plugins registered (their fakes answer, no native half needed)
     let t = cargo_test(&app.join("demo"));
-    assert!(t.status.success(), "the app's tests fail with the plugins added: {}", all_output(&t));
+    assert!(
+        t.status.success(),
+        "the app's tests fail with the plugins added: {}",
+        all_output(&t)
+    );
     // then both views go on the Details screen (which the scaffold's own tests describe, so only the new test runs) and
     // a flow test reads the slots
     let src = app.join("demo/src/lib.rs");
     let text = read(&src);
-    let anchor = r#"        ui.muted(if self.dark { "Dark mode: on" } else { "Dark mode: off" }, l["theme"], 17.0);"#;
-    assert!(text.contains(anchor), "the scaffold's Details screen changed: update this test");
+    let anchor = r#"        ui.muted(
+            if self.dark {
+                "Dark mode: on"
+            } else {
+                "Dark mode: off"
+            },
+            l["theme"],
+            17.0,
+        );"#;
+    assert!(
+        text.contains(anchor),
+        "the scaffold's Details screen changed: update this test"
+    );
     let text = text
         .replace(anchor, WIDGET_BLOCK)
         .replace(".child(item(\"theme\").h(32.0))\n            .solve(area);", ".child(item(\"theme\").h(32.0))\n            .child(item(\"web\").h(120.0))\n            .child(item(\"gauge\").h(48.0))\n            .solve(area);");
@@ -197,10 +354,24 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
     let t = Command::new("cargo")
         .args(["test", "-q", "--test", "widgets"])
         .current_dir(app.join("demo"))
-        .env("PATH", format!("/opt/homebrew/opt/rustup/bin:{}/.cargo/bin:{}", std::env::var("HOME").unwrap(), std::env::var("PATH").unwrap()))
-        .env("CARGO_TARGET_DIR", rustcanvas_root().join("target/e2e-plugins"))
+        .env(
+            "PATH",
+            format!(
+                "/opt/homebrew/opt/rustup/bin:{}/.cargo/bin:{}",
+                std::env::var("HOME").unwrap(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .env(
+            "CARGO_TARGET_DIR",
+            rustcanvas_root().join("target/e2e-plugins"),
+        )
         .output()
         .unwrap();
-    assert!(t.status.success(), "the app's widget flow fails: {}", all_output(&t));
+    assert!(
+        t.status.success(),
+        "the app's widget flow fails: {}",
+        all_output(&t)
+    );
     let _ = std::fs::remove_dir_all(&parent);
 }

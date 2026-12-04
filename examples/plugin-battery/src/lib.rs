@@ -71,7 +71,10 @@ impl BatteryEvent {
             return None;
         }
         match ev.name.as_str() {
-            "reply" => Some(BatteryEvent::Level { token: ev.token()?, reading: Reading::parse(&ev.value()) }),
+            "reply" => Some(BatteryEvent::Level {
+                token: ev.token()?,
+                reading: Reading::parse(&ev.value()),
+            }),
             "changed" => Some(BatteryEvent::Changed(Reading::parse(&ev.value()))),
             _ => None,
         }
@@ -88,7 +91,14 @@ pub struct Battery {
 
 impl Battery {
     pub fn new() -> Self {
-        Battery { fake: Reading { percent: Some(80), charging: false, source: "fake".into() }, last: None }
+        Battery {
+            fake: Reading {
+                percent: Some(80),
+                charging: false,
+                source: "fake".into(),
+            },
+            last: None,
+        }
     }
 }
 
@@ -113,7 +123,10 @@ impl Plugin for Battery {
 
     /// Optional: an app that cannot get a battery reading (a tablet kiosk) still runs; calls are dropped and logged.
     fn requires(&self) -> Requires {
-        Requires { rustcanvas_api: 1, required: false }
+        Requires {
+            rustcanvas_api: 1,
+            required: false,
+        }
     }
 
     /// The native half, headless: report `self.fake`.
@@ -125,7 +138,9 @@ impl Plugin for Battery {
     }
 
     fn on_event(&mut self, ev: &PluginEvent) {
-        if let Some(BatteryEvent::Level { reading, .. } | BatteryEvent::Changed(reading)) = BatteryEvent::parse(ev) {
+        if let Some(BatteryEvent::Level { reading, .. } | BatteryEvent::Changed(reading)) =
+            BatteryEvent::parse(ev)
+        {
             self.last = Some(reading);
         }
     }

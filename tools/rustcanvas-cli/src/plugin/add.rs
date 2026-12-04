@@ -426,7 +426,10 @@ mod tests {
             repo_name("https://github.com/u/rustcanvas-plugin-x.git"),
             "rustcanvas-plugin-x"
         );
-        assert_eq!(repo_name("git@github.com:u/rustcanvas-plugin-x"), "rustcanvas-plugin-x");
+        assert_eq!(
+            repo_name("git@github.com:u/rustcanvas-plugin-x"),
+            "rustcanvas-plugin-x"
+        );
         assert_eq!(repo_name("file:///tmp/p/"), "p");
     }
 }

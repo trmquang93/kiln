@@ -28,7 +28,12 @@ impl Rect {
     /// The smallest rect that holds both.
     pub fn union(&self, o: &Rect) -> Rect {
         let (x, y) = (self.x.min(o.x), self.y.min(o.y));
-        Rect::new(x, y, self.right().max(o.right()) - x, self.bottom().max(o.bottom()) - y)
+        Rect::new(
+            x,
+            y,
+            self.right().max(o.right()) - x,
+            self.bottom().max(o.bottom()) - y,
+        )
     }
 
     pub fn intersect(&self, o: &Rect) -> Option<Rect> {
@@ -39,12 +44,19 @@ impl Rect {
     /// Shrink by `d` on every side (never below zero size).
     pub fn inset(&self, d: f32) -> Rect {
         let (w, h) = ((self.w - 2.0 * d).max(0.0), (self.h - 2.0 * d).max(0.0));
-        Rect::new(self.x + (self.w - w) / 2.0, self.y + (self.h - h) / 2.0, w, h)
+        Rect::new(
+            self.x + (self.w - w) / 2.0,
+            self.y + (self.h - h) / 2.0,
+            w,
+            h,
+        )
     }
     /// Split into `n` equal columns separated by `gap`.
     pub fn columns(&self, n: usize, gap: f32) -> Vec<Rect> {
         let w = ((self.w - gap * (n as f32 - 1.0)) / n as f32).max(0.0);
-        (0..n).map(|i| Rect::new(self.x + i as f32 * (w + gap), self.y, w, self.h)).collect()
+        (0..n)
+            .map(|i| Rect::new(self.x + i as f32 * (w + gap), self.y, w, self.h))
+            .collect()
     }
     /// A rect of width `w` centered horizontally in this one, at this one's top.
     pub fn centered_w(&self, w: f32) -> Rect {
@@ -91,7 +103,12 @@ impl Insets {
     /// Keeps only the insets on the given edges; the others become zero.
     pub fn only(self, edges: Edges) -> Insets {
         let pick = |e: Edges, v: f32| if edges.contains(e) { v } else { 0.0 };
-        Insets { top: pick(Edges::TOP, self.top), left: pick(Edges::LEFT, self.left), bottom: pick(Edges::BOTTOM, self.bottom), right: pick(Edges::RIGHT, self.right) }
+        Insets {
+            top: pick(Edges::TOP, self.top),
+            left: pick(Edges::LEFT, self.left),
+            bottom: pick(Edges::BOTTOM, self.bottom),
+            right: pick(Edges::RIGHT, self.right),
+        }
     }
 }
 

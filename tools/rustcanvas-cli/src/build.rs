@@ -90,7 +90,10 @@ pub fn build(
     // rustcanvas-plugins.toml is the source of the generated RustCanvasPlugins.swift / .kt: bring them up to date first.
     let changed = crate::plugin::regenerate(p, true)?;
     if !changed.is_empty() {
-        eprintln!("rustcanvas: regenerated {} RustCanvasPlugins file(s)", changed.len());
+        eprintln!(
+            "rustcanvas: regenerated {} RustCanvasPlugins file(s)",
+            changed.len()
+        );
     }
     match platform {
         Platform::Ios if !p.ios => Err(Fail::new(

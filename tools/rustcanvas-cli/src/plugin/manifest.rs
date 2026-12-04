@@ -447,7 +447,8 @@ kind = "gauge"
 
     #[test]
     fn an_entry_survives_a_write_and_a_read() {
-        let dir = std::env::temp_dir().join(format!("rustcanvas-cli-registry-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("rustcanvas-cli-registry-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let e = Entry {
             ns: "battery".into(),
@@ -461,7 +462,9 @@ kind = "gauge"
             swift_package: Some("RustCanvasBattery".into()),
             swift_class: Some("BatteryPlugin".into()),
             swift_url: None,
-            kotlin_class: Some("io.github.trmquang93.rustcanvas.examples.battery.BatteryPlugin".into()),
+            kotlin_class: Some(
+                "io.github.trmquang93.rustcanvas.examples.battery.BatteryPlugin".into(),
+            ),
             gradle_module: Some("rustcanvas-battery".into()),
             maven: None,
             plist: BTreeMap::from([("NSMotionUsageDescription".into(), "why \"quoted\"".into())]),

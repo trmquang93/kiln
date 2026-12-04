@@ -12,7 +12,7 @@
 //! Hand-wired: the plugin is listed in `plugins()` and, on a device, in `rustcanvas-plugins.toml` (`rustcanvas plugin add`
 //! writes both once the widget template lands).
 use rustcanvas::layout::{column, item, row};
-use rustcanvas::{App, ButtonKind, Cx, Env, Input, Nav, Plugins, PluginEvent, Ui};
+use rustcanvas::{App, ButtonKind, Cx, Env, Input, Nav, PluginEvent, Plugins, Ui};
 use rustcanvas_webview::{Web, WebEvent};
 use serde_json::{json, Value};
 
@@ -61,7 +61,13 @@ impl App for NativeApp {
     type Action = Action;
 
     fn new(_: &Env) -> Self {
-        NativeApp { nav: Nav::new(Screen::Home), taps: 0, note: String::new(), web: true, seen: Vec::new() }
+        NativeApp {
+            nav: Nav::new(Screen::Home),
+            taps: 0,
+            note: String::new(),
+            web: true,
+            seen: Vec::new(),
+        }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -93,7 +99,15 @@ impl App for NativeApp {
                 true
             }
             Some(e) => {
-                self.seen.push(format!("{}:{}", e.id(), if matches!(e, WebEvent::Loaded { .. }) { "loaded" } else { "blocked" }));
+                self.seen.push(format!(
+                    "{}:{}",
+                    e.id(),
+                    if matches!(e, WebEvent::Loaded { .. }) {
+                        "loaded"
+                    } else {
+                        "blocked"
+                    }
+                ));
                 true
             }
             None => false,
@@ -109,9 +123,8 @@ impl App for NativeApp {
     }
 
     fn plugins() -> Plugins {
-        Plugins::builtin()
-            .with(rustcanvas_webview::Webview::new())
-            // rustcanvas:plugins
+        Plugins::builtin().with(rustcanvas_webview::Webview::new())
+        // rustcanvas:plugins
     }
 
     fn action_id(a: &Action) -> String {
@@ -149,7 +162,14 @@ impl NativeApp {
                 .gap(12.0)
                 .child(item("title").h(36.0))
                 .child(item("count").h(32.0))
-                .child(row().h(48.0).gap(10.0).child(item("open").grow(1.0)).child(item("reset").grow(1.0)).child(item("web_btn").grow(1.0)))
+                .child(
+                    row()
+                        .h(48.0)
+                        .gap(10.0)
+                        .child(item("open").grow(1.0))
+                        .child(item("reset").grow(1.0))
+                        .child(item("web_btn").grow(1.0)),
+                )
                 .child(item("note").h(48.0))
                 // Tall on purpose: with the keyboard up the page's visible area ends above the view's bottom edge, so the
                 // view must be clipped there (the evidence for "follows the keyboard").
@@ -162,14 +182,26 @@ impl NativeApp {
             ui.label(&format!("Taps: {}", self.taps), l["count"], 20.0, true);
             ui.button(l["open"], "Open", ButtonKind::Primary, Action::Open);
             ui.button(l["reset"], "Reset", ButtonKind::Secondary, Action::Reset);
-            ui.button(l["web_btn"], if self.web { "Hide web" } else { "Show web" }, ButtonKind::Secondary, Action::Web);
+            ui.button(
+                l["web_btn"],
+                if self.web { "Hide web" } else { "Show web" },
+                ButtonKind::Secondary,
+                Action::Web,
+            );
             ui.text_field(NOTE, l["note"], &self.note, "Type here");
             if self.web {
-                ui.widget(&Web::new("web").html(PAGE).named("Web view: counter"), l["web"]);
+                ui.widget(
+                    &Web::new("web").html(PAGE).named("Web view: counter"),
+                    l["web"],
+                );
             }
             let muted = ui.theme.muted;
             for i in 0..5 {
-                ui.muted(&format!("Row {i}: below the web view, scrolls with it"), l[format!("row{i}").as_str()], 15.0);
+                ui.muted(
+                    &format!("Row {i}: below the web view, scrolls with it"),
+                    l[format!("row{i}").as_str()],
+                    15.0,
+                );
                 let _ = muted;
             }
         });
@@ -187,7 +219,10 @@ impl NativeApp {
         ui.button(l["back"], "Back", ButtonKind::Secondary, Action::Back);
         ui.label("Detail", l["title"], 24.0, true);
         ui.label(&format!("Taps: {}", self.taps), l["count"], 20.0, true);
-        ui.widget(&Web::new("web2").html(PAGE).named("Web view: detail"), l["web"]);
+        ui.widget(
+            &Web::new("web2").html(PAGE).named("Web view: detail"),
+            l["web"],
+        );
     }
 }
 

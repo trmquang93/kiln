@@ -68,7 +68,10 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         // no checkout to point at: the app builds against the published framework crate
         let manifest = dir.join(&crate_name).join("Cargo.toml");
         let text = std::fs::read_to_string(&manifest)?;
-        std::fs::write(&manifest, registry_dependency(&text, &root.rustcanvas_version()))?;
+        std::fs::write(
+            &manifest,
+            registry_dependency(&text, &root.rustcanvas_version()),
+        )?;
     }
     let gradle_wrapper = out.iter().any(|l| l.starts_with("gradle wrapper: created"));
     let mut platforms = vec![];
@@ -139,7 +142,8 @@ pub fn names(name: &str) -> Result<(String, String), Fail> {
 }
 
 fn is_rustcanvas_root(p: &Path) -> bool {
-    p.join("skills/rustcanvas/scripts/scaffold.sh").is_file() && p.join("rustcanvas/Cargo.toml").is_file()
+    p.join("skills/rustcanvas/scripts/scaffold.sh").is_file()
+        && p.join("rustcanvas/Cargo.toml").is_file()
 }
 
 /// Where the starter app, host views and skill scripts are read from.
@@ -195,7 +199,10 @@ pub fn rustcanvas_root(flag: Option<&str>) -> Result<Root, Fail> {
     if let Some(p) = flag {
         let p = PathBuf::from(p);
         return if is_rustcanvas_root(&p) {
-            Ok(Root { path: p.canonicalize()?, embedded: false })
+            Ok(Root {
+                path: p.canonicalize()?,
+                embedded: false,
+            })
         } else {
             Err(Fail::new(format!(
                 "--rustcanvas {}: not a rustcanvas checkout (no skills/rustcanvas/scripts/scaffold.sh)",
@@ -216,9 +223,15 @@ pub fn rustcanvas_root(flag: Option<&str>) -> Result<Root, Fail> {
         .find(|p| is_rustcanvas_root(p))
         .and_then(|p| p.canonicalize().ok())
     {
-        return Ok(Root { path: p, embedded: false });
+        return Ok(Root {
+            path: p,
+            embedded: false,
+        });
     }
-    Ok(Root { path: crate::embedded::extract()?, embedded: true })
+    Ok(Root {
+        path: crate::embedded::extract()?,
+        embedded: true,
+    })
 }
 
 #[cfg(test)]
@@ -247,16 +260,26 @@ mod tests {
     #[test]
     fn finds_this_checkout() {
         let r = rustcanvas_root(None).unwrap();
-        assert!(!r.embedded, "the repository this test runs in wins over the embedded copy");
+        assert!(
+            !r.embedded,
+            "the repository this test runs in wins over the embedded copy"
+        );
     }
 
     #[test]
     fn registry_dependency_replaces_only_the_path_line() {
         let t = "[dependencies]\nrustcanvas = { path = \"/x/rustcanvas\" }\nserde_json = \"1\"\n";
-        assert_eq!(registry_dependency(t, "0.1"), "[dependencies]\nrustcanvas = \"0.1\"\nserde_json = \"1\"\n");
+        assert_eq!(
+            registry_dependency(t, "0.1"),
+            "[dependencies]\nrustcanvas = \"0.1\"\nserde_json = \"1\"\n"
+        );
         let t = "rustcanvas = { version = \"0.1.0\", path = \"../rustcanvas\" }\n";
         assert_eq!(registry_dependency(t, "0.1"), "rustcanvas = \"0.1\"\n");
         let keep = "rustcanvas = { path = \"..\", features = [\"render\"] }\n";
-        assert_eq!(registry_dependency(keep, "0.1"), keep, "a line with features is left for a human");
+        assert_eq!(
+            registry_dependency(keep, "0.1"),
+            keep,
+            "a line with features is left for a human"
+        );
     }
 }

@@ -119,7 +119,11 @@ pub struct ListMeasure {
 impl ListMeasure {
     fn height(&self, i: usize) -> f32 {
         let h = self.heights[i];
-        if h.is_nan() { self.estimate } else { h }
+        if h.is_nan() {
+            self.estimate
+        } else {
+            h
+        }
     }
 
     fn rebuild(&mut self) {
@@ -142,7 +146,9 @@ impl ListMeasure {
     /// The row that contains row-space position `y` (the first row above it, the last row below it).
     fn locate(&self, y: f32) -> usize {
         let n = self.heights.len();
-        self.tops[..n].partition_point(|&t| t <= y).saturating_sub(1)
+        self.tops[..n]
+            .partition_point(|&t| t <= y)
+            .saturating_sub(1)
     }
 
     /// Follows the list's size: a new row count or width keeps the row at the viewport top (`top`
@@ -151,7 +157,12 @@ impl ListMeasure {
         self.rebuild();
         if (self.width - width).abs() > 0.01 || self.estimate != estimate {
             let n = self.heights.len();
-            let (a, within) = if n == 0 { (0, 0.0) } else { let a = self.locate(*top); (a, (*top - self.tops[a]).max(0.0)) };
+            let (a, within) = if n == 0 {
+                (0, 0.0)
+            } else {
+                let a = self.locate(*top);
+                (a, (*top - self.tops[a]).max(0.0))
+            };
             self.heights.clear();
             self.width = width;
             self.estimate = estimate;
@@ -258,7 +269,14 @@ pub struct Ui<A> {
 }
 
 impl<A: Clone + PartialEq> Ui<A> {
-    pub fn new(width: f32, height: f32, insets: Insets, theme: Theme, now: u64, pressed: Option<A>) -> Self {
+    pub fn new(
+        width: f32,
+        height: f32,
+        insets: Insets,
+        theme: Theme,
+        now: u64,
+        pressed: Option<A>,
+    ) -> Self {
         let viewport = Rect::new(0.0, 0.0, width, height);
         let safe = Rect::new(
             insets.left,
@@ -304,11 +322,36 @@ impl<A: Clone + PartialEq> Ui<A> {
     // ---- primitives ---------------------------------------------------------------------------
 
     pub fn fill(&mut self, r: Rect, radius: f32, color: Argb) {
-        self.cmds.push(DrawCmd::RoundRect { x: r.x, y: r.y, w: r.w, h: r.h, radius, color });
+        self.cmds.push(DrawCmd::RoundRect {
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            radius,
+            color,
+        });
     }
 
-    pub fn text(&mut self, s: impl Into<String>, r: Rect, size: f32, bold: bool, color: Argb, align: TextAlign) {
-        self.cmds.push(DrawCmd::Text { text: s.into(), x: r.x, y: r.y, w: r.w, h: r.h, size, bold, color, align });
+    pub fn text(
+        &mut self,
+        s: impl Into<String>,
+        r: Rect,
+        size: f32,
+        bold: bool,
+        color: Argb,
+        align: TextAlign,
+    ) {
+        self.cmds.push(DrawCmd::Text {
+            text: s.into(),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            size,
+            bold,
+            color,
+            align,
+        });
     }
 
     /// Wrapped multi-line text; returns the height used. One `DrawCmd::Text` per line, but ONE accessibility
@@ -318,10 +361,20 @@ impl<A: Clone + PartialEq> Ui<A> {
         let lh = size * LINE_HEIGHT;
         let lines = wrap(s, r.w, size);
         for (i, line) in lines.iter().enumerate() {
-            self.text(line.clone(), Rect::new(r.x, r.y + i as f32 * lh, r.w, lh), size, false, color, TextAlign::Left);
+            self.text(
+                line.clone(),
+                Rect::new(r.x, r.y + i as f32 * lh, r.w, lh),
+                size,
+                false,
+                color,
+                TextAlign::Left,
+            );
         }
         if !lines.is_empty() {
-            let mut n = Node::new(Role::Text, Rect::new(r.x, r.y, r.w, lines.len() as f32 * lh));
+            let mut n = Node::new(
+                Role::Text,
+                Rect::new(r.x, r.y, r.w, lines.len() as f32 * lh),
+            );
             n.label = Some(s.to_string());
             n.lines = Some(lines.len() as u32);
             self.nodes.push(n);
@@ -348,10 +401,19 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// like `paragraph`, with the selection highlighted behind the text and, while one exists, a bubble
     /// with Copy / Select All above it. `id` must be stable and unique on screen; it is the agent's
     /// handle (`Select:<id>`). Returns the height used.
-    pub fn selectable_paragraph(&mut self, id: &str, s: &str, r: Rect, size: f32, color: Argb) -> f32 {
+    pub fn selectable_paragraph(
+        &mut self,
+        id: &str,
+        s: &str,
+        r: Rect,
+        size: f32,
+        color: Argb,
+    ) -> f32 {
         let lh = size * LINE_HEIGHT;
         let lines = crate::text::wrap_ranges(s, r.w, size, false);
-        let boxes: Vec<Rect> = (0..lines.len()).map(|i| Rect::new(r.x, r.y + i as f32 * lh, r.w, lh)).collect();
+        let boxes: Vec<Rect> = (0..lines.len())
+            .map(|i| Rect::new(r.x, r.y + i as f32 * lh, r.w, lh))
+            .collect();
         let height = lines.len() as f32 * lh;
         self.selectable_lines(id, s, size, false, color, lines, boxes);
         height
@@ -366,9 +428,23 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// The shared body of the selectable widgets: highlight, the lines, the node, the bubble.
     #[allow(clippy::too_many_arguments)]
-    fn selectable_lines(&mut self, id: &str, s: &str, size: f32, bold: bool, color: Argb, lines: Vec<std::ops::Range<usize>>, boxes: Vec<Rect>) {
+    fn selectable_lines(
+        &mut self,
+        id: &str,
+        s: &str,
+        size: f32,
+        bold: bool,
+        color: Argb,
+        lines: Vec<std::ops::Range<usize>>,
+        boxes: Vec<Rect>,
+    ) {
         let lh = size * LINE_HEIGHT;
-        let sel = self.selection.as_ref().filter(|x| x.id == id && x.text == s).map(Selection::range).filter(|r| !r.is_empty());
+        let sel = self
+            .selection
+            .as_ref()
+            .filter(|x| x.id == id && x.text == s)
+            .map(Selection::range)
+            .filter(|r| !r.is_empty());
         // The line box the highlight covers: `lh` tall, centered in the box the text is drawn in.
         let band = |b: &Rect| Rect::new(b.x, b.y + (b.h - lh) / 2.0, b.w, lh);
         let mut sel_rects = Vec::new();
@@ -380,7 +456,9 @@ impl<A: Clone + PartialEq> Ui<A> {
                     continue;
                 }
                 let line = &s[range.clone()];
-                for (x0, x1) in crate::text::spans(line, a - range.start, z - range.start, size, bold) {
+                for (x0, x1) in
+                    crate::text::spans(line, a - range.start, z - range.start, size, bold)
+                {
                     let hl = band(b);
                     let rect = Rect::new(b.x + x0, hl.y, x1 - x0, hl.h);
                     self.fill(rect, 3.0, tint);
@@ -389,9 +467,21 @@ impl<A: Clone + PartialEq> Ui<A> {
             }
         }
         for (range, b) in lines.iter().zip(&boxes) {
-            self.text(s[range.clone()].to_string(), *b, size, bold, color, TextAlign::Left);
+            self.text(
+                s[range.clone()].to_string(),
+                *b,
+                size,
+                bold,
+                color,
+                TextAlign::Left,
+            );
         }
-        let union = boxes.iter().fold(None, |u: Option<Rect>, b| Some(u.map_or(*b, |u| u.union(b)))).unwrap_or_default();
+        let union = boxes
+            .iter()
+            .fold(None, |u: Option<Rect>, b| {
+                Some(u.map_or(*b, |u| u.union(b)))
+            })
+            .unwrap_or_default();
         let mut n = Node::new(Role::Text, union);
         n.label = Some(s.to_string());
         n.lines = Some(lines.len() as u32);
@@ -401,14 +491,36 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.nodes.push(n);
         // The runtime's own long press region (never reaches the app): it starts a selection at the touch.
         self.gesture(&format!("{}{id}", region::TEXT), union, Kinds::LONG_PRESS);
-        let mut info = SelectableInfo { id: id.to_string(), text: s.to_string(), rect: union, lines, visible: true, sel_rects, bubble: None, boxes, size, bold, handles: Vec::new() };
-        if let (Some(first), Some(last)) = (info.sel_rects.first().copied(), info.sel_rects.last().copied()) {
-            let ends = [(region::START, first.x, first), (region::END, last.right(), last)];
+        let mut info = SelectableInfo {
+            id: id.to_string(),
+            text: s.to_string(),
+            rect: union,
+            lines,
+            visible: true,
+            sel_rects,
+            bubble: None,
+            boxes,
+            size,
+            bold,
+            handles: Vec::new(),
+        };
+        if let (Some(first), Some(last)) = (
+            info.sel_rects.first().copied(),
+            info.sel_rects.last().copied(),
+        ) {
+            let ends = [
+                (region::START, first.x, first),
+                (region::END, last.right(), last),
+            ];
             info.handles = self.selection_handles(&info.id, &ends);
             // While a finger drags the selection the bubble stays out of the way.
             if !self.sel_dragging {
                 let all = sel.as_ref().is_some_and(|r| r.len() < s.len());
-                let ops = if all { vec![SelOp::Copy, SelOp::SelectAll] } else { vec![SelOp::Copy] };
+                let ops = if all {
+                    vec![SelOp::Copy, SelOp::SelectAll]
+                } else {
+                    vec![SelOp::Copy]
+                };
                 info.bubble = self.selection_bubble(first, last, &ops);
             }
         }
@@ -422,11 +534,25 @@ impl<A: Clone + PartialEq> Ui<A> {
         let accent = self.theme.accent;
         let mut knobs = Vec::new();
         for &(name, x, line) in ends {
-            let knob = Rect::new(x - HANDLE_R, line.bottom() + 1.0, HANDLE_R * 2.0, HANDLE_R * 2.0);
+            let knob = Rect::new(
+                x - HANDLE_R,
+                line.bottom() + 1.0,
+                HANDLE_R * 2.0,
+                HANDLE_R * 2.0,
+            );
             self.fill(Rect::new(x - 1.0, line.y, 2.0, line.h + 2.0), 1.0, accent);
             self.fill(knob, HANDLE_R, accent);
             let c = knob.center();
-            self.gesture(&format!("{name}{id}"), Rect::new(c.0 - HANDLE_HIT / 2.0, line.bottom() - 4.0, HANDLE_HIT, HANDLE_HIT), Kinds::GRAB);
+            self.gesture(
+                &format!("{name}{id}"),
+                Rect::new(
+                    c.0 - HANDLE_HIT / 2.0,
+                    line.bottom() - 4.0,
+                    HANDLE_HIT,
+                    HANDLE_HIT,
+                ),
+                Kinds::GRAB,
+            );
             knobs.push(knob);
         }
         knobs
@@ -436,11 +562,18 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// caret's) and registers one button per op. It sits above the first line (below the last one when there
     /// is no room), inside the safe area.
     fn selection_bubble(&mut self, first: Rect, last: Rect, ops: &[SelOp]) -> Option<Rect> {
-        let widths: Vec<f32> = ops.iter().map(|o| crate::text::measure(o.label(), 15.0, true) + 28.0).collect();
+        let widths: Vec<f32> = ops
+            .iter()
+            .map(|o| crate::text::measure(o.label(), 15.0, true) + 28.0)
+            .collect();
         let (w, h) = (widths.iter().sum::<f32>(), 36.0);
         // Inside the safe area and every scroll area the text sits in, or it would be clipped away.
-        let bound = self.clips.iter().fold(self.safe, |b, c| b.intersect(c).unwrap_or(b));
-        let x = (first.x + first.w / 2.0 - w / 2.0).clamp(bound.x + 4.0, (bound.right() - w - 4.0).max(bound.x + 4.0));
+        let bound = self
+            .clips
+            .iter()
+            .fold(self.safe, |b, c| b.intersect(c).unwrap_or(b));
+        let x = (first.x + first.w / 2.0 - w / 2.0)
+            .clamp(bound.x + 4.0, (bound.right() - w - 4.0).max(bound.x + 4.0));
         let (above, below) = (first.y - h - 6.0, last.bottom() + 2.0 * HANDLE_R + 8.0);
         let y = if above >= bound.y + 2.0 {
             above
@@ -467,7 +600,14 @@ impl<A: Clone + PartialEq> Ui<A> {
     }
 
     pub fn image(&mut self, name: &str, r: Rect, tint: Argb) {
-        self.cmds.push(DrawCmd::Image { name: name.to_string(), x: r.x, y: r.y, w: r.w, h: r.h, tint });
+        self.cmds.push(DrawCmd::Image {
+            name: name.to_string(),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            tint,
+        });
     }
 
     // ---- native views -------------------------------------------------------------------------
@@ -484,13 +624,32 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// (a navigation slide) and `Ui::inert_since` hides the view (placeholder only) on a screen that
     /// is on its way out. Typed sugar: `Ui::widget`.
     #[allow(clippy::too_many_arguments)]
-    pub fn native(&mut self, id: &str, ns: &str, kind: &str, r: Rect, props: Value, label: &str, touch: Touch) {
+    pub fn native(
+        &mut self,
+        id: &str,
+        ns: &str,
+        kind: &str,
+        r: Rect,
+        props: Value,
+        label: &str,
+        touch: Touch,
+    ) {
         self.native_with(id, ns, kind, r, props, label, touch, self.theme.card)
     }
 
     /// `native` with an explicit placeholder fill (the default is the theme's card colour).
     #[allow(clippy::too_many_arguments)]
-    pub fn native_with(&mut self, id: &str, ns: &str, kind: &str, r: Rect, props: Value, label: &str, touch: Touch, fill: Argb) {
+    pub fn native_with(
+        &mut self,
+        id: &str,
+        ns: &str,
+        kind: &str,
+        r: Rect,
+        props: Value,
+        label: &str,
+        touch: Touch,
+        fill: Argb,
+    ) {
         let radius = 12.0;
         let (text_color, muted) = (self.theme.text, self.theme.muted);
         self.fill(r, radius, fill);
@@ -499,9 +658,23 @@ impl<A: Clone + PartialEq> Ui<A> {
         let size = 15.0;
         let line = crate::text::tail_that_fits(label, inner.w, size, true);
         let at = (inner.y + (inner.h - size * crate::text::LINE_HEIGHT) / 2.0).max(inner.y);
-        self.text(line, Rect::new(inner.x, at, inner.w, size * crate::text::LINE_HEIGHT), size, true, text_color, TextAlign::Left);
+        self.text(
+            line,
+            Rect::new(inner.x, at, inner.w, size * crate::text::LINE_HEIGHT),
+            size,
+            true,
+            text_color,
+            TextAlign::Left,
+        );
         // A one-pixel frame, so a host view that fails to appear is easy to spot on a screenshot.
-        self.text(format!("{ns}.{kind}"), Rect::new(inner.x, r.bottom() - 22.0, inner.w, 16.0), 12.0, false, muted, TextAlign::Left);
+        self.text(
+            format!("{ns}.{kind}"),
+            Rect::new(inner.x, r.bottom() - 22.0, inner.w, 16.0),
+            12.0,
+            false,
+            muted,
+            TextAlign::Left,
+        );
         let mut n = Node::new(Role::Native, r);
         n.label = Some(label.to_string());
         n.id = Some(format!("{ns}:{id}"));
@@ -571,7 +744,12 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// `id` must be stable and unique on screen.
     pub fn gesture(&mut self, id: &str, r: Rect, kinds: Kinds) {
         self.order += 1;
-        self.gestures.push(GestureInfo { id: id.to_string(), rect: r, kinds, order: self.order });
+        self.gestures.push(GestureInfo {
+            id: id.to_string(),
+            rect: r,
+            kinds,
+            order: self.order,
+        });
     }
 
     /// `hit_checkbox` with a long press action (see `hit_long`).
@@ -586,7 +764,12 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// Registers a tappable region and its accessibility node together.
     fn interactive(&mut self, mut node: Node<A>, target: Target<A>) {
         self.order += 1;
-        self.hits.push(Hit { rect: node.rect, target: target.clone(), long: node.long.clone(), order: self.order });
+        self.hits.push(Hit {
+            rect: node.rect,
+            target: target.clone(),
+            long: node.long.clone(),
+            order: self.order,
+        });
         node.target = Some(target);
         self.nodes.push(node);
     }
@@ -661,9 +844,16 @@ impl<A: Clone + PartialEq> Ui<A> {
             }
         };
         let hits: Vec<Hit<A>> = self.hits.drain(m.hits..).collect();
-        self.hits.extend(hits.into_iter().filter_map(|mut h| place(&mut h.rect).then_some(h)));
+        self.hits.extend(
+            hits.into_iter()
+                .filter_map(|mut h| place(&mut h.rect).then_some(h)),
+        );
         let nodes: Vec<Node<A>> = self.nodes.drain(m.nodes..).collect();
-        self.nodes.extend(nodes.into_iter().filter_map(|mut n| place(&mut n.rect).then_some(n)));
+        self.nodes.extend(
+            nodes
+                .into_iter()
+                .filter_map(|mut n| place(&mut n.rect).then_some(n)),
+        );
         let fields: Vec<FieldInfo> = self.fields.drain(m.fields..).collect();
         self.fields.extend(fields.into_iter().filter_map(|mut f| {
             f.view.shift(dx);
@@ -673,7 +863,11 @@ impl<A: Clone + PartialEq> Ui<A> {
             s.rect.x += dx;
         }
         let gestures: Vec<GestureInfo> = self.gestures.drain(m.gestures..).collect();
-        self.gestures.extend(gestures.into_iter().filter_map(|mut g| place(&mut g.rect).then_some(g)));
+        self.gestures.extend(
+            gestures
+                .into_iter()
+                .filter_map(|mut g| place(&mut g.rect).then_some(g)),
+        );
         for s in &mut self.selectables[m.selectables..] {
             s.shift(dx);
             s.visible &= s.rect.intersect(&view).is_some();
@@ -714,7 +908,9 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// The rectangle a native view is clipped to: the viewport intersected with every scroll area
     /// being built. A slot registered outside a scroll area is clipped to the viewport only.
     fn native_clip(&self) -> Rect {
-        self.clips.iter().fold(self.viewport, |b, c| b.intersect(c).unwrap_or_default())
+        self.clips
+            .iter()
+            .fold(self.viewport, |b, c| b.intersect(c).unwrap_or_default())
     }
 
     pub fn label(&mut self, s: &str, r: Rect, size: f32, bold: bool) {
@@ -751,11 +947,34 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.card(r);
         let t = &self.theme;
         let (track_off, track_on, text) = (t.muted, t.accent, t.text);
-        self.text(label, Rect::new(r.x + 16.0, r.y, r.w - 90.0, r.h), 17.0, false, text, TextAlign::Left);
+        self.text(
+            label,
+            Rect::new(r.x + 16.0, r.y, r.w - 90.0, r.h),
+            17.0,
+            false,
+            text,
+            TextAlign::Left,
+        );
         let track = Rect::new(r.right() - 66.0, r.y + (r.h - 30.0) / 2.0, 50.0, 30.0);
-        self.fill(track, 15.0, if on { track_on } else { with_alpha(track_off, 0.5) });
-        let knob_x = if on { track.right() - 27.0 } else { track.x + 3.0 };
-        self.fill(Rect::new(knob_x, track.y + 3.0, 24.0, 24.0), 12.0, 0xFFFFFFFF);
+        self.fill(
+            track,
+            15.0,
+            if on {
+                track_on
+            } else {
+                with_alpha(track_off, 0.5)
+            },
+        );
+        let knob_x = if on {
+            track.right() - 27.0
+        } else {
+            track.x + 3.0
+        };
+        self.fill(
+            Rect::new(knob_x, track.y + 3.0, 24.0, 24.0),
+            12.0,
+            0xFFFFFFFF,
+        );
         let mut n = Node::new(Role::Switch, r);
         n.label = Some(label.to_string());
         n.checked = Some(on);
@@ -766,7 +985,14 @@ impl<A: Clone + PartialEq> Ui<A> {
     pub fn disabled_button(&mut self, r: Rect, label: &str) {
         let (card, muted) = (self.theme.card, self.theme.muted);
         self.fill(r, 14.0, with_alpha(card, 0.6));
-        self.text(label, r, 17.0, true, with_alpha(muted, 0.7), TextAlign::Center);
+        self.text(
+            label,
+            r,
+            17.0,
+            true,
+            with_alpha(muted, 0.7),
+            TextAlign::Center,
+        );
         let mut n = Node::new(Role::Button, r);
         n.label = Some(label.to_string());
         n.enabled = false;
@@ -787,7 +1013,11 @@ impl<A: Clone + PartialEq> Ui<A> {
             let bg = self.theme.bg;
             let out = r.inset(-2.0);
             let room = self.native_clip();
-            if out.x >= room.x && out.y >= room.y && out.right() <= room.right() && out.bottom() <= room.bottom() {
+            if out.x >= room.x
+                && out.y >= room.y
+                && out.right() <= room.right()
+                && out.bottom() <= room.bottom()
+            {
                 self.fill(out, 14.0, accent);
                 self.fill(r, 12.0, bg);
             } else {
@@ -799,8 +1029,23 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         let size = 17.0;
         let inner = Rect::new(r.x + 14.0, r.y, (r.w - 28.0).max(0.0), r.h);
-        let caret = self.caret.clone().filter(|c| c.id == id && focused && self.caret_edits);
-        let mut view = SelectableInfo { id: id.to_string(), text: value.to_string(), rect: inner, lines: Vec::new(), visible: true, sel_rects: Vec::new(), bubble: None, boxes: vec![inner], size, bold: false, handles: Vec::new() };
+        let caret = self
+            .caret
+            .clone()
+            .filter(|c| c.id == id && focused && self.caret_edits);
+        let mut view = SelectableInfo {
+            id: id.to_string(),
+            text: value.to_string(),
+            rect: inner,
+            lines: Vec::new(),
+            visible: true,
+            sel_rects: Vec::new(),
+            bubble: None,
+            boxes: vec![inner],
+            size,
+            bold: false,
+            handles: Vec::new(),
+        };
         let mut bar = None;
         let mut selection = None;
         match &caret {
@@ -814,32 +1059,55 @@ impl<A: Clone + PartialEq> Ui<A> {
                     self.text(shown.clone(), inner, size, false, text, TextAlign::Left);
                 }
                 if focused {
-                    let cx = (inner.x + crate::text::measure(&shown, size, false) + 1.0).min(inner.right());
-                    self.fill(Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
+                    let cx = (inner.x + crate::text::measure(&shown, size, false) + 1.0)
+                        .min(inner.right());
+                    self.fill(
+                        Rect::new(cx, r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2),
+                        1.0,
+                        accent,
+                    );
                 }
             }
             Some(c) => {
-                let (anchor, focus) = (floor_boundary(value, c.anchor), floor_boundary(value, c.focus));
+                let (anchor, focus) = (
+                    floor_boundary(value, c.anchor),
+                    floor_boundary(value, c.focus),
+                );
                 let (lo, hi) = (anchor.min(focus), anchor.max(focus));
                 // The visible window keeps the caret in view and never scrolls further than the end needs.
                 let room = (inner.w - 2.0).max(0.0);
-                let tail_from = value.len() - crate::text::tail_that_fits(value, room, size, false).len();
+                let tail_from =
+                    value.len() - crate::text::tail_that_fits(value, room, size, false).len();
                 let mut from = floor_boundary(value, c.from).min(tail_from);
                 if focus < from {
                     from = focus;
                 } else if crate::text::measure(&value[from..focus], size, false) > room {
-                    from = focus - crate::text::tail_that_fits(&value[..focus], room, size, false).len();
+                    from = focus
+                        - crate::text::tail_that_fits(&value[..focus], room, size, false).len();
                 }
                 view.lines.push(from..value.len());
                 let line = &value[from..];
                 let clip = Rect::new(inner.x, r.y, inner.w, r.h);
-                self.cmds.push(DrawCmd::PushClip { x: clip.x, y: clip.y, w: clip.w, h: clip.h });
+                self.cmds.push(DrawCmd::PushClip {
+                    x: clip.x,
+                    y: clip.y,
+                    w: clip.w,
+                    h: clip.h,
+                });
                 let lh = size * LINE_HEIGHT;
                 let band = Rect::new(inner.x, r.y + (r.h - lh) / 2.0, inner.w, lh);
                 if lo < hi {
                     let tint = with_alpha(accent, 0.35);
-                    for (x0, x1) in crate::text::spans(line, lo.max(from) - from, hi.max(from) - from, size, false) {
-                        if let Some(rect) = Rect::new(inner.x + x0, band.y, x1 - x0, lh).intersect(&clip) {
+                    for (x0, x1) in crate::text::spans(
+                        line,
+                        lo.max(from) - from,
+                        hi.max(from) - from,
+                        size,
+                        false,
+                    ) {
+                        if let Some(rect) =
+                            Rect::new(inner.x + x0, band.y, x1 - x0, lh).intersect(&clip)
+                        {
                             self.fill(rect, 3.0, tint);
                             view.sel_rects.push(rect);
                         }
@@ -852,16 +1120,37 @@ impl<A: Clone + PartialEq> Ui<A> {
                 }
                 let at = inner.x + crate::text::caret_x(line, focus - from, size, false);
                 if lo == hi {
-                    self.fill(Rect::new((at + 1.0).min(inner.right() - 1.0), r.y + (r.h - size * 1.2) / 2.0, 2.0, size * 1.2), 1.0, accent);
+                    self.fill(
+                        Rect::new(
+                            (at + 1.0).min(inner.right() - 1.0),
+                            r.y + (r.h - size * 1.2) / 2.0,
+                            2.0,
+                            size * 1.2,
+                        ),
+                        1.0,
+                        accent,
+                    );
                     bar = Some(Rect::new(at, band.y, 0.0, lh));
                 }
                 self.cmds.push(DrawCmd::PopClip);
                 selection = Some((lo, hi, from, c.menu));
             }
         }
-        self.fields.push(FieldInfo { id: id.to_string(), rect: r, value: value.to_string(), view: view.clone() });
+        self.fields.push(FieldInfo {
+            id: id.to_string(),
+            rect: r,
+            value: value.to_string(),
+            view: view.clone(),
+        });
         let mut n = Node::new(Role::TextField, r);
-        n.label = Some(if placeholder.is_empty() { id } else { placeholder }.to_string());
+        n.label = Some(
+            if placeholder.is_empty() {
+                id
+            } else {
+                placeholder
+            }
+            .to_string(),
+        );
         n.value = Some(value.to_string());
         n.focused = focused;
         n.id = Some(id.to_string());
@@ -876,7 +1165,10 @@ impl<A: Clone + PartialEq> Ui<A> {
         if let Some((lo, hi, from, menu)) = selection {
             // Handles and bubble come after the field's own hit so they are on top of it.
             let mut info = view;
-            if let (Some(first), Some(last)) = (info.sel_rects.first().copied(), info.sel_rects.last().copied()) {
+            if let (Some(first), Some(last)) = (
+                info.sel_rects.first().copied(),
+                info.sel_rects.last().copied(),
+            ) {
                 let mut ends = Vec::new();
                 if lo >= from {
                     ends.push((region::FIELD_START, first.x, first));
@@ -895,7 +1187,10 @@ impl<A: Clone + PartialEq> Ui<A> {
                 if !value.is_empty() && !(lo == 0 && hi == value.len()) {
                     ops.push(SelOp::SelectAll);
                 }
-                let (first, last) = (info.sel_rects.first().copied().or(bar), info.sel_rects.last().copied().or(bar));
+                let (first, last) = (
+                    info.sel_rects.first().copied().or(bar),
+                    info.sel_rects.last().copied().or(bar),
+                );
                 if let (Some(first), Some(last)) = (first, last) {
                     info.bubble = self.selection_bubble(first, last, &ops);
                 }
@@ -909,27 +1204,64 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// A vertically scrolling, clipped area. Lay content out inside the rect handed to `content`
     /// (its top is shifted up by the scroll offset; its height is `content_h`). Hit regions inside
     /// are clipped to the area. Drag, fling and bounce are handled by the runtime. `id` must be stable.
-    pub fn scroll_area(&mut self, id: &str, r: Rect, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
+    pub fn scroll_area(
+        &mut self,
+        id: &str,
+        r: Rect,
+        content_h: f32,
+        content: impl FnOnce(&mut Self, Rect),
+    ) {
         self.scroll_area_padded(id, r, 0.0, 0.0, content_h, content);
     }
 
     /// Like `scroll_area`, with empty space of `pad_top` before and `pad_bottom` after the content.
     /// Give `r` the full-bleed area (e.g. under the status bar and home indicator) and pass the
     /// insets as padding: content scrolls under the bars but rests clear of them.
-    pub fn scroll_area_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, content_h: f32, content: impl FnOnce(&mut Self, Rect)) {
-        self.scroll_area_axis(id, Axis::Vertical, r, pad_top, pad_bottom, content_h, content);
+    pub fn scroll_area_padded(
+        &mut self,
+        id: &str,
+        r: Rect,
+        pad_top: f32,
+        pad_bottom: f32,
+        content_h: f32,
+        content: impl FnOnce(&mut Self, Rect),
+    ) {
+        self.scroll_area_axis(
+            id,
+            Axis::Vertical,
+            r,
+            pad_top,
+            pad_bottom,
+            content_h,
+            content,
+        );
     }
 
     /// A horizontally scrolling, clipped area: `scroll_area` turned sideways. `content` gets a rect
     /// `content_w` wide whose left edge is shifted left by the scroll offset.
-    pub fn hscroll_area(&mut self, id: &str, r: Rect, content_w: f32, content: impl FnOnce(&mut Self, Rect)) {
+    pub fn hscroll_area(
+        &mut self,
+        id: &str,
+        r: Rect,
+        content_w: f32,
+        content: impl FnOnce(&mut Self, Rect),
+    ) {
         self.scroll_area_axis(id, Axis::Horizontal, r, 0.0, 0.0, content_w, content);
     }
 
     /// The one scroll widget behind `scroll_area` and `hscroll_area`: `content_len` is measured along
     /// `axis`, with `pad_start` / `pad_end` of empty space before and after it.
     #[allow(clippy::too_many_arguments)]
-    pub fn scroll_area_axis(&mut self, id: &str, axis: Axis, r: Rect, pad_start: f32, pad_end: f32, content_len: f32, content: impl FnOnce(&mut Self, Rect)) {
+    pub fn scroll_area_axis(
+        &mut self,
+        id: &str,
+        axis: Axis,
+        r: Rect,
+        pad_start: f32,
+        pad_end: f32,
+        content_len: f32,
+        content: impl FnOnce(&mut Self, Rect),
+    ) {
         let content_len = content_len + pad_start + pad_end;
         let view = match axis {
             Axis::Vertical => r.h,
@@ -937,10 +1269,26 @@ impl<A: Clone + PartialEq> Ui<A> {
         };
         let max = (content_len - view).max(0.0);
         // The runtime may hand over an offset past either end (rubber band): draw it as is.
-        let offset = self.scroll_offsets.get(id).copied().unwrap_or(0.0).clamp(-view, max + view);
-        self.cmds.push(DrawCmd::PushClip { x: r.x, y: r.y, w: r.w, h: r.h });
+        let offset = self
+            .scroll_offsets
+            .get(id)
+            .copied()
+            .unwrap_or(0.0)
+            .clamp(-view, max + view);
+        self.cmds.push(DrawCmd::PushClip {
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+        });
         self.clips.push(r);
-        let (hit_mark, node_mark, gesture_mark, sel_mark, native_mark) = (self.hits.len(), self.nodes.len(), self.gestures.len(), self.selectables.len(), self.natives.len());
+        let (hit_mark, node_mark, gesture_mark, sel_mark, native_mark) = (
+            self.hits.len(),
+            self.nodes.len(),
+            self.gestures.len(),
+            self.selectables.len(),
+            self.natives.len(),
+        );
         let body = content_len - pad_start - pad_end;
         content(
             self,
@@ -982,8 +1330,14 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         if max > 0.0 {
             let (track_len, track) = match axis {
-                Axis::Vertical => ((r.h - 4.0).max(0.0), Rect::new(r.right() - 5.0, r.y + 2.0, 3.0, (r.h - 4.0).max(0.0))),
-                Axis::Horizontal => ((r.w - 4.0).max(0.0), Rect::new(r.x + 2.0, r.bottom() - 5.0, (r.w - 4.0).max(0.0), 3.0)),
+                Axis::Vertical => (
+                    (r.h - 4.0).max(0.0),
+                    Rect::new(r.right() - 5.0, r.y + 2.0, 3.0, (r.h - 4.0).max(0.0)),
+                ),
+                Axis::Horizontal => (
+                    (r.w - 4.0).max(0.0),
+                    Rect::new(r.x + 2.0, r.bottom() - 5.0, (r.w - 4.0).max(0.0), 3.0),
+                ),
             };
             let thumb_len = (track_len * view / content_len).max(24.0).min(track_len);
             let thumb_at = (track_len - thumb_len) * offset.clamp(0.0, max) / max;
@@ -994,7 +1348,14 @@ impl<A: Clone + PartialEq> Ui<A> {
             };
             self.fill(thumb, 1.5, with_alpha(muted, 0.6));
         }
-        self.scrolls.push(ScrollInfo { id: id.to_string(), axis, rect: r, content_len, offset, estimated: false });
+        self.scrolls.push(ScrollInfo {
+            id: id.to_string(),
+            axis,
+            rect: r,
+            content_len,
+            offset,
+            estimated: false,
+        });
         let mut n = Node::new(Role::ScrollArea, r);
         n.label = Some(id.to_string());
         n.id = Some(id.to_string());
@@ -1004,21 +1365,48 @@ impl<A: Clone + PartialEq> Ui<A> {
 
     /// A scrolling list of `count` equal-height rows. Only the rows that are visible are built, so
     /// a long list costs the same as a short one. `row(ui, index, rect)` draws one row.
-    pub fn list(&mut self, id: &str, r: Rect, row_h: f32, count: usize, row: impl FnMut(&mut Self, usize, Rect)) {
+    pub fn list(
+        &mut self,
+        id: &str,
+        r: Rect,
+        row_h: f32,
+        count: usize,
+        row: impl FnMut(&mut Self, usize, Rect),
+    ) {
         self.list_padded(id, r, 0.0, 0.0, row_h, count, row);
     }
 
     /// `list` with padding before the first and after the last row (see `scroll_area_padded`).
     #[allow(clippy::too_many_arguments)]
-    pub fn list_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, row_h: f32, count: usize, mut row: impl FnMut(&mut Self, usize, Rect)) {
-        self.scroll_area_padded(id, r, pad_top, pad_bottom, row_h * count as f32, |ui, content| {
-            let top = r.y - content.y; // distance from the first row's top to the viewport's top
-            let first = (top / row_h).floor().max(0.0) as usize;
-            let last = (((top + r.h) / row_h).ceil() as usize).min(count);
-            for i in first..last {
-                row(ui, i, Rect::new(content.x, content.y + i as f32 * row_h, content.w, row_h));
-            }
-        });
+    pub fn list_padded(
+        &mut self,
+        id: &str,
+        r: Rect,
+        pad_top: f32,
+        pad_bottom: f32,
+        row_h: f32,
+        count: usize,
+        mut row: impl FnMut(&mut Self, usize, Rect),
+    ) {
+        self.scroll_area_padded(
+            id,
+            r,
+            pad_top,
+            pad_bottom,
+            row_h * count as f32,
+            |ui, content| {
+                let top = r.y - content.y; // distance from the first row's top to the viewport's top
+                let first = (top / row_h).floor().max(0.0) as usize;
+                let last = (((top + r.h) / row_h).ceil() as usize).min(count);
+                for i in first..last {
+                    row(
+                        ui,
+                        i,
+                        Rect::new(content.x, content.y + i as f32 * row_h, content.w, row_h),
+                    );
+                }
+            },
+        );
     }
 
     /// A scrolling list whose rows differ in height, e.g. wrapped text. Only the rows in view are
@@ -1032,13 +1420,31 @@ impl<A: Clone + PartialEq> Ui<A> {
     /// (rotation) measures everything again around the row at the top. Heights are kept by row
     /// index: after inserting or removing rows above the viewport they are corrected as rows come
     /// into view again.
-    pub fn list_var(&mut self, id: &str, r: Rect, count: usize, estimate_h: f32, height: impl FnMut(usize, f32) -> f32, row: impl FnMut(&mut Self, usize, Rect)) {
+    pub fn list_var(
+        &mut self,
+        id: &str,
+        r: Rect,
+        count: usize,
+        estimate_h: f32,
+        height: impl FnMut(usize, f32) -> f32,
+        row: impl FnMut(&mut Self, usize, Rect),
+    ) {
         self.list_var_padded(id, r, 0.0, 0.0, count, estimate_h, height, row);
     }
 
     /// `list_var` with padding before the first and after the last row (see `scroll_area_padded`).
     #[allow(clippy::too_many_arguments)]
-    pub fn list_var_padded(&mut self, id: &str, r: Rect, pad_top: f32, pad_bottom: f32, count: usize, estimate_h: f32, mut height: impl FnMut(usize, f32) -> f32, mut row: impl FnMut(&mut Self, usize, Rect)) {
+    pub fn list_var_padded(
+        &mut self,
+        id: &str,
+        r: Rect,
+        pad_top: f32,
+        pad_bottom: f32,
+        count: usize,
+        estimate_h: f32,
+        mut height: impl FnMut(usize, f32) -> f32,
+        mut row: impl FnMut(&mut Self, usize, Rect),
+    ) {
         let estimate = estimate_h.max(1.0);
         let mut m = self.lists.remove(id).unwrap_or_default();
         let offset_in = self.scroll_offsets.get(id).copied().unwrap_or(0.0);
@@ -1094,7 +1500,8 @@ impl<A: Clone + PartialEq> Ui<A> {
         }
         let offset = top + pad_top;
         if (offset - offset_in).abs() > 1e-4 {
-            self.scroll_shifts.insert(id.to_string(), offset - offset_in);
+            self.scroll_shifts
+                .insert(id.to_string(), offset - offset_in);
         }
         self.scroll_offsets.insert(id.to_string(), offset);
         let total = m.tops[count];
@@ -1118,21 +1525,41 @@ impl<A: Clone + PartialEq> Ui<A> {
         self.fill(bar, 0.0, card);
         let strip = Rect::new(self.safe.x, bar.y, self.safe.w, TAB_H.min(bar_h));
         let (accent, muted) = (self.theme.accent, self.theme.muted);
-        for (r, (label, action, selected)) in strip.columns(tabs.len().max(1), 0.0).into_iter().zip(tabs) {
-            self.text(*label, r, 14.0, *selected, if *selected { accent } else { muted }, TextAlign::Center);
+        for (r, (label, action, selected)) in
+            strip.columns(tabs.len().max(1), 0.0).into_iter().zip(tabs)
+        {
+            self.text(
+                *label,
+                r,
+                14.0,
+                *selected,
+                if *selected { accent } else { muted },
+                TextAlign::Center,
+            );
             let mut n = Node::new(Role::Button, r);
             n.label = Some(label.to_string());
             n.selected = Some(*selected);
             self.interactive(n, Target::Action(action.clone()));
         }
-        Rect::new(self.safe.x, self.safe.y, self.safe.w, (bar.y - self.safe.y).max(0.0)).inset(16.0)
+        Rect::new(
+            self.safe.x,
+            self.safe.y,
+            self.safe.w,
+            (bar.y - self.safe.y).max(0.0),
+        )
+        .inset(16.0)
     }
 
     /// The view minus the system insets on only the given edges: `safe_edges(Edges::TOP)` keeps
     /// clear of the notch but runs under the home indicator.
     pub fn safe_edges(&self, edges: Edges) -> Rect {
         let i = self.insets.only(edges);
-        Rect::new(i.left, i.top, (self.viewport.w - i.left - i.right).max(0.0), (self.viewport.h - i.top - i.bottom).max(0.0))
+        Rect::new(
+            i.left,
+            i.top,
+            (self.viewport.w - i.left - i.right).max(0.0),
+            (self.viewport.h - i.top - i.bottom).max(0.0),
+        )
     }
 
     /// Paints the theme background over the whole view. Call first.
@@ -1148,62 +1575,161 @@ mod tests {
 
     #[test]
     fn wrap_breaks_on_words_and_respects_newlines() {
-        assert_eq!(wrap("aaa bbb ccc", 7.0 * 16.0 * GLYPH_WIDTH, 16.0), vec!["aaa bbb", "ccc"]);
+        assert_eq!(
+            wrap("aaa bbb ccc", 7.0 * 16.0 * GLYPH_WIDTH, 16.0),
+            vec!["aaa bbb", "ccc"]
+        );
         assert_eq!(wrap("a\nb", 1000.0, 16.0), vec!["a", "b"]);
     }
 
     #[test]
     fn tab_bar_clears_the_home_indicator_and_returns_the_content_area() {
-        let mut ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 0.0, bottom: 34.0, right: 0.0 }, Theme::new(false), 0, None);
+        let mut ui = Ui::<u8>::new(
+            400.0,
+            800.0,
+            Insets {
+                top: 50.0,
+                left: 0.0,
+                bottom: 34.0,
+                right: 0.0,
+            },
+            Theme::new(false),
+            0,
+            None,
+        );
         let content = ui.tab_bar(&[("A", 1, true), ("B", 2, false)]);
         assert!(content.bottom() <= 800.0 - 34.0 - TAB_H);
         assert!(content.y >= 50.0);
-        assert!(ui.hits.iter().all(|h| h.rect.bottom() <= 800.0 - 34.0 + 0.01));
+        assert!(ui
+            .hits
+            .iter()
+            .all(|h| h.rect.bottom() <= 800.0 - 34.0 + 0.01));
     }
 
     #[test]
     fn safe_edges_respects_only_the_chosen_sides() {
-        let ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 10.0, bottom: 34.0, right: 20.0 }, Theme::new(false), 0, None);
+        let ui = Ui::<u8>::new(
+            400.0,
+            800.0,
+            Insets {
+                top: 50.0,
+                left: 10.0,
+                bottom: 34.0,
+                right: 20.0,
+            },
+            Theme::new(false),
+            0,
+            None,
+        );
         assert_eq!(ui.safe_edges(Edges::ALL), ui.safe);
         assert_eq!(ui.safe_edges(Edges::NONE), ui.viewport);
-        assert_eq!(ui.safe_edges(Edges::TOP), Rect::new(0.0, 50.0, 400.0, 750.0));
-        assert_eq!(ui.safe_edges(Edges::TOP | Edges::RIGHT), Rect::new(0.0, 50.0, 380.0, 750.0));
-        assert_eq!(ui.safe_edges(Edges::VERTICAL), Rect::new(0.0, 50.0, 400.0, 716.0));
+        assert_eq!(
+            ui.safe_edges(Edges::TOP),
+            Rect::new(0.0, 50.0, 400.0, 750.0)
+        );
+        assert_eq!(
+            ui.safe_edges(Edges::TOP | Edges::RIGHT),
+            Rect::new(0.0, 50.0, 380.0, 750.0)
+        );
+        assert_eq!(
+            ui.safe_edges(Edges::VERTICAL),
+            Rect::new(0.0, 50.0, 400.0, 716.0)
+        );
         assert_eq!(ui.insets.bottom, 34.0);
     }
 
     #[test]
     fn padded_list_scrolls_under_the_bars_but_rests_clear_of_them() {
-        let mut ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 0.0, bottom: 34.0, right: 0.0 }, Theme::new(false), 0, None);
+        let mut ui = Ui::<u8>::new(
+            400.0,
+            800.0,
+            Insets {
+                top: 50.0,
+                left: 0.0,
+                bottom: 34.0,
+                right: 0.0,
+            },
+            Theme::new(false),
+            0,
+            None,
+        );
         let mut rows = Vec::new();
-        ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| rows.push((i, r.y)));
+        ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| {
+            rows.push((i, r.y))
+        });
         assert_eq!(rows[0], (0, 50.0), "first row starts below the status bar");
         ui.scroll_offsets.insert("l".into(), 1284.0); // the end: 20 rows of 100 + both paddings - 800
         let mut rows = Vec::new();
-        ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| rows.push((i, r.y)));
+        ui.list_padded("l", ui.viewport, 50.0, 34.0, 100.0, 20, |_, i, r| {
+            rows.push((i, r.y))
+        });
         let (last, y) = *rows.last().unwrap();
         assert_eq!(last, 19);
-        assert_eq!(y + 100.0, 800.0 - 34.0, "last row rests above the home indicator");
-        assert!(rows[0].1 < 0.0 || rows[0].0 > 0, "earlier rows scroll under the top bar");
+        assert_eq!(
+            y + 100.0,
+            800.0 - 34.0,
+            "last row rests above the home indicator"
+        );
+        assert!(
+            rows[0].1 < 0.0 || rows[0].0 > 0,
+            "earlier rows scroll under the top bar"
+        );
     }
 
     #[test]
     fn a_variable_list_builds_from_the_top_with_padding_and_counts_unseen_rows_at_the_estimate() {
-        let mut ui = Ui::<u8>::new(400.0, 800.0, Insets { top: 50.0, left: 0.0, bottom: 34.0, right: 0.0 }, Theme::new(false), 0, None);
+        let mut ui = Ui::<u8>::new(
+            400.0,
+            800.0,
+            Insets {
+                top: 50.0,
+                left: 0.0,
+                bottom: 34.0,
+                right: 0.0,
+            },
+            Theme::new(false),
+            0,
+            None,
+        );
         let mut rows = Vec::new();
         // Rows alternate 100 / 200 pt; the estimate is 120.
-        ui.list_var_padded("v", ui.viewport, 50.0, 34.0, 100, 120.0, |i, _| if i % 2 == 0 { 100.0 } else { 200.0 }, |_, i, r| rows.push((i, r.y, r.h)));
-        assert_eq!(rows[0], (0, 50.0, 100.0), "the first row starts below the status bar");
+        ui.list_var_padded(
+            "v",
+            ui.viewport,
+            50.0,
+            34.0,
+            100,
+            120.0,
+            |i, _| if i % 2 == 0 { 100.0 } else { 200.0 },
+            |_, i, r| rows.push((i, r.y, r.h)),
+        );
+        assert_eq!(
+            rows[0],
+            (0, 50.0, 100.0),
+            "the first row starts below the status bar"
+        );
         assert_eq!(rows[1], (1, 150.0, 200.0));
         let n = rows.len();
         assert!(n < 10, "only what fits is built: {n}");
         let info = &ui.scrolls[0];
-        let measured = [100.0, 200.0, 100.0, 200.0, 100.0, 200.0][..n.min(6)].iter().sum::<f32>();
+        let measured = [100.0, 200.0, 100.0, 200.0, 100.0, 200.0][..n.min(6)]
+            .iter()
+            .sum::<f32>();
         assert!(info.estimated);
-        assert!(info.content_len > measured, "{} unseen rows count too", 100 - n);
+        assert!(
+            info.content_len > measured,
+            "{} unseen rows count too",
+            100 - n
+        );
         let seen: f32 = rows.iter().map(|r| r.2).sum();
-        assert_eq!(info.content_len, 50.0 + 34.0 + seen + (100 - n) as f32 * 120.0);
-        assert!(ui.scroll_shifts.is_empty(), "nothing was above the top edge, so nothing moves");
+        assert_eq!(
+            info.content_len,
+            50.0 + 34.0 + seen + (100 - n) as f32 * 120.0
+        );
+        assert!(
+            ui.scroll_shifts.is_empty(),
+            "nothing was above the top edge, so nothing moves"
+        );
     }
 
     #[test]
@@ -1213,7 +1739,17 @@ mod tests {
         assert!(!ui.scrolls[0].estimated);
         assert_eq!(ui.scrolls[0].content_len, 210.0);
         ui.scrolls.clear();
-        ui.list_var("none", ui.viewport, 0, 50.0, |_, _| 70.0, |_, _, _| panic!("no rows"));
-        assert_eq!((ui.scrolls[0].content_len, ui.scrolls[0].estimated), (0.0, false));
+        ui.list_var(
+            "none",
+            ui.viewport,
+            0,
+            50.0,
+            |_, _| 70.0,
+            |_, _, _| panic!("no rows"),
+        );
+        assert_eq!(
+            (ui.scrolls[0].content_len, ui.scrolls[0].estimated),
+            (0.0, false)
+        );
     }
 }

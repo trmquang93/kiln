@@ -25,7 +25,12 @@ pub struct Cx {
 impl Cx {
     /// A context at time `now`, for calling `App::update` and friends outside a `Runtime`.
     pub fn new(now: u64) -> Self {
-        Cx { now, busy_until: 0, calls: Vec::new(), next_token: 0 }
+        Cx {
+            now,
+            busy_until: 0,
+            calls: Vec::new(),
+            next_token: 0,
+        }
     }
 
     /// Something animates for the next `ms`: hosts keep drawing frames until then.

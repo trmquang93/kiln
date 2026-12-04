@@ -56,8 +56,15 @@ impl Plugin for Maps {
             OP_PROPS => {
                 self.props_calls += 1;
                 let id = call.id();
-                fx.native_ready(call, json!({ "center": call.props()["center"], "source": "fake" }));
-                fx.emit_native(&id, "moved", json!({ "lat": 16.06, "lon": 108.21, "source": "fake" }));
+                fx.native_ready(
+                    call,
+                    json!({ "center": call.props()["center"], "source": "fake" }),
+                );
+                fx.emit_native(
+                    &id,
+                    "moved",
+                    json!({ "lat": 16.06, "lon": 108.21, "source": "fake" }),
+                );
             }
             OP_CMD => self.cmds.push(call.cmd()),
             OP_DESTROY => self.destroys += 1,
@@ -80,7 +87,12 @@ pub struct Map;
 impl Map {
     /// `Some((lat, lon))` when this event is the `moved` of the view `id`.
     pub fn moved(ev: &PluginEvent, id: &str) -> Option<(f64, f64)> {
-        (ev.ns == "maps" && ev.is_native(id, "moved")).then(|| (ev.data()["lat"].as_f64().unwrap_or(0.0), ev.data()["lon"].as_f64().unwrap_or(0.0)))
+        (ev.ns == "maps" && ev.is_native(id, "moved")).then(|| {
+            (
+                ev.data()["lat"].as_f64().unwrap_or(0.0),
+                ev.data()["lon"].as_f64().unwrap_or(0.0),
+            )
+        })
     }
 }
 
@@ -99,7 +111,13 @@ impl App for NativeDemo {
     type Action = Action;
 
     fn new(_: &Env) -> Self {
-        NativeDemo { center: (16.05, 108.2), status: "Ready".into(), moves: 0, shown: true, seen: Vec::new() }
+        NativeDemo {
+            center: (16.05, 108.2),
+            status: "Ready".into(),
+            moves: 0,
+            shown: true,
+            seen: Vec::new(),
+        }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -111,20 +129,45 @@ impl App for NativeDemo {
                 .gap(10.0)
                 .child(item("title").h(36.0))
                 .child(item("status").h(48.0))
-                .child(row().h(48.0).gap(10.0).child(btn("recenter")).child(btn("fit")))
-                .child(row().h(48.0).gap(10.0).child(btn("hide")).child(btn("show")))
+                .child(
+                    row()
+                        .h(48.0)
+                        .gap(10.0)
+                        .child(btn("recenter"))
+                        .child(btn("fit")),
+                )
+                .child(
+                    row()
+                        .h(48.0)
+                        .gap(10.0)
+                        .child(btn("hide"))
+                        .child(btn("show")),
+                )
                 .child(item("map").h(200.0))
                 .solve(content);
             ui.label("Native widget", l["title"], 24.0, true);
             ui.paragraph(&self.status, l["status"], 15.0, ui.theme.muted);
-            ui.button(l["recenter"], "Recenter", ButtonKind::Primary, Action::Recenter);
+            ui.button(
+                l["recenter"],
+                "Recenter",
+                ButtonKind::Primary,
+                Action::Recenter,
+            );
             ui.button(l["fit"], "Fit", ButtonKind::Secondary, Action::Fit);
             ui.button(l["hide"], "Hide", ButtonKind::Secondary, Action::Hide);
             ui.button(l["show"], "Show", ButtonKind::Secondary, Action::Show);
             if self.shown {
                 // The whole point: one call places the view, registers the node and the slot.
                 let label = format!("Map {:.2},{:.2}", self.center.0, self.center.1);
-                ui.native("m", "maps", "map", l["map"], json!({ "center": [self.center.0, self.center.1], "zoom": 12 }), &label, rustcanvas::Touch::Native);
+                ui.native(
+                    "m",
+                    "maps",
+                    "map",
+                    l["map"],
+                    json!({ "center": [self.center.0, self.center.1], "zoom": 12 }),
+                    &label,
+                    rustcanvas::Touch::Native,
+                );
             }
         });
     }
@@ -136,7 +179,10 @@ impl App for NativeDemo {
                 self.status = format!("Recentre {:.2},{:.2}", self.center.0, self.center.1);
             }
             Action::Fit => {
-                cx.plugin("maps").notify(OP_CMD, json!({ "id": "m", "name": "fit", "bounds": [1.0, 2.0, 3.0, 4.0] }));
+                cx.plugin("maps").notify(
+                    OP_CMD,
+                    json!({ "id": "m", "name": "fit", "bounds": [1.0, 2.0, 3.0, 4.0] }),
+                );
                 self.status = "Asked the view to fit".into();
             }
             Action::Hide => {

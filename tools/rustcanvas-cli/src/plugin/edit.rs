@@ -305,7 +305,12 @@ mod tests {
 
     #[test]
     fn project_yml_edits_land_in_their_blocks_and_are_idempotent() {
-        let a = yml_add_package(YML, "RustCanvasBattery", &["path: ../../rustcanvas-battery".into()]).unwrap();
+        let a = yml_add_package(
+            YML,
+            "RustCanvasBattery",
+            &["path: ../../rustcanvas-battery".into()],
+        )
+        .unwrap();
         let a = yml_add_dependency(&a, "RustCanvasBattery").unwrap();
         let a = yml_add_plist(&a, "NSMotionUsageDescription", "Counts \"steps\"").unwrap();
         assert!(a.contains("  RustCanvasPluginKit:\n    path: RustCanvasPluginKit\n  RustCanvasBattery:\n    path: ../../rustcanvas-battery\n# Separate"), "{a}");
@@ -315,7 +320,12 @@ mod tests {
         );
         assert!(a.contains("        UILaunchScreen: {}\n        NSMotionUsageDescription: \"Counts \\\"steps\\\"\"\n    settings"), "{a}");
         let twice = yml_add_dependency(
-            &yml_add_package(&a, "RustCanvasBattery", &["path: ../../rustcanvas-battery".into()]).unwrap(),
+            &yml_add_package(
+                &a,
+                "RustCanvasBattery",
+                &["path: ../../rustcanvas-battery".into()],
+            )
+            .unwrap(),
             "RustCanvasBattery",
         )
         .unwrap();
@@ -338,7 +348,9 @@ mod tests {
         )
         .unwrap();
         assert!(
-            b.contains("  RustCanvasBattery:\n    url: https://h/x\n    exactVersion: 1.2.3\n# Separate"),
+            b.contains(
+                "  RustCanvasBattery:\n    url: https://h/x\n    exactVersion: 1.2.3\n# Separate"
+            ),
             "{b}"
         );
         assert!(!b.contains("path: ../x"));
@@ -354,7 +366,8 @@ mod tests {
 
     #[test]
     fn gradle_edits() {
-        let s = "rootProject.name = \"Demo\"\ninclude(\":app\")\ninclude(\":rustcanvas-plugin-kit\")\n";
+        let s =
+            "rootProject.name = \"Demo\"\ninclude(\":app\")\ninclude(\":rustcanvas-plugin-kit\")\n";
         let a = gradle_add_include(s, "rustcanvas-battery", "../../rustcanvas-battery/android");
         assert!(a.ends_with("include(\":rustcanvas-battery\")\nproject(\":rustcanvas-battery\").projectDir = file(\"../../rustcanvas-battery/android\")\n"));
         assert_eq!(
@@ -364,13 +377,20 @@ mod tests {
         // an orphaned projectDir line (include deleted by hand) is replaced, not duplicated
         let orphan = a.replace("include(\":rustcanvas-battery\")\n", "");
         assert_eq!(
-            gradle_add_include(&orphan, "rustcanvas-battery", "../../rustcanvas-battery/android"),
+            gradle_add_include(
+                &orphan,
+                "rustcanvas-battery",
+                "../../rustcanvas-battery/android"
+            ),
             a
         );
         let b = gradle_add_include(&a, "rustcanvas-battery", "../elsewhere");
         assert_eq!(b.matches("include(\":rustcanvas-battery\")").count(), 1);
         assert!(b.contains("file(\"../elsewhere\")") && !b.contains("../../rustcanvas-battery"));
-        assert!(gradle_has_include(&b, "rustcanvas-battery") && !gradle_has_include(s, "rustcanvas-battery"));
+        assert!(
+            gradle_has_include(&b, "rustcanvas-battery")
+                && !gradle_has_include(s, "rustcanvas-battery")
+        );
 
         let app = "dependencies {\n    implementation(project(\":rustcanvas-plugin-kit\"))\n    implementation(\"x:y\")\n}\n";
         let a = gradle_add_dependency(app, "project(\":rustcanvas-battery\")").unwrap();
@@ -379,13 +399,18 @@ mod tests {
             gradle_add_dependency(&a, "project(\":rustcanvas-battery\")").unwrap(),
             a
         );
-        assert!(gradle_has_dependency(&a, "project(\":rustcanvas-battery\")"));
+        assert!(gradle_has_dependency(
+            &a,
+            "project(\":rustcanvas-battery\")"
+        ));
 
         let root = "plugins { }\n";
         let r = gradle_ensure_kit_substitution(root);
         assert!(
             r.contains("subprojects {")
-                && r.contains("substitute(module(\"com.github.trmquang93:RustCanvasPluginKit-Android\"))")
+                && r.contains(
+                    "substitute(module(\"com.github.trmquang93:RustCanvasPluginKit-Android\"))"
+                )
         );
         assert_eq!(gradle_ensure_kit_substitution(&r), r);
     }

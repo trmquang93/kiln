@@ -10,7 +10,11 @@ include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
 
 /// Cache directory holding the extractions: `$RUSTCANVAS_CACHE`, else the platform's user cache dir, else the temp dir.
 pub fn cache_base() -> PathBuf {
-    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let var = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     if let Some(p) = var("RUSTCANVAS_CACHE") {
         return p;
     }
@@ -25,7 +29,11 @@ pub fn cache_base() -> PathBuf {
 
 /// Version- and content-keyed directory of this build's extraction.
 fn dir_in(base: &Path) -> PathBuf {
-    base.join(format!("scaffold-{}-{:016x}", env!("CARGO_PKG_VERSION"), HASH))
+    base.join(format!(
+        "scaffold-{}-{:016x}",
+        env!("CARGO_PKG_VERSION"),
+        HASH
+    ))
 }
 
 /// Extracts the tree (once) and returns its root. Written to a sibling directory and renamed into place, so a concurrent
@@ -39,7 +47,9 @@ pub fn extract_into(base: &Path) -> Result<PathBuf, Fail> {
     if complete(&dir) {
         return Ok(dir);
     }
-    let fail = |e: std::io::Error| Fail::new(format!("extracting the embedded scaffold to {}: {e} (set RUSTCANVAS_CACHE to a writable directory, or pass --rustcanvas <checkout>)", dir.display()));
+    let fail = |e: std::io::Error| {
+        Fail::new(format!("extracting the embedded scaffold to {}: {e} (set RUSTCANVAS_CACHE to a writable directory, or pass --rustcanvas <checkout>)", dir.display()))
+    };
     std::fs::create_dir_all(base).map_err(fail)?;
     let tmp = base.join(format!(".tmp-{}-{}", std::process::id(), HASH));
     let _ = std::fs::remove_dir_all(&tmp);
@@ -77,10 +87,16 @@ mod tests {
 
     #[test]
     fn extraction_is_complete_executable_and_reused() {
-        let base = std::env::temp_dir().join(format!("rustcanvas-embed-test-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("rustcanvas-embed-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let dir = extract_into(&base).unwrap();
-        for need in ["skills/rustcanvas/scripts/scaffold.sh", "rustcanvas/Cargo.toml", "examples/counter/src/lib.rs", "hosts/ios/ContentView.swift"] {
+        for need in [
+            "skills/rustcanvas/scripts/scaffold.sh",
+            "rustcanvas/Cargo.toml",
+            "examples/counter/src/lib.rs",
+            "hosts/ios/ContentView.swift",
+        ] {
             assert!(dir.join(need).is_file(), "missing {need}");
         }
         #[cfg(unix)]
@@ -88,16 +104,26 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             for s in ["scaffold.sh", "add-plugin-kit.sh", "gen-plugins.py"] {
                 let m = std::fs::metadata(dir.join("skills/rustcanvas/scripts").join(s)).unwrap();
-                assert_eq!(m.permissions().mode() & 0o111, 0o111, "{s} must stay executable");
+                assert_eq!(
+                    m.permissions().mode() & 0o111,
+                    0o111,
+                    "{s} must stay executable"
+                );
             }
         }
         let marker = dir.join("reused");
         std::fs::write(&marker, "x").unwrap();
         assert_eq!(extract_into(&base).unwrap(), dir);
-        assert!(marker.exists(), "a complete extraction is reused, not rewritten");
+        assert!(
+            marker.exists(),
+            "a complete extraction is reused, not rewritten"
+        );
         std::fs::remove_file(dir.join("rustcanvas/Cargo.toml")).unwrap();
         extract_into(&base).unwrap();
-        assert!(dir.join("rustcanvas/Cargo.toml").is_file(), "a damaged extraction is rebuilt");
+        assert!(
+            dir.join("rustcanvas/Cargo.toml").is_file(),
+            "a damaged extraction is rebuilt"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 }

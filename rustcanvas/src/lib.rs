@@ -16,12 +16,12 @@ pub mod cli;
 pub mod draw;
 pub mod geom;
 pub mod gesture;
-#[cfg(feature = "render")]
-pub mod render;
 pub mod layout;
 pub mod native;
 pub mod nav;
 pub mod plugin;
+#[cfg(feature = "render")]
+pub mod render;
 pub mod runtime;
 pub mod select;
 pub mod text;
@@ -51,417 +51,543 @@ macro_rules! host {
         /// Generated host surface. Kept in a module so the app's own names never collide with it.
         #[allow(dead_code)]
         pub mod rustcanvas_host {
-        use super::*;
+            use super::*;
 
-        #[derive(Clone, Copy, Debug, Default, PartialEq, ::uniffi::Record)]
-        pub struct Insets {
-            pub top: f32,
-            pub left: f32,
-            pub bottom: f32,
-            pub right: f32,
-        }
+            #[derive(Clone, Copy, Debug, Default, PartialEq, ::uniffi::Record)]
+            pub struct Insets {
+                pub top: f32,
+                pub left: f32,
+                pub bottom: f32,
+                pub right: f32,
+            }
 
-        /// What the host needs to know after an event or a frame, in one call (a foreign call costs about
-        /// 0.5 ms on a low-end Android phone, so hosts ask once instead of three times per frame).
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Record)]
-        pub struct HostStatus {
-            /// Something moves: keep requesting frames.
-            pub animating: bool,
-            /// A text field has focus: show the soft keyboard.
-            pub keyboard: bool,
-            /// Dark theme: match the system bars.
-            pub dark: bool,
-            /// The app can go back: intercept the system back press (`UiApp::back`).
-            pub back: bool,
-            /// Plugin calls wait for the host: call `UiApp::take_calls` once. Zero on idle frames, so
-            /// the plugin channel costs no extra foreign call.
-            pub calls: u32,
-        }
+            /// What the host needs to know after an event or a frame, in one call (a foreign call costs about
+            /// 0.5 ms on a low-end Android phone, so hosts ask once instead of three times per frame).
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Record)]
+            pub struct HostStatus {
+                /// Something moves: keep requesting frames.
+                pub animating: bool,
+                /// A text field has focus: show the soft keyboard.
+                pub keyboard: bool,
+                /// Dark theme: match the system bars.
+                pub dark: bool,
+                /// The app can go back: intercept the system back press (`UiApp::back`).
+                pub back: bool,
+                /// Plugin calls wait for the host: call `UiApp::take_calls` once. Zero on idle frames, so
+                /// the plugin channel costs no extra foreign call.
+                pub calls: u32,
+            }
 
-        /// A plugin call, app to platform (see `rustcanvas::plugin`). `json` holds the arguments; `token` is
-        /// non-zero when the app waits for a `reply` / `fail` event carrying it.
-        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
-        pub struct PluginCall {
-            pub ns: String,
-            pub op: String,
-            pub token: u64,
-            pub json: String,
-            pub bytes: Vec<u8>,
-        }
+            /// A plugin call, app to platform (see `rustcanvas::plugin`). `json` holds the arguments; `token` is
+            /// non-zero when the app waits for a `reply` / `fail` event carrying it.
+            #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+            pub struct PluginCall {
+                pub ns: String,
+                pub op: String,
+                pub token: u64,
+                pub json: String,
+                pub bytes: Vec<u8>,
+            }
 
-        /// A plugin event, platform to app: an answer to a call or something that happened on its own.
-        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
-        pub struct PluginEvent {
-            pub ns: String,
-            pub name: String,
-            pub json: String,
-            pub bytes: Vec<u8>,
-        }
+            /// A plugin event, platform to app: an answer to a call or something that happened on its own.
+            #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+            pub struct PluginEvent {
+                pub ns: String,
+                pub name: String,
+                pub json: String,
+                pub bytes: Vec<u8>,
+            }
 
-        /// A native half the host has linked (`UiApp::register_native`).
-        #[derive(Clone, Debug, PartialEq, Eq, ::uniffi::Record)]
-        pub struct NativeDecl {
-            pub ns: String,
-            pub api: u32,
-        }
+            /// A native half the host has linked (`UiApp::register_native`).
+            #[derive(Clone, Debug, PartialEq, Eq, ::uniffi::Record)]
+            pub struct NativeDecl {
+                pub ns: String,
+                pub api: u32,
+            }
 
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
-        pub enum TextAlign {
-            Center,
-            Left,
-            Right,
-        }
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+            pub enum TextAlign {
+                Center,
+                Left,
+                Right,
+            }
 
-        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
-        pub struct ImageAsset {
-            pub name: String,
-            pub png: Vec<u8>,
-        }
+            #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+            pub struct ImageAsset {
+                pub name: String,
+                pub png: Vec<u8>,
+            }
 
-        #[derive(Clone, Debug, PartialEq, ::uniffi::Enum)]
-        pub enum DrawCmd {
-            RoundRect { x: f32, y: f32, w: f32, h: f32, radius: f32, color: u32 },
-            Text { text: String, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, color: u32, align: TextAlign },
-            Image { name: String, x: f32, y: f32, w: f32, h: f32, tint: u32 },
-            /// Clip everything up to the matching `PopClip` to this rect (they nest).
-            PushClip { x: f32, y: f32, w: f32, h: f32 },
-            PopClip,
-            /// A native view (`Ui::native`): put the real view at this rect, above everything the commands
-            /// paint (the commands before it already drew the placeholder). Slots come last in `scene()`, in
-            /// z-order. `vx..vh` is the part the user can see (scroll clips intersected; empty = hidden).
-            /// Not live = hide the view (an outgoing screen); not interactive = the canvas keeps the touches.
-            Native {
-                id: String,
-                ns: String,
-                kind: String,
-                x: f32,
-                y: f32,
-                w: f32,
-                h: f32,
-                vx: f32,
-                vy: f32,
-                vw: f32,
-                vh: f32,
-                radius: f32,
-                alpha: f32,
-                live: bool,
-                interactive: bool,
-            },
-        }
-
-        /// Non-text keys the host forwards with `UiApp::key`.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
-        pub enum HostKey {
-            Backspace,
-            Enter,
-        }
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
-        pub enum PointerPhase {
-            Down,
-            Move,
-            Up,
-            Cancel,
-        }
-
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
-        pub enum A11yRole {
-            Button,
-            Switch,
-            Checkbox,
-            Text,
-            TextField,
-            ScrollArea,
-            /// A native view (`Ui::native`): the real view speaks for itself, so the host's
-            /// accessibility overlay skips this node (it is for agents and tests).
-            Native,
-        }
-
-        /// How urgently a screen reader speaks a live region.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
-        pub enum A11yLive {
-            Polite,
-            Assertive,
-        }
-
-        /// One accessibility element (see `UiApp::accessibility`). Rect is in view points.
-        #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
-        pub struct A11yNode {
-            pub role: A11yRole,
-            pub label: String,
-            pub x: f32,
-            pub y: f32,
-            pub w: f32,
-            pub h: f32,
-            pub enabled: bool,
-            pub focused: bool,
-            pub checked: Option<bool>,
-            pub selected: Option<bool>,
-            /// Text field content.
-            pub value: Option<String>,
-            /// Id to `perform` for buttons, switches and fields (`Focus:<field>`).
-            pub action: Option<String>,
-            /// Scroll areas: id, position and range, for `run_command("scroll <id> by <dy>")`.
-            pub id: Option<String>,
-            pub offset: Option<f32>,
-            pub max_offset: Option<f32>,
-            /// Live region: the host marks the element so the screen reader speaks changes of its label
-            /// (the runtime also announces them through the `a11y` plugin).
-            pub live: Option<A11yLive>,
-            /// A selectable text (`Ui::selectable_paragraph`): a host may offer "Select text" / Copy.
-            pub selectable: bool,
-        }
-
-        /// The app. The host creates one, feeds it size and pointer events, and paints `scene()`.
-        #[derive(::uniffi::Object)]
-        pub struct UiApp {
-            rt: ::std::sync::Mutex<$crate::Runtime<$app>>,
-        }
-
-        fn rustcanvas_cmd(c: $crate::DrawCmd) -> DrawCmd {
-            match c {
-                $crate::DrawCmd::RoundRect { x, y, w, h, radius, color } => DrawCmd::RoundRect { x, y, w, h, radius, color },
-                $crate::DrawCmd::Text { text, x, y, w, h, size, bold, color, align } => DrawCmd::Text {
-                    text,
-                    x,
-                    y,
-                    w,
-                    h,
-                    size,
-                    bold,
-                    color,
-                    align: match align {
-                        $crate::TextAlign::Center => TextAlign::Center,
-                        $crate::TextAlign::Left => TextAlign::Left,
-                        $crate::TextAlign::Right => TextAlign::Right,
-                    },
+            #[derive(Clone, Debug, PartialEq, ::uniffi::Enum)]
+            pub enum DrawCmd {
+                RoundRect {
+                    x: f32,
+                    y: f32,
+                    w: f32,
+                    h: f32,
+                    radius: f32,
+                    color: u32,
                 },
-                $crate::DrawCmd::Image { name, x, y, w, h, tint } => DrawCmd::Image { name, x, y, w, h, tint },
-                $crate::DrawCmd::PushClip { x, y, w, h } => DrawCmd::PushClip { x, y, w, h },
-                $crate::DrawCmd::PopClip => DrawCmd::PopClip,
-            }
-        }
-
-        fn rustcanvas_slot(s: $crate::NativeSlot) -> DrawCmd {
-            DrawCmd::Native {
-                id: s.id,
-                ns: s.ns,
-                kind: s.kind,
-                x: s.x,
-                y: s.y,
-                w: s.w,
-                h: s.h,
-                vx: s.vx,
-                vy: s.vy,
-                vw: s.vw,
-                vh: s.vh,
-                radius: s.radius,
-                alpha: s.alpha,
-                live: s.live,
-                interactive: s.interactive,
-            }
-        }
-
-        #[::uniffi::export]
-        impl UiApp {
-            /// `data_dir` is a writable folder for saves ("" = in memory). It also hosts the agent inbox.
-            #[uniffi::constructor]
-            pub fn new(data_dir: String) -> Self {
-                Self { rt: ::std::sync::Mutex::new($crate::Runtime::new(&data_dir)) }
-            }
-
-            /// Call whenever the view's size or safe-area insets change.
-            pub fn resize(&self, width: f32, height: f32, insets: Insets) {
-                self.rt.lock().unwrap().resize(width, height, $crate::Insets { top: insets.top, left: insets.left, bottom: insets.bottom, right: insets.right });
-            }
-
-            /// Gives Rust the font files the host draws text with (TTF/OTF bytes; `bold` falls back to
-            /// `regular`), so wrapping and sizes use real glyph metrics. Call before the first `scene()`;
-            /// false (and nothing changes) if the bytes are not a font. Without it, an app that does not
-            /// embed a font via `App::fonts` measures text approximately.
-            pub fn set_fonts(&self, regular: Vec<u8>, bold: Option<Vec<u8>>) -> bool {
-                self.rt.lock().unwrap().set_fonts($crate::FontSource::from_vecs(regular, bold))
-            }
-
-            /// Forward a touch / mouse event in view coordinates. True if `scene()` changed.
-            pub fn pointer(&self, phase: PointerPhase, x: f32, y: f32) -> bool {
-                let phase = match phase {
-                    PointerPhase::Down => $crate::Phase::Down,
-                    PointerPhase::Move => $crate::Phase::Move,
-                    PointerPhase::Up => $crate::Phase::Up,
-                    PointerPhase::Cancel => $crate::Phase::Cancel,
-                };
-                self.rt.lock().unwrap().pointer(phase, x, y)
+                Text {
+                    text: String,
+                    x: f32,
+                    y: f32,
+                    w: f32,
+                    h: f32,
+                    size: f32,
+                    bold: bool,
+                    color: u32,
+                    align: TextAlign,
+                },
+                Image {
+                    name: String,
+                    x: f32,
+                    y: f32,
+                    w: f32,
+                    h: f32,
+                    tint: u32,
+                },
+                /// Clip everything up to the matching `PopClip` to this rect (they nest).
+                PushClip {
+                    x: f32,
+                    y: f32,
+                    w: f32,
+                    h: f32,
+                },
+                PopClip,
+                /// A native view (`Ui::native`): put the real view at this rect, above everything the commands
+                /// paint (the commands before it already drew the placeholder). Slots come last in `scene()`, in
+                /// z-order. `vx..vh` is the part the user can see (scroll clips intersected; empty = hidden).
+                /// Not live = hide the view (an outgoing screen); not interactive = the canvas keeps the touches.
+                Native {
+                    id: String,
+                    ns: String,
+                    kind: String,
+                    x: f32,
+                    y: f32,
+                    w: f32,
+                    h: f32,
+                    vx: f32,
+                    vy: f32,
+                    vw: f32,
+                    vh: f32,
+                    radius: f32,
+                    alpha: f32,
+                    live: bool,
+                    interactive: bool,
+                },
             }
 
-            /// Multi-touch: like `pointer`, for one finger of several. `id` is stable for a finger from its
-            /// `Down` to its `Up` / `Cancel` (the first finger of a sequence is the one `pointer` would
-            /// drive; `pointer` is `touch` with id 0). A second finger can start a pinch on a region the
-            /// app registered with `Kinds::PINCH`; otherwise it is ignored. A host that never calls
-            /// this keeps working with `pointer` alone.
-            pub fn touch(&self, id: u32, phase: PointerPhase, x: f32, y: f32) -> bool {
-                let phase = match phase {
-                    PointerPhase::Down => $crate::Phase::Down,
-                    PointerPhase::Move => $crate::Phase::Move,
-                    PointerPhase::Up => $crate::Phase::Up,
-                    PointerPhase::Cancel => $crate::Phase::Cancel,
-                };
-                self.rt.lock().unwrap().touch(id, phase, x, y)
+            /// Non-text keys the host forwards with `UiApp::key`.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+            pub enum HostKey {
+                Backspace,
+                Enter,
             }
 
-            /// System back (Android back press, iOS edge swipe). True if the app went back; false
-            /// when it has nothing to go back to, so the host lets the system handle the gesture.
-            pub fn back(&self) -> bool {
-                self.rt.lock().unwrap().back()
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+            pub enum PointerPhase {
+                Down,
+                Move,
+                Up,
+                Cancel,
             }
 
-            /// Optional: the screen's device pixels per point (`UIScreen.scale`, Android `density`). The touch
-            /// slop is then rounded up to whole device pixels; without it, it is 10 points.
-            pub fn set_density(&self, pixels_per_point: f32) {
-                self.rt.lock().unwrap().set_density(pixels_per_point);
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+            pub enum A11yRole {
+                Button,
+                Switch,
+                Checkbox,
+                Text,
+                TextField,
+                ScrollArea,
+                /// A native view (`Ui::native`): the real view speaks for itself, so the host's
+                /// accessibility overlay skips this node (it is for agents and tests).
+                Native,
             }
 
-            /// Mouse wheel / trackpad scroll at a point, in points toward the content's end (positive
-            /// `dy` scrolls down, positive `dx` right). True if something scrolled.
-            pub fn wheel(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
-                self.rt.lock().unwrap().wheel(x, y, dx, dy)
+            /// How urgently a screen reader speaks a live region.
+            #[derive(Clone, Copy, Debug, PartialEq, Eq, ::uniffi::Enum)]
+            pub enum A11yLive {
+                Polite,
+                Assertive,
             }
 
-            /// Typed, pasted or IME-committed text for the focused text field. True if anything changed.
-            pub fn text_input(&self, text: String) -> bool {
-                self.rt.lock().unwrap().text_input(&text)
+            /// One accessibility element (see `UiApp::accessibility`). Rect is in view points.
+            #[derive(Clone, Debug, PartialEq, ::uniffi::Record)]
+            pub struct A11yNode {
+                pub role: A11yRole,
+                pub label: String,
+                pub x: f32,
+                pub y: f32,
+                pub w: f32,
+                pub h: f32,
+                pub enabled: bool,
+                pub focused: bool,
+                pub checked: Option<bool>,
+                pub selected: Option<bool>,
+                /// Text field content.
+                pub value: Option<String>,
+                /// Id to `perform` for buttons, switches and fields (`Focus:<field>`).
+                pub action: Option<String>,
+                /// Scroll areas: id, position and range, for `run_command("scroll <id> by <dy>")`.
+                pub id: Option<String>,
+                pub offset: Option<f32>,
+                pub max_offset: Option<f32>,
+                /// Live region: the host marks the element so the screen reader speaks changes of its label
+                /// (the runtime also announces them through the `a11y` plugin).
+                pub live: Option<A11yLive>,
+                /// A selectable text (`Ui::selectable_paragraph`): a host may offer "Select text" / Copy.
+                pub selectable: bool,
             }
 
-            /// Backspace / Enter for the focused text field. True if anything changed.
-            pub fn key(&self, key: HostKey) -> bool {
-                self.rt.lock().unwrap().key(match key {
-                    HostKey::Backspace => $crate::Key::Backspace,
-                    HostKey::Enter => $crate::Key::Enter,
-                })
+            /// The app. The host creates one, feeds it size and pointer events, and paints `scene()`.
+            #[derive(::uniffi::Object)]
+            pub struct UiApp {
+                rt: ::std::sync::Mutex<$crate::Runtime<$app>>,
             }
 
-            /// True while a text field has focus: show the soft keyboard (and forward `text_input` / `key`).
-            pub fn wants_keyboard(&self) -> bool {
-                self.rt.lock().unwrap().wants_keyboard()
-            }
-
-            /// Draw commands for the current frame, back to front. The frame's native views (`Ui::native`)
-            /// follow as `DrawCmd::Native` entries, last, in z-order: one call, one frame build.
-            pub fn scene(&self) -> Vec<DrawCmd> {
-                let (cmds, slots) = self.rt.lock().unwrap().scene();
-                cmds.into_iter().map(rustcanvas_cmd).chain(slots.into_iter().map(rustcanvas_slot)).collect()
-            }
-
-            /// The accessibility tree of the current frame, in reading order. Overlay it with native
-            /// elements; activate one with `perform(action)`, scroll with `run_command`.
-            pub fn accessibility(&self) -> Vec<A11yNode> {
-                self.rt
-                    .lock()
-                    .unwrap()
-                    .accessibility()
-                    .into_iter()
-                    .map(|n| A11yNode {
-                        role: match n.role {
-                            $crate::Role::Button => A11yRole::Button,
-                            $crate::Role::Switch => A11yRole::Switch,
-                            $crate::Role::Checkbox => A11yRole::Checkbox,
-                            $crate::Role::Text => A11yRole::Text,
-                            $crate::Role::TextField => A11yRole::TextField,
-                            $crate::Role::ScrollArea => A11yRole::ScrollArea,
-                            $crate::Role::Native => A11yRole::Native,
+            fn rustcanvas_cmd(c: $crate::DrawCmd) -> DrawCmd {
+                match c {
+                    $crate::DrawCmd::RoundRect {
+                        x,
+                        y,
+                        w,
+                        h,
+                        radius,
+                        color,
+                    } => DrawCmd::RoundRect {
+                        x,
+                        y,
+                        w,
+                        h,
+                        radius,
+                        color,
+                    },
+                    $crate::DrawCmd::Text {
+                        text,
+                        x,
+                        y,
+                        w,
+                        h,
+                        size,
+                        bold,
+                        color,
+                        align,
+                    } => DrawCmd::Text {
+                        text,
+                        x,
+                        y,
+                        w,
+                        h,
+                        size,
+                        bold,
+                        color,
+                        align: match align {
+                            $crate::TextAlign::Center => TextAlign::Center,
+                            $crate::TextAlign::Left => TextAlign::Left,
+                            $crate::TextAlign::Right => TextAlign::Right,
                         },
-                        label: n.label,
-                        x: n.rect.x,
-                        y: n.rect.y,
-                        w: n.rect.w,
-                        h: n.rect.h,
-                        enabled: n.enabled,
-                        focused: n.focused,
-                        checked: n.checked,
-                        selected: n.selected,
-                        value: n.value,
-                        action: n.action,
-                        id: n.id,
-                        offset: n.offset,
-                        max_offset: n.max_offset,
-                        live: n.live.map(|l| match l {
-                            $crate::Live::Polite => A11yLive::Polite,
-                            $crate::Live::Assertive => A11yLive::Assertive,
-                        }),
-                        selectable: n.selectable,
+                    },
+                    $crate::DrawCmd::Image {
+                        name,
+                        x,
+                        y,
+                        w,
+                        h,
+                        tint,
+                    } => DrawCmd::Image {
+                        name,
+                        x,
+                        y,
+                        w,
+                        h,
+                        tint,
+                    },
+                    $crate::DrawCmd::PushClip { x, y, w, h } => DrawCmd::PushClip { x, y, w, h },
+                    $crate::DrawCmd::PopClip => DrawCmd::PopClip,
+                }
+            }
+
+            fn rustcanvas_slot(s: $crate::NativeSlot) -> DrawCmd {
+                DrawCmd::Native {
+                    id: s.id,
+                    ns: s.ns,
+                    kind: s.kind,
+                    x: s.x,
+                    y: s.y,
+                    w: s.w,
+                    h: s.h,
+                    vx: s.vx,
+                    vy: s.vy,
+                    vw: s.vw,
+                    vh: s.vh,
+                    radius: s.radius,
+                    alpha: s.alpha,
+                    live: s.live,
+                    interactive: s.interactive,
+                }
+            }
+
+            #[::uniffi::export]
+            impl UiApp {
+                /// `data_dir` is a writable folder for saves ("" = in memory). It also hosts the agent inbox.
+                #[uniffi::constructor]
+                pub fn new(data_dir: String) -> Self {
+                    Self {
+                        rt: ::std::sync::Mutex::new($crate::Runtime::new(&data_dir)),
+                    }
+                }
+
+                /// Call whenever the view's size or safe-area insets change.
+                pub fn resize(&self, width: f32, height: f32, insets: Insets) {
+                    self.rt.lock().unwrap().resize(
+                        width,
+                        height,
+                        $crate::Insets {
+                            top: insets.top,
+                            left: insets.left,
+                            bottom: insets.bottom,
+                            right: insets.right,
+                        },
+                    );
+                }
+
+                /// Gives Rust the font files the host draws text with (TTF/OTF bytes; `bold` falls back to
+                /// `regular`), so wrapping and sizes use real glyph metrics. Call before the first `scene()`;
+                /// false (and nothing changes) if the bytes are not a font. Without it, an app that does not
+                /// embed a font via `App::fonts` measures text approximately.
+                pub fn set_fonts(&self, regular: Vec<u8>, bold: Option<Vec<u8>>) -> bool {
+                    self.rt
+                        .lock()
+                        .unwrap()
+                        .set_fonts($crate::FontSource::from_vecs(regular, bold))
+                }
+
+                /// Forward a touch / mouse event in view coordinates. True if `scene()` changed.
+                pub fn pointer(&self, phase: PointerPhase, x: f32, y: f32) -> bool {
+                    let phase = match phase {
+                        PointerPhase::Down => $crate::Phase::Down,
+                        PointerPhase::Move => $crate::Phase::Move,
+                        PointerPhase::Up => $crate::Phase::Up,
+                        PointerPhase::Cancel => $crate::Phase::Cancel,
+                    };
+                    self.rt.lock().unwrap().pointer(phase, x, y)
+                }
+
+                /// Multi-touch: like `pointer`, for one finger of several. `id` is stable for a finger from its
+                /// `Down` to its `Up` / `Cancel` (the first finger of a sequence is the one `pointer` would
+                /// drive; `pointer` is `touch` with id 0). A second finger can start a pinch on a region the
+                /// app registered with `Kinds::PINCH`; otherwise it is ignored. A host that never calls
+                /// this keeps working with `pointer` alone.
+                pub fn touch(&self, id: u32, phase: PointerPhase, x: f32, y: f32) -> bool {
+                    let phase = match phase {
+                        PointerPhase::Down => $crate::Phase::Down,
+                        PointerPhase::Move => $crate::Phase::Move,
+                        PointerPhase::Up => $crate::Phase::Up,
+                        PointerPhase::Cancel => $crate::Phase::Cancel,
+                    };
+                    self.rt.lock().unwrap().touch(id, phase, x, y)
+                }
+
+                /// System back (Android back press, iOS edge swipe). True if the app went back; false
+                /// when it has nothing to go back to, so the host lets the system handle the gesture.
+                pub fn back(&self) -> bool {
+                    self.rt.lock().unwrap().back()
+                }
+
+                /// Optional: the screen's device pixels per point (`UIScreen.scale`, Android `density`). The touch
+                /// slop is then rounded up to whole device pixels; without it, it is 10 points.
+                pub fn set_density(&self, pixels_per_point: f32) {
+                    self.rt.lock().unwrap().set_density(pixels_per_point);
+                }
+
+                /// Mouse wheel / trackpad scroll at a point, in points toward the content's end (positive
+                /// `dy` scrolls down, positive `dx` right). True if something scrolled.
+                pub fn wheel(&self, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+                    self.rt.lock().unwrap().wheel(x, y, dx, dy)
+                }
+
+                /// Typed, pasted or IME-committed text for the focused text field. True if anything changed.
+                pub fn text_input(&self, text: String) -> bool {
+                    self.rt.lock().unwrap().text_input(&text)
+                }
+
+                /// Backspace / Enter for the focused text field. True if anything changed.
+                pub fn key(&self, key: HostKey) -> bool {
+                    self.rt.lock().unwrap().key(match key {
+                        HostKey::Backspace => $crate::Key::Backspace,
+                        HostKey::Enter => $crate::Key::Enter,
                     })
-                    .collect()
-            }
+                }
 
-            /// Bundled PNG images: decode once, keep by name.
-            pub fn images(&self) -> Vec<ImageAsset> {
-                <$app as $crate::App>::images().into_iter().map(|i| ImageAsset { name: i.name, png: i.png }).collect()
-            }
+                /// True while a text field has focus: show the soft keyboard (and forward `text_input` / `key`).
+                pub fn wants_keyboard(&self) -> bool {
+                    self.rt.lock().unwrap().wants_keyboard()
+                }
 
-            /// For the host's system bars.
-            pub fn is_dark(&self) -> bool {
-                $crate::App::dark(&self.rt.lock().unwrap().app)
-            }
+                /// Draw commands for the current frame, back to front. The frame's native views (`Ui::native`)
+                /// follow as `DrawCmd::Native` entries, last, in z-order: one call, one frame build.
+                pub fn scene(&self) -> Vec<DrawCmd> {
+                    let (cmds, slots) = self.rt.lock().unwrap().scene();
+                    cmds.into_iter()
+                        .map(rustcanvas_cmd)
+                        .chain(slots.into_iter().map(rustcanvas_slot))
+                        .collect()
+                }
 
-            /// True while something moves: keep requesting frames until it turns false.
-            pub fn is_animating(&self) -> bool {
-                self.rt.lock().unwrap().is_animating()
-            }
+                /// The accessibility tree of the current frame, in reading order. Overlay it with native
+                /// elements; activate one with `perform(action)`, scroll with `run_command`.
+                pub fn accessibility(&self) -> Vec<A11yNode> {
+                    self.rt
+                        .lock()
+                        .unwrap()
+                        .accessibility()
+                        .into_iter()
+                        .map(|n| A11yNode {
+                            role: match n.role {
+                                $crate::Role::Button => A11yRole::Button,
+                                $crate::Role::Switch => A11yRole::Switch,
+                                $crate::Role::Checkbox => A11yRole::Checkbox,
+                                $crate::Role::Text => A11yRole::Text,
+                                $crate::Role::TextField => A11yRole::TextField,
+                                $crate::Role::ScrollArea => A11yRole::ScrollArea,
+                                $crate::Role::Native => A11yRole::Native,
+                            },
+                            label: n.label,
+                            x: n.rect.x,
+                            y: n.rect.y,
+                            w: n.rect.w,
+                            h: n.rect.h,
+                            enabled: n.enabled,
+                            focused: n.focused,
+                            checked: n.checked,
+                            selected: n.selected,
+                            value: n.value,
+                            action: n.action,
+                            id: n.id,
+                            offset: n.offset,
+                            max_offset: n.max_offset,
+                            live: n.live.map(|l| match l {
+                                $crate::Live::Polite => A11yLive::Polite,
+                                $crate::Live::Assertive => A11yLive::Assertive,
+                            }),
+                            selectable: n.selectable,
+                        })
+                        .collect()
+                }
 
-            /// `is_animating`, `wants_keyboard`, `is_dark` and "can go back" in one call.
-            pub fn status(&self) -> HostStatus {
-                let mut rt = self.rt.lock().unwrap();
-                let animating = rt.is_animating();
-                let keyboard = rt.wants_keyboard();
-                HostStatus { animating, keyboard, dark: $crate::App::dark(&rt.app), back: $crate::App::back(&rt.app).is_some(), calls: rt.pending_calls() as u32 }
-            }
+                /// Bundled PNG images: decode once, keep by name.
+                pub fn images(&self) -> Vec<ImageAsset> {
+                    <$app as $crate::App>::images()
+                        .into_iter()
+                        .map(|i| ImageAsset {
+                            name: i.name,
+                            png: i.png,
+                        })
+                        .collect()
+                }
 
-            /// The startup handshake of the plugin channel: the native halves this host linked. Call it
-            /// once, before the first `scene()`. It switches the runtime to the queue transport (calls wait
-            /// for `take_calls` instead of a headless fake answering). Returns one sentence per problem
-            /// (missing native half, `api` mismatch, rustcanvas too old) for the host log; the error screen for
-            /// a required plugin is drawn by Rust. A host that never calls it keeps the fakes.
-            pub fn register_native(&self, decls: Vec<NativeDecl>) -> Vec<String> {
-                self.rt.lock().unwrap().register_native(decls.into_iter().map(|d| $crate::NativeDecl { ns: d.ns, api: d.api }).collect())
-            }
+                /// For the host's system bars.
+                pub fn is_dark(&self) -> bool {
+                    $crate::App::dark(&self.rt.lock().unwrap().app)
+                }
 
-            /// Every plugin call made since the last take, oldest first. Call it once per burst, only when
-            /// `HostStatus.calls` is non-zero.
-            pub fn take_calls(&self) -> Vec<PluginCall> {
-                self.rt.lock().unwrap().take_calls().into_iter().map(|c| PluginCall { ns: c.ns, op: c.op, token: c.token, json: c.json, bytes: c.bytes }).collect()
-            }
+                /// True while something moves: keep requesting frames until it turns false.
+                pub fn is_animating(&self) -> bool {
+                    self.rt.lock().unwrap().is_animating()
+                }
 
-            /// Answers and spontaneous events from the native side, once per burst; any thread may call
-            /// it. They reach the app at the next frame, so the host repaints after calling it.
-            pub fn deliver(&self, events: Vec<PluginEvent>) {
-                self.rt.lock().unwrap().deliver(events.into_iter().map(|e| $crate::PluginEvent { ns: e.ns, name: e.name, json: e.json, bytes: e.bytes }).collect());
-            }
+                /// `is_animating`, `wants_keyboard`, `is_dark` and "can go back" in one call.
+                pub fn status(&self) -> HostStatus {
+                    let mut rt = self.rt.lock().unwrap();
+                    let animating = rt.is_animating();
+                    let keyboard = rt.wants_keyboard();
+                    HostStatus {
+                        animating,
+                        keyboard,
+                        dark: $crate::App::dark(&rt.app),
+                        back: $crate::App::back(&rt.app).is_some(),
+                        calls: rt.pending_calls() as u32,
+                    }
+                }
 
-            /// Debug aid for screenshots (`-autoplay N`).
-            pub fn autoplay(&self, n: u32) {
-                self.rt.lock().unwrap().autoplay(n);
-            }
+                /// The startup handshake of the plugin channel: the native halves this host linked. Call it
+                /// once, before the first `scene()`. It switches the runtime to the queue transport (calls wait
+                /// for `take_calls` instead of a headless fake answering). Returns one sentence per problem
+                /// (missing native half, `api` mismatch, rustcanvas too old) for the host log; the error screen for
+                /// a required plugin is drawn by Rust. A host that never calls it keeps the fakes.
+                pub fn register_native(&self, decls: Vec<NativeDecl>) -> Vec<String> {
+                    self.rt.lock().unwrap().register_native(
+                        decls
+                            .into_iter()
+                            .map(|d| $crate::NativeDecl {
+                                ns: d.ns,
+                                api: d.api,
+                            })
+                            .collect(),
+                    )
+                }
 
-            /// JSON: screen, dark, visible texts, available actions (id, label, rect), state.
-            pub fn describe(&self) -> String {
-                self.rt.lock().unwrap().describe()
-            }
+                /// Every plugin call made since the last take, oldest first. Call it once per burst, only when
+                /// `HostStatus.calls` is non-zero.
+                pub fn take_calls(&self) -> Vec<PluginCall> {
+                    self.rt
+                        .lock()
+                        .unwrap()
+                        .take_calls()
+                        .into_iter()
+                        .map(|c| PluginCall {
+                            ns: c.ns,
+                            op: c.op,
+                            token: c.token,
+                            json: c.json,
+                            bytes: c.bytes,
+                        })
+                        .collect()
+                }
 
-            /// Performs an action by id. JSON: `{"ok":true,..}` or `{"ok":false,"error":..,"available":[..]}`.
-            pub fn perform(&self, id: &str) -> String {
-                self.rt.lock().unwrap().perform(id)
-            }
+                /// Answers and spontaneous events from the native side, once per burst; any thread may call
+                /// it. They reach the app at the next frame, so the host repaints after calling it.
+                pub fn deliver(&self, events: Vec<PluginEvent>) {
+                    self.rt.lock().unwrap().deliver(
+                        events
+                            .into_iter()
+                            .map(|e| $crate::PluginEvent {
+                                ns: e.ns,
+                                name: e.name,
+                                json: e.json,
+                                bytes: e.bytes,
+                            })
+                            .collect(),
+                    );
+                }
 
-            /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`, `wheel x y dx dy`, `back`.
-            pub fn run_command(&self, line: String) -> String {
-                self.rt.lock().unwrap().run_command(&line)
-            }
+                /// Debug aid for screenshots (`-autoplay N`).
+                pub fn autoplay(&self, n: u32) {
+                    self.rt.lock().unwrap().autoplay(n);
+                }
 
-            /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it when the file appears (Android watches the dir) or every ~250 ms (iOS).
-            pub fn agent_pump(&self) -> bool {
-                self.rt.lock().unwrap().pump()
+                /// JSON: screen, dark, visible texts, available actions (id, label, rect), state.
+                pub fn describe(&self) -> String {
+                    self.rt.lock().unwrap().describe()
+                }
+
+                /// Performs an action by id. JSON: `{"ok":true,..}` or `{"ok":false,"error":..,"available":[..]}`.
+                pub fn perform(&self, id: &str) -> String {
+                    self.rt.lock().unwrap().perform(id)
+                }
+
+                /// One command: `ls`, `do <id>`, `swipe <dir>`, `tap x y`, `drag x1 y1 x2 y2`, `focus <field>`, `type <text>`, `key <name>`, `scroll <area> <offset>`, `a11y`, `wheel x y dx dy`, `back`.
+                pub fn run_command(&self, line: String) -> String {
+                    self.rt.lock().unwrap().run_command(&line)
+                }
+
+                /// Runs `<data_dir>/agent-in.txt` if present; true = repaint. Hosts call it when the file appears (Android watches the dir) or every ~250 ms (iOS).
+                pub fn agent_pump(&self) -> bool {
+                    self.rt.lock().unwrap().pump()
+                }
             }
-        }
         }
     };
 }

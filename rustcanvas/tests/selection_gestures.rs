@@ -6,7 +6,9 @@
 //! must never reach it). Everything goes through pointer events with the Rust clock pinned (no sleeps),
 //! at a normal, a small and a landscape size.
 use rustcanvas::plugin::{Clipboard, Haptic, Haptics};
-use rustcanvas::{App, Cx, DrawCmd, Env, FontSource, GestureEvent, Insets, Phase, Rect, Runtime, Ui};
+use rustcanvas::{
+    App, Cx, DrawCmd, Env, FontSource, GestureEvent, Insets, Phase, Rect, Runtime, Ui,
+};
 use serde_json::Value;
 
 const INTRO: &str = "Rust paints every pixel from Rust, so the words you read here wrap where the font says they do, \
@@ -32,18 +34,41 @@ impl App for Pad {
     }
 
     fn fonts() -> Option<FontSource> {
-        Some(FontSource::from_dir(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/fonts")).unwrap())
+        Some(
+            FontSource::from_dir(
+                &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/fonts"),
+            )
+            .unwrap(),
+        )
     }
 
     fn view(&self, ui: &mut Ui<Act>) {
         let c = ui.theme.text;
         let area = ui.safe.inset(16.0);
-        let h = ui.selectable_paragraph("intro", INTRO, Rect::new(area.x, area.y, area.w, 600.0), 16.0, c);
+        let h = ui.selectable_paragraph(
+            "intro",
+            INTRO,
+            Rect::new(area.x, area.y, area.w, 600.0),
+            16.0,
+            c,
+        );
         let y = area.y + h + 12.0;
-        ui.list("rows", Rect::new(area.x, y, area.w, (area.bottom() - y).max(80.0)), 56.0, 20, |ui, i, r| {
-            ui.hit(r, Act::Row(i));
-            ui.selectable_label(&format!("row{i}"), &format!("Row {i} has a few words in it"), Rect::new(r.x + 8.0, r.y + 14.0, r.w - 16.0, 28.0), 16.0, false);
-        });
+        ui.list(
+            "rows",
+            Rect::new(area.x, y, area.w, (area.bottom() - y).max(80.0)),
+            56.0,
+            20,
+            |ui, i, r| {
+                ui.hit(r, Act::Row(i));
+                ui.selectable_label(
+                    &format!("row{i}"),
+                    &format!("Row {i} has a few words in it"),
+                    Rect::new(r.x + 8.0, r.y + 14.0, r.w - 16.0, 28.0),
+                    16.0,
+                    false,
+                );
+            },
+        );
     }
 
     fn update(&mut self, a: Act, _: &mut Cx) {
@@ -67,9 +92,36 @@ impl App for Pad {
 }
 
 const SIZES: [(f32, f32, Insets); 3] = [
-    (393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 }),
-    (320.0, 568.0, Insets { top: 20.0, left: 0.0, bottom: 0.0, right: 0.0 }),
-    (844.0, 390.0, Insets { top: 0.0, left: 47.0, bottom: 21.0, right: 47.0 }),
+    (
+        393.0,
+        852.0,
+        Insets {
+            top: 59.0,
+            left: 0.0,
+            bottom: 34.0,
+            right: 0.0,
+        },
+    ),
+    (
+        320.0,
+        568.0,
+        Insets {
+            top: 20.0,
+            left: 0.0,
+            bottom: 0.0,
+            right: 0.0,
+        },
+    ),
+    (
+        844.0,
+        390.0,
+        Insets {
+            top: 0.0,
+            left: 47.0,
+            bottom: 21.0,
+            right: 47.0,
+        },
+    ),
 ];
 
 fn at(size: usize) -> Runtime<Pad> {
@@ -98,14 +150,25 @@ fn center(r: [f32; 4]) -> (f32, f32) {
 
 /// The middle of the bytes `from..to` of selectable text `id` (on its first line).
 fn mid(rt: &mut Runtime<Pad>, id: &str, from: usize, to: usize) -> (f32, f32) {
-    let info = rt.frame().selectables.into_iter().find(|s| s.id == id).unwrap();
+    let info = rt
+        .frame()
+        .selectables
+        .into_iter()
+        .find(|s| s.id == id)
+        .unwrap();
     let _font = rt.text_scope();
     let (a, b) = (info.caret_point(from), info.caret_point(to));
     ((a.0 + b.0) / 2.0, a.1)
 }
 
 fn word(rt: &mut Runtime<Pad>, id: &str, w: &str) -> (f32, f32) {
-    let text = rt.frame().selectables.into_iter().find(|s| s.id == id).unwrap().text;
+    let text = rt
+        .frame()
+        .selectables
+        .into_iter()
+        .find(|s| s.id == id)
+        .unwrap()
+        .text;
     let from = text.find(w).unwrap_or_else(|| panic!("{w} not in {text}"));
     mid(rt, id, from, from + w.len())
 }
@@ -115,7 +178,12 @@ fn selection(rt: &mut Runtime<Pad>) -> Value {
 }
 
 fn haptics(rt: &mut Runtime<Pad>) -> usize {
-    rt.plugin::<Haptics>().unwrap().played.iter().filter(|h| **h == Haptic::Medium).count()
+    rt.plugin::<Haptics>()
+        .unwrap()
+        .played
+        .iter()
+        .filter(|h| **h == Haptic::Medium)
+        .count()
 }
 
 /// Puts a finger down at `p` and lets the long press come due: the word under it is selected, the finger stays down.
@@ -142,14 +210,24 @@ fn drawn_highlights(rt: &mut Runtime<Pad>) -> Vec<[f32; 4]> {
         .cmds
         .iter()
         .filter_map(|c| match c {
-            DrawCmd::RoundRect { x, y, w, h, radius, color } if *radius == 3.0 && color >> 24 < 0xFF => Some([*x, *y, *w, *h]),
+            DrawCmd::RoundRect {
+                x,
+                y,
+                w,
+                h,
+                radius,
+                color,
+            } if *radius == 3.0 && color >> 24 < 0xFF => Some([*x, *y, *w, *h]),
             _ => None,
         })
         .collect()
 }
 
 fn same_rects(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.iter().zip(q).all(|(x, y)| (x - y).abs() < 0.11))
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(p, q)| p.iter().zip(q).all(|(x, y)| (x - y).abs() < 0.11))
 }
 
 fn text_of(d: &Value) -> String {
@@ -168,13 +246,26 @@ fn a_long_press_selects_exactly_the_word_under_the_finger_and_shows_the_bubble()
         assert_eq!(s["start"], INTRO.find("paints").unwrap(), "size {size}");
         release(&mut rt, p);
         let s = selection(&mut rt);
-        assert_eq!(text_of(&s), "paints", "still selected after the lift, size {size}");
-        assert!(s["bubble"].is_array(), "the bubble opens when the finger lifts: {s}");
+        assert_eq!(
+            text_of(&s),
+            "paints",
+            "still selected after the lift, size {size}"
+        );
+        assert!(
+            s["bubble"].is_array(),
+            "the bubble opens when the finger lifts: {s}"
+        );
         // The description and the pixels agree.
         let rects: Vec<[f32; 4]> = s["rects"].as_array().unwrap().iter().map(rect_of).collect();
-        assert!(same_rects(&rects, &drawn_highlights(&mut rt)), "size {size}: {rects:?} vs drawn");
+        assert!(
+            same_rects(&rects, &drawn_highlights(&mut rt)),
+            "size {size}: {rects:?} vs drawn"
+        );
         assert_eq!(haptics(&mut rt), 1, "one haptic at the press, size {size}");
-        assert_eq!(rt.app.gestures, 0, "the runtime's own regions never reach the app");
+        assert_eq!(
+            rt.app.gestures, 0,
+            "the runtime's own regions never reach the app"
+        );
         // A word on a later wrapped line works the same.
         let p = word(&mut rt, "intro", "screen");
         long_press(&mut rt, p);
@@ -206,18 +297,36 @@ fn holding_and_moving_extends_the_selection_from_the_word_in_both_directions() {
         let start = INTRO.find("paints").unwrap();
         let p = word(&mut rt, "intro", "paints");
         press(&mut rt, p);
-        assert!(selection(&mut rt)["bubble"].is_null(), "no bubble while a finger drags");
+        assert!(
+            selection(&mut rt)["bubble"].is_null(),
+            "no bubble while a finger drags"
+        );
         // Forward: over the word "screen" on a later line.
         let to = word(&mut rt, "intro", "screen");
         rt.pointer(Phase::Move, to.0, to.1);
         let s = selection(&mut rt);
         assert_eq!(s["start"], start, "size {size}: the word's start stays");
         let end = s["end"].as_u64().unwrap() as usize;
-        assert!(end > INTRO.find("screen").unwrap() && end <= INTRO.find("screen").unwrap() + "screen".len(), "size {size}: ended inside 'screen': {s}");
+        assert!(
+            end > INTRO.find("screen").unwrap()
+                && end <= INTRO.find("screen").unwrap() + "screen".len(),
+            "size {size}: ended inside 'screen': {s}"
+        );
         assert!(text_of(&s).starts_with("paints every pixel"), "{s}");
         let rects = s["rects"].as_array().unwrap().len();
-        assert!(rects >= 2, "a selection over several lines has a rectangle per line, size {size}: {s}");
-        assert!(same_rects(&s["rects"].as_array().unwrap().iter().map(rect_of).collect::<Vec<_>>(), &drawn_highlights(&mut rt)));
+        assert!(
+            rects >= 2,
+            "a selection over several lines has a rectangle per line, size {size}: {s}"
+        );
+        assert!(same_rects(
+            &s["rects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(rect_of)
+                .collect::<Vec<_>>(),
+            &drawn_highlights(&mut rt)
+        ));
         release(&mut rt, to);
         assert!(selection(&mut rt)["bubble"].is_array());
         // Backward: from a later word to the one before it.
@@ -227,7 +336,11 @@ fn holding_and_moving_extends_the_selection_from_the_word_in_both_directions() {
         rt.pointer(Phase::Move, back.0, back.1);
         let s = selection(&mut rt);
         assert_eq!(s["backwards"], true, "size {size}: {s}");
-        assert_eq!(s["end"], INTRO.find("follow").unwrap() + "follow".len(), "the word's far end stays: {s}");
+        assert_eq!(
+            s["end"],
+            INTRO.find("follow").unwrap() + "follow".len(),
+            "the word's far end stays: {s}"
+        );
         assert!(text_of(&s).ends_with("follow"), "{s}");
         release(&mut rt, back);
     }
@@ -240,24 +353,51 @@ fn a_handle_drag_moves_one_end_and_leaves_the_other() {
         let p = word(&mut rt, "intro", "paints");
         long_press(&mut rt, p);
         let s = selection(&mut rt);
-        let handles: Vec<[f32; 4]> = s["handles"].as_array().unwrap().iter().map(rect_of).collect();
+        let handles: Vec<[f32; 4]> = s["handles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(rect_of)
+            .collect();
         assert_eq!(handles.len(), 2, "{s}");
-        let (start0, end0) = (s["start"].as_u64().unwrap() as usize, s["end"].as_u64().unwrap() as usize);
+        let (start0, end0) = (
+            s["start"].as_u64().unwrap() as usize,
+            s["end"].as_u64().unwrap() as usize,
+        );
         // The end handle: pull it over "screen" on a later line.
         let from = center(handles[1]);
         let to = word(&mut rt, "intro", "screen");
         rt.pointer(Phase::Down, from.0, from.1);
         rt.pointer(Phase::Move, to.0, to.1 + 12.0);
-        assert!(selection(&mut rt)["bubble"].is_null(), "no bubble while a handle moves");
+        assert!(
+            selection(&mut rt)["bubble"].is_null(),
+            "no bubble while a handle moves"
+        );
         rt.pointer(Phase::Up, to.0, to.1 + 12.0);
         let s = selection(&mut rt);
         assert_eq!(s["start"], start0, "size {size}: the start stays");
         let end1 = s["end"].as_u64().unwrap() as usize;
-        assert!(end1 > end0 && end1 > INTRO.find("screen").unwrap(), "size {size}: the end moved on: {s}");
+        assert!(
+            end1 > end0 && end1 > INTRO.find("screen").unwrap(),
+            "size {size}: the end moved on: {s}"
+        );
         assert!(s["bubble"].is_array());
-        assert!(same_rects(&s["rects"].as_array().unwrap().iter().map(rect_of).collect::<Vec<_>>(), &drawn_highlights(&mut rt)));
+        assert!(same_rects(
+            &s["rects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(rect_of)
+                .collect::<Vec<_>>(),
+            &drawn_highlights(&mut rt)
+        ));
         // The start handle: pull it back to the first word.
-        let handles: Vec<[f32; 4]> = s["handles"].as_array().unwrap().iter().map(rect_of).collect();
+        let handles: Vec<[f32; 4]> = s["handles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(rect_of)
+            .collect();
         let from = center(handles[0]);
         let to = word(&mut rt, "intro", "Rust");
         rt.pointer(Phase::Down, from.0, from.1);
@@ -266,7 +406,10 @@ fn a_handle_drag_moves_one_end_and_leaves_the_other() {
         let s = selection(&mut rt);
         assert_eq!(s["end"], end1, "size {size}: the end stays: {s}");
         assert!(s["start"].as_u64().unwrap() < start0 as u64, "{s}");
-        assert!(s["start"].as_u64().unwrap() <= "Rust".len() as u64, "the start moved into the first word: {s}");
+        assert!(
+            s["start"].as_u64().unwrap() <= "Rust".len() as u64,
+            "the start moved into the first word: {s}"
+        );
         assert_eq!(rt.app.gestures, 0);
     }
 }
@@ -278,7 +421,12 @@ fn a_handle_dragged_past_the_other_end_swaps_sides_and_never_collapses() {
     long_press(&mut rt, p);
     let s = selection(&mut rt);
     let end = s["end"].as_u64().unwrap() as usize;
-    let h: Vec<[f32; 4]> = s["handles"].as_array().unwrap().iter().map(rect_of).collect();
+    let h: Vec<[f32; 4]> = s["handles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(rect_of)
+        .collect();
     let from = center(h[0]);
     // The start handle pulled right of the end.
     let to = word(&mut rt, "intro", "every");
@@ -311,7 +459,10 @@ fn a_tap_elsewhere_ends_the_selection_but_a_tap_on_a_handle_or_the_bubble_does_n
     let x = rect_of(&selection(&mut rt)["bubble"])[0] + 20.0;
     rt.pointer(Phase::Down, x, copy.1);
     rt.pointer(Phase::Up, x, copy.1);
-    assert_eq!(rt.plugin::<Clipboard>().unwrap().text.as_deref(), Some("paints"));
+    assert_eq!(
+        rt.plugin::<Clipboard>().unwrap().text.as_deref(),
+        Some("paints")
+    );
     assert!(selection(&mut rt).is_null());
     // A tap on empty space after a new selection ends it.
     let p = word(&mut rt, "intro", "Rust");
@@ -337,7 +488,11 @@ fn a_long_press_in_a_tappable_row_selects_and_does_not_fire_the_rows_tap() {
         press(&mut rt, p);
         release(&mut rt, p);
         assert_eq!(text_of(&selection(&mut rt)), "words", "size {size}");
-        assert!(rt.app.rows.is_empty(), "size {size}: the row's tap must not fire after a long press: {:?}", rt.app.rows);
+        assert!(
+            rt.app.rows.is_empty(),
+            "size {size}: the row's tap must not fire after a long press: {:?}",
+            rt.app.rows
+        );
         // A plain tap on the same row still fires its action (and ends the selection).
         rt.pointer(Phase::Down, p.0, p.1);
         rt.pointer(Phase::Up, p.0, p.1);
@@ -356,7 +511,10 @@ fn moving_past_the_slop_before_the_press_is_due_scrolls_the_list_instead() {
     rt.clock.set(T0 + 600);
     rt.pointer(Phase::Move, p.0, p.1 - 60.0);
     rt.pointer(Phase::Up, p.0, p.1 - 60.0);
-    assert!(selection(&mut rt).is_null(), "the press is dead once the finger left the slop");
+    assert!(
+        selection(&mut rt).is_null(),
+        "the press is dead once the finger left the slop"
+    );
     assert!(rt.scroll_offset("rows") > 0.0, "the list scrolled");
 }
 
@@ -375,7 +533,10 @@ fn a_handle_inside_a_list_wins_the_touch_and_the_list_does_not_scroll() {
     rt.pointer(Phase::Up, h.0 + 60.0, h.1 + 40.0);
     assert_eq!(rt.scroll_offset("rows"), 0.0, "the list stayed put");
     let s = selection(&mut rt);
-    assert!(s["end"].as_u64().unwrap() > end0, "the handle moved the end: {s}");
+    assert!(
+        s["end"].as_u64().unwrap() > end0,
+        "the handle moved the end: {s}"
+    );
     // A drag elsewhere in the list still scrolls it.
     let q = (rt.viewport().w / 2.0, rt.viewport().h - 80.0);
     rt.pointer(Phase::Down, q.0, q.1);
@@ -409,14 +570,24 @@ fn the_selection_survives_a_rotation_and_a_scroll_that_keeps_it_on_screen() {
 fn the_reflex_longpress_command_selects_a_word_and_describe_lists_the_handles() {
     let mut rt = at(0);
     let p = word(&mut rt, "intro", "Rust");
-    let r: Value = serde_json::from_str(&rt.run_command(&format!("longpress {} {}", p.0, p.1))).unwrap();
+    let r: Value =
+        serde_json::from_str(&rt.run_command(&format!("longpress {} {}", p.0, p.1))).unwrap();
     assert_eq!(r["ok"], true, "{r}");
     let s = selection(&mut rt);
     assert_eq!(text_of(&s), "Rust");
     assert_eq!(s["handles"].as_array().unwrap().len(), 2);
     let d = ls(&mut rt);
-    let ids: Vec<String> = d["gestures"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap().to_string()).collect();
-    for want in ["rustcanvas.sel.text:intro", "rustcanvas.sel.start:intro", "rustcanvas.sel.end:intro"] {
+    let ids: Vec<String> = d["gestures"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap().to_string())
+        .collect();
+    for want in [
+        "rustcanvas.sel.text:intro",
+        "rustcanvas.sel.start:intro",
+        "rustcanvas.sel.end:intro",
+    ] {
         assert!(ids.iter().any(|i| i == want), "{want} in {ids:?}");
     }
 }
