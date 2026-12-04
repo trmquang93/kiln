@@ -12,7 +12,7 @@ rustcanvas --help
 `rustcanvas new`, `plugin new`, `plugin add`, `build` and `plugin check` extract them once into the cache directory
 (`~/Library/Caches/rustcanvas/` on macOS, `$XDG_CACHE_HOME` or `~/.cache/rustcanvas/` elsewhere; override with
 `RUSTCANVAS_CACHE=<dir>`) in a folder keyed by CLI version and content, and your project never gets a copy of it.
-Apps and plugins scaffolded this way depend on the published `rustcanvas = "0.1"` crate. Needs `bash`, `python3` 3.11 or newer
+Apps and plugins scaffolded this way depend on the published `rustcanvas` crate at the version the CLI was released with. Needs `bash`, `python3` 3.11 or newer
 (for `tomllib`) and `rsync` on the PATH.
 
 To work against a checkout of the repository instead (framework or skill development), point the CLI at it; the checkout wins

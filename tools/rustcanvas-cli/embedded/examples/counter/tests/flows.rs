@@ -497,3 +497,233 @@ fn the_details_screen_fits_every_size_and_every_node_is_a_listed_action() {
         assert_eq!(ls(&mut a)["screen"], "Settings", "{name}");
     }
 }
+
+// ---- interactive swipe back: a touch that starts at the left edge drags the Details screen ----
+
+/// Where a finger that went down at `EDGE_X` is for the top screen to be `p` of the width off to the right.
+const EDGE_X: f32 = 10.0;
+
+fn finger_x(w: f32, p: f32) -> f32 {
+    EDGE_X + p * w
+}
+
+/// At Details with the clock pinned; returns the runtime, the at-rest x of the "‹ Back" label and the finger's y.
+fn at_details(w: f32, h: f32, insets: Insets) -> (Runtime<Counter>, f32, f32) {
+    let mut a = at_settings(w, h, insets);
+    ok(&mut a, "Details");
+    a.clock.skip(1000);
+    let rest = text_rect(&mut a, "‹ Back").unwrap().x;
+    (a, rest, h / 2.0)
+}
+
+/// Starts a drag at the edge and moves to progress `p`, one frame step of `ms` per 0.05 of travel.
+fn drag_to(a: &mut Runtime<Counter>, w: f32, y: f32, p: f32, ms: u64) {
+    a.pointer(Phase::Down, EDGE_X, y);
+    let steps = (p / 0.05).ceil().max(1.0) as u32;
+    for k in 1..=steps {
+        a.clock.skip(ms);
+        a.pointer(Phase::Move, finger_x(w, p * k as f32 / steps as f32), y);
+    }
+}
+
+#[test]
+fn edge_back_the_top_screen_follows_the_finger_at_three_points() {
+    for (name, w, h, insets) in SIZES {
+        let (mut a, rest, y) = at_details(w, h, insets);
+        a.pointer(Phase::Down, EDGE_X, y);
+        for p in [0.2, 0.5, 0.8] {
+            a.clock.skip(16);
+            a.pointer(Phase::Move, finger_x(w, p), y);
+            let label = text_rect(&mut a, "‹ Back").unwrap();
+            assert!((label.x - (rest + w * p)).abs() < 0.01, "{name} p={p}: {label:?} vs rest {rest}");
+            assert!((hit_rect(&mut a, "Back").unwrap().x - label.x).abs() < 0.01, "{name}: the tap region is where the pixels are");
+            // The Settings screen is uncovered underneath, 30% parallax from the left, drawn but dead.
+            let under = text_rect(&mut a, "Dark mode").unwrap_or_else(|| panic!("{name}: no screen underneath"));
+            assert!(under.x < insets.left + 24.0 && under.x > insets.left + 24.0 - 0.3 * w - 1.0, "{name} p={p}: {under:?}");
+            assert!(hit_rect(&mut a, "ToggleDark").is_none(), "{name}");
+            assert_eq!(ls_screen(&mut a), "Details", "{name}: nothing popped while the finger is down");
+        }
+        assert!(a.app.screen() == "Details" && a.pointer(Phase::Up, finger_x(w, 0.8), y), "{name}");
+    }
+}
+
+#[test]
+fn edge_back_released_past_halfway_pops_from_where_it_is() {
+    for (name, w, h, insets) in SIZES {
+        let (mut a, rest, y) = at_details(w, h, insets);
+        drag_to(&mut a, w, y, 0.6, 16);
+        a.clock.skip(150); // the finger rests: no fling
+        a.pointer(Phase::Move, finger_x(w, 0.6), y);
+        a.pointer(Phase::Up, finger_x(w, 0.6), y);
+        assert_eq!(ls_screen(&mut a), "Settings", "{name}: popped at release");
+        assert!(a.is_animating(), "{name}");
+        let at0 = text_rect(&mut a, "‹ Back").unwrap().x;
+        assert!((at0 - (rest + 0.6 * w)).abs() < 0.01, "{name}: continues from the finger, no jump: {at0}");
+        a.clock.skip(60);
+        let at60 = text_rect(&mut a, "‹ Back").unwrap().x;
+        assert!(at60 > at0, "{name}: keeps going out");
+        // The Settings screen is the live one while the Details screen leaves.
+        assert!(hit_rect(&mut a, "ToggleDark").is_some() && hit_rect(&mut a, "Back").is_none(), "{name}");
+        a.clock.skip(NAV_MS);
+        assert!(!a.is_animating() && text_rect(&mut a, "‹ Back").is_none(), "{name}");
+        assert_eq!(ls(&mut a)["state"]["depth"], 1, "{name}");
+    }
+}
+
+#[test]
+fn edge_back_released_before_halfway_springs_back_and_stays_on_details() {
+    for (name, w, h, insets) in SIZES {
+        let (mut a, rest, y) = at_details(w, h, insets);
+        drag_to(&mut a, w, y, 0.3, 16);
+        a.clock.skip(150);
+        a.pointer(Phase::Move, finger_x(w, 0.3), y);
+        a.pointer(Phase::Up, finger_x(w, 0.3), y);
+        assert_eq!(ls_screen(&mut a), "Details", "{name}");
+        assert!(a.is_animating(), "{name}");
+        let x0 = text_rect(&mut a, "‹ Back").unwrap().x;
+        assert!((x0 - (rest + 0.3 * w)).abs() < 0.01, "{name}: starts where the finger let go: {x0}");
+        a.clock.skip(60);
+        let x1 = text_rect(&mut a, "‹ Back").unwrap().x;
+        assert!(x1 < x0 && x1 > rest, "{name}: on its way back: {x0} -> {x1}");
+        a.clock.skip(NAV_MS);
+        assert!(!a.is_animating(), "{name}");
+        assert_eq!(text_rect(&mut a, "‹ Back").unwrap().x, rest, "{name}: at rest");
+        assert!(text_rect(&mut a, "Dark mode").is_none(), "{name}: the screen underneath is gone");
+        assert_eq!(ls(&mut a)["state"]["depth"], 2, "{name}");
+        let back = hit_rect(&mut a, "Back").unwrap();
+        tap_at(&mut a, back.center());
+        assert_eq!(ls_screen(&mut a), "Settings", "{name}: the Back button works again");
+    }
+}
+
+#[test]
+fn edge_back_a_fast_flick_commits_a_short_drag_and_a_flick_back_cancels_a_long_one() {
+    for (name, w, h, insets) in SIZES {
+        // 0.2 of the width in 40 ms: fast to the right.
+        let (mut a, _, y) = at_details(w, h, insets);
+        a.pointer(Phase::Down, EDGE_X, y);
+        for k in 1..=4 {
+            a.clock.skip(10);
+            a.pointer(Phase::Move, finger_x(w, 0.05 * k as f32), y);
+        }
+        a.pointer(Phase::Up, finger_x(w, 0.2), y);
+        assert_eq!(ls_screen(&mut a), "Settings", "{name}: flicked back");
+        // 0.7 of the width, then quickly back to 0.6: heading left at release.
+        let (mut a, _, y) = at_details(w, h, insets);
+        drag_to(&mut a, w, y, 0.7, 16);
+        for k in 1..=4 {
+            a.clock.skip(10);
+            a.pointer(Phase::Move, finger_x(w, 0.7 - 0.05 * k as f32), y);
+        }
+        a.pointer(Phase::Up, finger_x(w, 0.5), y);
+        assert_eq!(ls_screen(&mut a), "Details", "{name}: flicked away");
+    }
+}
+
+#[test]
+fn edge_back_ends_in_the_same_place_at_30_60_and_120_fps() {
+    for (name, w, h, insets) in SIZES {
+        for commit in [false, true] {
+            let target = if commit { 0.6 } else { 0.3 };
+            let mut seen = Vec::new();
+            for step in [33u64, 16, 8] {
+                let (mut a, _, y) = at_details(w, h, insets);
+                let t0 = a.now();
+                a.pointer(Phase::Down, EDGE_X, y);
+                // Travel for 200 ms, then rest until 400 ms: the same release whatever the frame step.
+                let mut t = 0;
+                while t < 400 {
+                    t += step;
+                    a.clock.set(t0 + t.min(400));
+                    let p = target * (t.min(200) as f32 / 200.0);
+                    a.pointer(Phase::Move, finger_x(w, p), y);
+                }
+                a.clock.set(t0 + 400);
+                a.pointer(Phase::Move, finger_x(w, target), y);
+                a.pointer(Phase::Up, finger_x(w, target), y);
+                // After release: the label at fixed instants, polling at this fps, and then settled.
+                let mut xs = Vec::new();
+                for at in [0u64, 40, 100, 200] {
+                    let mut now = a.now();
+                    while now < t0 + 400 + at {
+                        now = (now + step).min(t0 + 400 + at);
+                        a.clock.set(now);
+                        a.frame();
+                    }
+                    xs.push(text_rect(&mut a, "‹ Back").map(|r| (r.x * 100.0).round() as i32));
+                }
+                a.clock.set(t0 + 400 + 2 * NAV_MS);
+                a.frame();
+                xs.push(Some(a.app.screen().len() as i32));
+                seen.push(xs);
+            }
+            assert!(seen.windows(2).all(|p| p[0] == p[1]), "{name} commit={commit}: {seen:?}");
+            let end = seen[0].last().copied().flatten();
+            assert_eq!(end, Some(if commit { "Settings".len() } else { "Details".len() } as i32), "{name} commit={commit}: the release decides where it ends");
+            assert!(seen[0][0].is_some_and(|x| x > 0), "{name}: the release continues from the finger");
+        }
+    }
+}
+
+#[test]
+fn edge_back_a_finger_can_grab_the_spring_back_where_it_is() {
+    for (name, w, h, insets) in SIZES {
+        let (mut a, rest, y) = at_details(w, h, insets);
+        drag_to(&mut a, w, y, 0.4, 16);
+        a.clock.skip(150);
+        a.pointer(Phase::Move, finger_x(w, 0.4), y);
+        a.pointer(Phase::Up, finger_x(w, 0.4), y);
+        a.clock.skip(60);
+        let held = text_rect(&mut a, "‹ Back").unwrap().x;
+        assert!(held > rest + 1.0 && held < rest + 0.4 * w, "{name}: mid spring back: {held}");
+        // A new edge touch takes it there and carries it on from that point.
+        a.pointer(Phase::Down, EDGE_X, y);
+        a.clock.skip(16);
+        let held = text_rect(&mut a, "‹ Back").unwrap().x; // the spring back runs on until the finger claims it
+        a.pointer(Phase::Move, finger_x(w, 0.1), y);
+        let now = text_rect(&mut a, "‹ Back").unwrap().x;
+        assert!((now - (held + 0.1 * w)).abs() < 0.01, "{name}: {now} vs {held} + 10%");
+        a.pointer(Phase::Cancel, 0.0, 0.0);
+        a.clock.skip(NAV_MS * 2);
+        assert_eq!(text_rect(&mut a, "‹ Back").unwrap().x, rest, "{name}: a cancelled touch springs back too");
+        assert_eq!(ls_screen(&mut a), "Details", "{name}");
+    }
+}
+
+#[test]
+fn edge_back_only_starts_at_the_edge_on_a_screen_that_can_go_back() {
+    for (name, w, h, insets) in SIZES {
+        let (mut a, rest, y) = at_details(w, h, insets);
+        // 40 pt from the edge: not an edge touch, the screen stays.
+        a.pointer(Phase::Down, 40.0, y);
+        a.pointer(Phase::Move, 40.0 + 0.5 * w, y);
+        assert_eq!(text_rect(&mut a, "‹ Back").unwrap().x, rest, "{name}");
+        a.pointer(Phase::Up, 40.0 + 0.5 * w, y);
+        assert_eq!(ls_screen(&mut a), "Details", "{name}");
+        // A mostly vertical move from the edge is not a back drag.
+        a.pointer(Phase::Down, EDGE_X, y);
+        a.pointer(Phase::Move, EDGE_X + 8.0, y + 40.0);
+        a.pointer(Phase::Move, EDGE_X + 0.5 * w, y + 60.0);
+        assert_eq!(text_rect(&mut a, "‹ Back").unwrap().x, rest, "{name}: first move was vertical");
+        a.pointer(Phase::Up, EDGE_X + 0.5 * w, y + 60.0);
+        // At the root there is nothing to go back to: the same swipe changes nothing.
+        let mut r = at_settings(w, h, insets);
+        let before = ls(&mut r)["actions"].clone();
+        r.clock.skip(1000);
+        drag_to(&mut r, w, y, 0.6, 16);
+        r.pointer(Phase::Up, finger_x(w, 0.6), y);
+        assert_eq!(ls_screen(&mut r), "Settings", "{name}: still the root");
+        assert_eq!(ls(&mut r)["actions"], before, "{name}");
+    }
+}
+
+#[test]
+fn edge_back_a_tap_at_the_edge_is_still_a_tap() {
+    let (mut a, _, y) = at_details(393.0, 852.0, SIZES[0].3);
+    // A touch at the edge that does not move past the slop is no drag: the Details screen has no button there, so nothing happens.
+    a.pointer(Phase::Down, EDGE_X, y);
+    a.pointer(Phase::Move, EDGE_X + 4.0, y);
+    a.pointer(Phase::Up, EDGE_X + 4.0, y);
+    assert_eq!(ls_screen(&mut a), "Details");
+    assert!(!a.is_animating());
+}

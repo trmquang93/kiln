@@ -66,13 +66,9 @@ struct ContentView: View {
                 .overlay(alignment: .topLeading) {
                     if voiceOver || ProcessInfo.processInfo.arguments.contains("-rustCanvasA11y") { accessibilityLayer }  // `-rustCanvasA11y`: debug aid, the simulator has no VoiceOver
                 }
-                // Edge swipe from the left = Rust's system back (the Android back press does the same);
-                // pointer / trackpad scrolling = Rust's wheel.
-                .background(WindowGestures(onBack: {
-                    touchHandle.view?.cancelAll()  // drop the touches the swipe started
-                    if app.back() { frame += 1 }
-                    sync()
-                }, onWheel: { p, dx, dy in
+                // The swipe back from the left edge is Rust's (`App::back_drag`): the touches above already carry it.
+                // Pointer / trackpad scrolling = Rust's wheel.
+                .background(WindowGestures(onWheel: { p, dx, dy in
                     if app.wheel(x: Float(p.x), y: Float(p.y), dx: Float(dx), dy: Float(dy)) { frame += 1 }
                     sync()
                 }))
@@ -340,41 +336,21 @@ final class TouchView: UIView {
             if let id = ids.removeValue(forKey: ObjectIdentifier(t)) { onTouch(id, .cancel, .zero) }
         }
     }
-
-    /// Ends every finger that is down (the system took the touches over).
-    func cancelAll() {
-        for id in ids.values { onTouch(id, .cancel, .zero) }
-        ids.removeAll()
-    }
 }
 
-/// Window-level gestures the canvas cannot see: a swipe in from the left screen edge (system back) and
-/// pointer / trackpad scrolling (wheel). The recognizers live on the window (a SwiftUI background gets no
-/// touches) and do not cancel the canvas's own touches.
+/// Window-level gestures the canvas cannot see: pointer / trackpad scrolling (wheel). The recognizer lives
+/// on the window (a SwiftUI background gets no touches) and does not cancel the canvas's own touches.
 struct WindowGestures: UIViewRepresentable {
-    var onBack: () -> Void
     var onWheel: (CGPoint, CGFloat, CGFloat) -> Void
 
     func makeUIView(context: Context) -> GestureView { GestureView() }
     func updateUIView(_ view: GestureView, context: Context) {
-        view.onBack = onBack
         view.onWheel = onWheel
     }
 }
 
-final class GestureView: UIView, UIGestureRecognizerDelegate {
-    var onBack: () -> Void = {}
+final class GestureView: UIView {
     var onWheel: (CGPoint, CGFloat, CGFloat) -> Void = { _, _, _ in }
-    /// A plain pan that only receives touches landing within `edgeWidth` of the left edge:
-    /// `UIScreenEdgePanGestureRecognizer` never begins for touches the simulator or UI tests synthesize.
-    private static let edgeWidth: CGFloat = 24
-    private lazy var edge: UIPanGestureRecognizer = {
-        let g = UIPanGestureRecognizer(target: self, action: #selector(edged(_:)))
-        g.maximumNumberOfTouches = 1
-        g.cancelsTouchesInView = false
-        g.delegate = self
-        return g
-    }()
     /// Only scroll events (mouse wheel, trackpad), never touches.
     private lazy var wheel: UIPanGestureRecognizer = {
         let g = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
@@ -385,21 +361,8 @@ final class GestureView: UIView, UIGestureRecognizerDelegate {
     }()
 
     override func willMove(toWindow window: UIWindow?) {
-        for g in [edge, wheel] { g.view?.removeGestureRecognizer(g) }
-        window?.addGestureRecognizer(edge)
+        wheel.view?.removeGestureRecognizer(wheel)
         window?.addGestureRecognizer(wheel)
-    }
-
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        touch.location(in: nil).x < GestureView.edgeWidth
-    }
-
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-
-    /// Released after moving right, mostly horizontally: back.
-    @objc private func edged(_ g: UIPanGestureRecognizer) {
-        let t = g.translation(in: nil)
-        if g.state == .ended && t.x > 60 && t.x > abs(t.y) { onBack() }
     }
 
     /// The pan's translation is where the content went; Rust wants where to scroll to, so it is negated.

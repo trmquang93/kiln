@@ -199,7 +199,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     if root.embedded {
         // no checkout to point at: the plugin builds against the published framework crate
         let cargo = dest.join("Cargo.toml");
-        std::fs::write(&cargo, crate::new::registry_dependency(&std::fs::read_to_string(&cargo)?, &root.version()))?;
+        std::fs::write(&cargo, crate::new::registry_dependency(&std::fs::read_to_string(&cargo)?, &root.rustcanvas_version()))?;
     }
     let mut manifest = std::fs::read_to_string(dest.join("rustcanvas-plugin.toml"))?;
     if let Some(w) = &widget {

@@ -68,7 +68,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         // no checkout to point at: the app builds against the published framework crate
         let manifest = dir.join(&crate_name).join("Cargo.toml");
         let text = std::fs::read_to_string(&manifest)?;
-        std::fs::write(&manifest, registry_dependency(&text, &root.version()))?;
+        std::fs::write(&manifest, registry_dependency(&text, &root.rustcanvas_version()))?;
     }
     let gradle_wrapper = out.iter().any(|l| l.starts_with("gradle wrapper: created"));
     let mut platforms = vec![];
@@ -170,22 +170,10 @@ impl Root {
             })
             .unwrap_or_else(|| "0.1.0".into())
     }
-
-    /// Registry requirement for it: `0.1` for 0.1.x, `1` for 1.x.
-    pub fn version(&self) -> String {
-        let v = self.rustcanvas_version();
-        let mut parts = v.split('.');
-        let major = parts.next().unwrap_or("0");
-        if major == "0" {
-            format!("0.{}", parts.next().unwrap_or("0"))
-        } else {
-            major.to_string()
-        }
-    }
 }
 
 /// Turns the path dependency on the framework crate into a registry one: `rustcanvas = { path = ".." }` and
-/// `rustcanvas = { version = "..", path = ".." }` become `rustcanvas = "<version>"`; other lines are untouched.
+/// `rustcanvas = { version = "..", path = ".." }` become `rustcanvas = "<version>"` (the embedded hosts match exactly the framework version of the embedded manifest, so that is the minimum); other lines are untouched.
 pub fn registry_dependency(manifest: &str, version: &str) -> String {
     let mut out: Vec<String> = manifest
         .lines()

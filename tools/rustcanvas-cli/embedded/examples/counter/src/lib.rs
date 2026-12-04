@@ -1,7 +1,7 @@
 //! Smallest rustcanvas app: a counter, a settings tab and a details screen pushed on a `Nav` stack.
 //! No platform code at all.
 use rustcanvas::layout::{column, item, row, Align, Justify};
-use rustcanvas::{App, ButtonKind, Cx, Env, Nav, TextAlign, Ui};
+use rustcanvas::{App, BackDrag, ButtonKind, Cx, Env, Nav, TextAlign, Ui};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +67,11 @@ impl App for Counter {
 
     fn back(&self) -> Option<Action> {
         self.nav.can_pop().then_some(Action::Back)
+    }
+
+    /// The swipe back from the left edge: the Details screen follows the finger, then pops or springs back.
+    fn back_drag(&mut self, event: BackDrag, cx: &mut Cx) -> bool {
+        self.nav.back_drag(event, cx)
     }
 
     fn action_id(a: &Action) -> String {
