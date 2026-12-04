@@ -6,6 +6,7 @@ ROOT = os.path.join(os.path.dirname(__file__), "..", "results")
 cells = collections.defaultdict(list)
 for f in glob.glob(os.path.join(ROOT, "runs", "*", "*", "*.json")):
     r = json.load(open(f))
+    if r["impl"] == "kiln": r["impl"] = "rustcanvas"  # legacy alias: results recorded before the kiln -> RustCanvas rename keep impl "kiln"
     cells[(r["device"], r["app"], r["workload"], r["impl"])].append(r)
 
 def get(r, key):
