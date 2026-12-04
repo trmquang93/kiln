@@ -9,7 +9,11 @@ pub struct Project {
     pub crate_name: String,
     /// Xcode target / app name (iOS only).
     pub app: Option<String>,
+    /// The iOS bundle id (`PRODUCT_BUNDLE_IDENTIFIER`), or the Android id when the project has no iOS half.
     pub bundle_id: String,
+    /// The Android `applicationId` when it is set. iOS ids are often mixed case, Android packages lower case, so
+    /// everything Android (the Kotlin package and folder, `adb`) must use this one: see `android_id`.
+    pub application_id: Option<String>,
     pub ios: bool,
     pub android: bool,
 }
@@ -47,6 +51,14 @@ impl Project {
         let crate_name = assigned(&script, "CRATE")
             .ok_or_else(|| Fail::new("build script has no CRATE=<name> line"))?;
         let app = if ios { assigned(&script, "APP") } else { None };
+        let application_id = std::fs::read_to_string(root.join("android/app/build.gradle.kts"))
+            .ok()
+            .and_then(|g| {
+                let line = g
+                    .lines()
+                    .find(|l| l.trim_start().starts_with("applicationId"))?;
+                Some(line.split('"').nth(1)?.to_string())
+            });
         let bundle_id = if ios {
             std::fs::read_to_string(root.join("ios/project.yml"))
                 .ok()
@@ -54,13 +66,7 @@ impl Project {
         } else {
             None
         }
-        .or_else(|| {
-            let g = std::fs::read_to_string(root.join("android/app/build.gradle.kts")).ok()?;
-            let line = g
-                .lines()
-                .find(|l| l.trim_start().starts_with("applicationId"))?;
-            Some(line.split('"').nth(1)?.to_string())
-        })
+        .or_else(|| application_id.clone())
         .ok_or_else(|| {
             Fail::new("cannot read the bundle id (ios/project.yml or android/app/build.gradle.kts)")
         })?;
@@ -69,9 +75,15 @@ impl Project {
             crate_name,
             app,
             bundle_id,
+            application_id,
             ios,
             android,
         })
+    }
+
+    /// The id of the Android app: its `applicationId`, else the bundle id (a project scaffolded with one id for both).
+    pub fn android_id(&self) -> &str {
+        self.application_id.as_deref().unwrap_or(&self.bundle_id)
     }
 
     pub fn platforms(&self) -> Vec<&'static str> {

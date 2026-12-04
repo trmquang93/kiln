@@ -51,7 +51,10 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     };
     let replies = send(
         &target,
-        &p.bundle_id,
+        match platform {
+            Platform::Android => p.android_id(),
+            Platform::Ios => &p.bundle_id,
+        },
         commands,
         Duration::from_millis(timeout),
     )?;

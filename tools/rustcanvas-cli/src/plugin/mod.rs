@@ -232,7 +232,7 @@ pub fn generated_files(p: &Project) -> (Option<PathBuf>, Option<PathBuf>) {
     let kotlin = p.android.then(|| {
         p.root.join(format!(
             "android/app/src/main/kotlin/{}/RustCanvasPlugins.kt",
-            p.bundle_id.replace('.', "/")
+            p.android_id().replace('.', "/")
         ))
     });
     (swift, kotlin)
@@ -256,7 +256,8 @@ pub fn regenerate(p: &Project, write: bool) -> Result<Vec<PathBuf>, Fail> {
         "--crate",
         &p.crate_name,
         "--bundle",
-        &p.bundle_id,
+        // Only the Kotlin `package` line uses it: that is the Android id, which may differ in case from the iOS one.
+        p.android_id(),
     ]);
     let (tmp_swift, tmp_kotlin) = (
         tmp.join("RustCanvasPlugins.swift"),
@@ -295,6 +296,60 @@ pub fn regenerate(p: &Project, write: bool) -> Result<Vec<PathBuf>, Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A project whose iOS bundle id and Android applicationId differ in case (iOS ids are often mixed case, Android
+    /// packages must be lower case): the Kotlin registry belongs to the Android id, in its package line and its folder.
+    #[test]
+    fn the_kotlin_registry_uses_the_android_application_id_not_the_ios_bundle_id() {
+        let dir =
+            std::env::temp_dir().join(format!("rustcanvas-cli-pkgcase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let w = |rel: &str, text: &str| {
+            let f = dir.join(rel);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, text).unwrap();
+        };
+        w("build-ios.sh", "CRATE=demo\nAPP=Demo\n");
+        w("build-android.sh", "CRATE=demo\n");
+        w(
+            "ios/project.yml",
+            "settings:\n  base:\n    PRODUCT_BUNDLE_IDENTIFIER: com.acme.Demo\n",
+        );
+        w(
+            "android/app/build.gradle.kts",
+            "android {\n    namespace = \"com.acme.demo\"\n    defaultConfig {\n        applicationId = \"com.acme.demo\"\n    }\n}\n",
+        );
+        w(manifest::REGISTRY, "");
+        let p = Project::load(&dir).unwrap();
+        assert_eq!(
+            p.bundle_id, "com.acme.Demo",
+            "the iOS id stays what Xcode has"
+        );
+        assert_eq!(p.android_id(), "com.acme.demo");
+        let (swift, kotlin) = generated_files(&p);
+        assert!(
+            swift.unwrap().ends_with("ios/Demo/RustCanvasPlugins.swift"),
+            "iOS files keep the Xcode target folder"
+        );
+        assert!(
+            kotlin
+                .unwrap()
+                .ends_with("android/app/src/main/kotlin/com/acme/demo/RustCanvasPlugins.kt"),
+            "the Kotlin file sits in the applicationId's folder"
+        );
+        let changed = regenerate(&p, true).unwrap();
+        let kt = changed
+            .iter()
+            .find(|f| f.extension().is_some_and(|e| e == "kt"))
+            .expect("a Kotlin registry was written");
+        let text = std::fs::read_to_string(kt).unwrap();
+        assert!(
+            text.contains("\npackage com.acme.demo\n"),
+            "package is the applicationId, not com.acme.Demo:\n{text}"
+        );
+        assert!(!text.contains("com.acme.Demo"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn relative_paths() {
