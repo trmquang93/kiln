@@ -41,7 +41,7 @@ impl Maven {
                 "ORG_GRADLE_PROJECT_signingInMemoryKey",
                 "ORG_GRADLE_PROJECT_signingInMemoryKeyPassword",
             ],
-            Maven::Github => &["GITHUB_TOKEN"],
+            Maven::Github => &["GITHUB_ACTOR", "GITHUB_TOKEN"],
             Maven::Local => &[],
         }
     }
@@ -329,6 +329,15 @@ impl Plan {
     fn has_maven(&self) -> bool {
         self.m.android.is_some()
     }
+    /// `owner/repo` of the manifest's `repository` when it is a `github.com` URL.
+    fn github_repo(&self) -> Option<String> {
+        github_repo(self.m.repository.as_deref()?)
+    }
+    /// Where the Gradle build uploads to when the target is GitHub Packages.
+    fn github_maven_url(&self) -> Option<String> {
+        self.github_repo()
+            .map(|r| format!("https://maven.pkg.github.com/{r}"))
+    }
     fn tag(&self) -> String {
         format!("v{}", self.version)
     }
@@ -399,7 +408,11 @@ impl Plan {
         v.push(json!({ "id": "cargo", "what": "publish the crate to crates.io", "command": "cargo publish", "env": ["CARGO_REGISTRY_TOKEN"] }));
         if let Some(a) = &self.m.android {
             let task = self.gradle_task();
-            v.push(json!({ "id": "maven", "what": format!("publish {}:{}:{} to Maven ({})", a.group, a.artifact, self.version, self.maven.name()), "command": format!("(cd {} && ./gradlew {task} -PkilnMaven={})", a.module, self.maven.name()), "env": self.maven.env() }));
+            let target = match (self.maven, self.github_maven_url()) {
+                (Maven::Github, Some(url)) => format!("github: {url}"),
+                _ => self.maven.name().to_string(),
+            };
+            v.push(json!({ "id": "maven", "what": format!("publish {}:{}:{} to Maven ({target})", a.group, a.artifact, self.version), "command": format!("(cd {} && ./gradlew {task} -PkilnMaven={})", a.module, self.maven.name()), "env": self.maven.env() }));
         }
         v.push(json!({ "id": "tag", "what": "tag the release and push it: the tag is what SwiftPM resolves", "command": format!("git tag -a {tag} -m \"release {tag}\"; git push {} HEAD refs/tags/{tag}", self.remote) }));
         v
@@ -410,6 +423,20 @@ impl Plan {
             v.extend(self.maven.env());
         }
         v
+    }
+}
+
+/// `owner/repo` of a `https://github.com/<owner>/<repo>[.git]` URL.
+fn github_repo(url: &str) -> Option<String> {
+    let r = url.trim_end_matches('/');
+    let r = r.strip_suffix(".git").unwrap_or(r);
+    let path = r
+        .strip_prefix("https://github.com/")
+        .or_else(|| r.strip_prefix("http://github.com/"))?;
+    let mut parts = path.split('/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(o), Some(n), None) if !o.is_empty() && !n.is_empty() => Some(format!("{o}/{n}")),
+        _ => None,
     }
 }
 
@@ -583,10 +610,21 @@ fn preflight(plan: &Plan, results: &mut Vec<Value>, missing: &mut Vec<Missing>, 
     if plan.has_maven() {
         absent.extend(plan.maven.env().iter().copied().filter(|n| !env_set(n)));
     }
+    if plan.has_maven() && plan.maven == Maven::Github && plan.github_repo().is_none() {
+        missing.push(Missing {
+            step: "maven",
+            what: format!(
+                "plugin.repository ({}) is not a https://github.com/<owner>/<repo> URL, so the GitHub Packages URL cannot be formed",
+                m.repository.as_deref().unwrap_or("not set")
+            ),
+            fix: "set repository in kiln-plugin.toml to the GitHub repository the package belongs to".into(),
+        });
+    }
     for n in &absent {
         let fix = match *n {
             "CARGO_REGISTRY_TOKEN" => "create an API token at crates.io/settings/tokens and export it (or run `cargo login`)".to_string(),
             "GITHUB_TOKEN" => "export a GitHub token with the write:packages scope".to_string(),
+            "GITHUB_ACTOR" => "export your GitHub user name (GitHub Actions sets it itself)".to_string(),
             _ => format!("export {n} (see {DOC})"),
         };
         missing.push(Missing {
@@ -928,6 +966,11 @@ fn release_step(plan: &Plan, id: &str, steps: &mut Steps) -> Result<Value, Fail>
             if let Some(j) = crate::build::java_home() {
                 c.env("JAVA_HOME", j);
             }
+            // The build uploads to https://maven.pkg.github.com/$GITHUB_REPOSITORY: pin it to the manifest's repository
+            // so the upload goes where the dry run said (Actions sets it to the repository that runs the workflow).
+            if let (Maven::Github, Some(r)) = (plan.maven, plan.github_repo()) {
+                c.env("GITHUB_REPOSITORY", r);
+            }
             steps.run("gradle publish", c)?;
             if plan.maven == Maven::Central {
                 // The staging API takes the upload; this call hands it to the Portal for release. The shell reads the
@@ -947,11 +990,7 @@ fn release_step(plan: &Plan, id: &str, steps: &mut Steps) -> Result<Value, Fail>
                 ),
                 Maven::Github => format!(
                     "https://github.com/{}/packages",
-                    plan.m
-                        .repository
-                        .as_deref()
-                        .unwrap_or("")
-                        .trim_start_matches("https://github.com/")
+                    plan.github_repo().unwrap_or_default()
                 ),
                 Maven::Local => format!(
                     "~/.m2/repository/{}",
@@ -1135,6 +1174,26 @@ mod tests {
             set_gradle_version(g, "0.2.0").unwrap(),
             "group = \"a\"\nversion = \"0.2.0\"\n    version = \"x\"\n"
         );
+    }
+
+    #[test]
+    fn github_repo_is_owner_slash_name_or_nothing() {
+        for ok in [
+            "https://github.com/acme/kiln-plugin-x",
+            "https://github.com/acme/kiln-plugin-x.git",
+            "https://github.com/acme/kiln-plugin-x/",
+        ] {
+            assert_eq!(github_repo(ok).as_deref(), Some("acme/kiln-plugin-x"), "{ok}");
+        }
+        for bad in [
+            "https://gitlab.com/acme/x",
+            "https://github.com/acme",
+            "https://github.com/acme/x/tree/main",
+            "https://maven.pkg.github.com/acme/x",
+            "",
+        ] {
+            assert_eq!(github_repo(bad), None, "{bad}");
+        }
     }
 
     #[test]
