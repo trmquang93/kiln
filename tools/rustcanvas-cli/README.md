@@ -8,15 +8,28 @@ cargo install rustcanvas-cli          # installs the `rustcanvas` binary
 rustcanvas --help
 ```
 
-**Needs a checkout of the repository.** `rustcanvas new`, `plugin new`, `plugin add`, and `build` / `plugin check` in an app that
-has a `rustcanvas-plugins.toml` (every scaffolded app does) read the starter app, host views, plugin kit and generator scripts from
-the repository, which is not part of this crate. Clone it once and point the CLI at it:
+**No checkout needed.** The starter app, host views, plugin kit and generator scripts are embedded in the binary (about 0.9 MB).
+`rustcanvas new`, `plugin new`, `plugin add`, `build` and `plugin check` extract them once into the cache directory
+(`~/Library/Caches/rustcanvas/` on macOS, `$XDG_CACHE_HOME` or `~/.cache/rustcanvas/` elsewhere; override with
+`RUSTCANVAS_CACHE=<dir>`) in a folder keyed by CLI version and content, and your project never gets a copy of it.
+Apps and plugins scaffolded this way depend on the published `rustcanvas = "0.1"` crate. Needs `bash`, `python3` 3.11 or newer
+(for `tomllib`) and `rsync` on the PATH.
+
+To work against a checkout of the repository instead (framework or skill development), point the CLI at it; the checkout wins
+over the embedded copy and the scaffolded app then depends on it by path:
 
 ```bash
 git clone https://github.com/trmquang93/rustcanvas
 export RUSTCANVAS=$PWD/rustcanvas                  # or pass --rustcanvas ./rustcanvas to `new` / `plugin new`
 rustcanvas new myapp
 ```
+
+A binary built inside the repository (`cargo run -p rustcanvas-cli`) uses that checkout automatically.
+
+## Changes
+
+- **0.1.1** works without a repository checkout: the scaffold is embedded and scaffolded apps depend on the registry `rustcanvas`.
+- 0.1.0 needed a checkout (`RUSTCANVAS=<path>`).
 
 The framework crate is [`rustcanvas`](https://crates.io/crates/rustcanvas). Full documentation: the repository README and `docs/`.
 

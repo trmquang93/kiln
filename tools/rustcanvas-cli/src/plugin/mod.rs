@@ -240,7 +240,7 @@ pub fn regenerate(p: &Project, write: bool) -> Result<Vec<PathBuf>, Fail> {
         return Ok(vec![]);
     }
     let root = crate::new::rustcanvas_root(None)?;
-    let script = root.join("skills/rustcanvas/scripts/gen-plugins.py");
+    let script = root.path.join("skills/rustcanvas/scripts/gen-plugins.py");
     let (swift, kotlin) = generated_files(p);
     let tmp = std::env::temp_dir().join(format!("rustcanvas-gen-{}", std::process::id()));
     std::fs::create_dir_all(&tmp)?;

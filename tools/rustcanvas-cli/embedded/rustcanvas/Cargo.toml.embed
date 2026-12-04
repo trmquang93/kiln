@@ -1,0 +1,32 @@
+[package]
+name = "rustcanvas"
+version = "0.1.0"
+edition = "2021"
+description = "Write the whole app UI once in Rust; each platform host is one thin canvas view."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/trmquang93/rustcanvas"
+readme = "../README.md"
+keywords = ["ui", "canvas", "ios", "android", "agents"]
+categories = ["gui", "graphics"]
+
+[features]
+# Real text layout: shaped glyph metrics, UAX #14 line breaking, RTL (about +0.5 MB on an arm64
+# release library). Turn off (`default-features = false`) for the smallest build; text is then measured
+# with the approximate glyph width and `App::fonts()` is ignored.
+default = ["shaping"]
+shaping = ["dep:swash", "dep:unicode-bidi"]
+# Headless PNG renderer (`render` module, `screenshot` agent command). Off by default so device
+# builds stay small; the example `reflex` binaries and the scaffolded project turn it on.
+render = ["shaping", "dep:tiny-skia", "dep:fontdue"]
+
+[dependencies]
+serde_json = { workspace = true }
+taffy = { version = "0.16", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+tiny-skia = { version = "0.12", optional = true }
+fontdue = { version = "0.9", optional = true }
+swash = { version = "0.2", optional = true, default-features = false, features = ["std"] }
+unicode-bidi = { version = "0.3", optional = true, default-features = false, features = ["std", "hardcoded-data"] }
+
+[dev-dependencies]
+# Lets `cargo test -p rustcanvas` exercise the renderer too.
+rustcanvas = { path = ".", features = ["render"] }
