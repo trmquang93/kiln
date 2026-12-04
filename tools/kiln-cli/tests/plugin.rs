@@ -652,6 +652,7 @@ esac
         format!(
             r#"#!/bin/sh
 echo "gradle $*" >> "{log}"
+echo "gradle-env repo=$GITHUB_REPOSITORY actor=$GITHUB_ACTOR token=${{GITHUB_TOKEN:+yes}}" >> "{log}"
 case "$*" in *--dry-run*) exit 0 ;; esac
 v=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts | head -1)
 d="{m2}/com/acme/kiln-thing/$v"; mkdir -p "$d"; : > "$d/kiln-thing-$v.pom"
@@ -676,6 +677,9 @@ d="{m2}/com/acme/kiln-thing/$v"; mkdir -p "$d"; : > "$d/kiln-thing-$v.pom"
 
 impl Pub {
     fn publish(&self, args: &[&str], extra: &[(&str, &str)]) -> Output {
+        self.publish_to("local", args, extra)
+    }
+    fn publish_to(&self, maven: &str, args: &[&str], extra: &[(&str, &str)]) -> Output {
         let cargo = self.root.join("fake-cargo");
         let gradlew = self.root.join("fake-gradlew");
         let index = format!("file://{}", self.index.display());
@@ -710,7 +714,7 @@ impl Pub {
         envs.extend_from_slice(extra);
         let mut a = vec!["plugin", "publish"];
         a.extend_from_slice(args);
-        a.extend(["--maven", "local", "--json"]);
+        a.extend(["--maven", maven, "--json"]);
         kiln_in(&self.plugin, &a, &envs)
     }
     fn calls(&self) -> String {
@@ -758,7 +762,7 @@ fn publish_dry_run_lists_every_step_and_changes_nothing() {
         "a dry run writes no progress file"
     );
     assert!(
-        p.calls().lines().all(|l| l.contains("--dry-run")),
+        p.calls().lines().filter(|l| !l.starts_with("gradle-env")).all(|l| l.contains("--dry-run")),
         "only read-only tool calls: {}",
         p.calls()
     );
@@ -1137,7 +1141,7 @@ fn publish_refuses_to_start_when_something_is_not_ready() {
     }
     assert_eq!(p.fingerprint(), before, "nothing happened");
     assert!(
-        p.calls().lines().all(|l| l.contains("--dry-run")),
+        p.calls().lines().filter(|l| !l.starts_with("gradle-env")).all(|l| l.contains("--dry-run")),
         "only read-only probes ran: {}",
         p.calls()
     );
@@ -1190,4 +1194,137 @@ fn publish_refuses_to_start_when_something_is_not_ready() {
     assert!(all_output(&o).contains("CARGO_REGISTRY_TOKEN"));
     let _ = std::fs::remove_dir_all(&p.root);
     let _ = std::fs::remove_dir_all(&q.root);
+}
+
+// ---- GitHub Packages as the Maven target ---------------------------------------------------------------------
+
+const GH_URL: &str = "https://maven.pkg.github.com/acme/kiln-plugin-thing";
+/// No GitHub credentials in the child, whatever the machine running the tests has exported.
+const NO_GH: [(&str, &str); 2] = [("GITHUB_ACTOR", ""), ("GITHUB_TOKEN", "")];
+
+fn gh_creds() -> [(&'static str, &'static str); 2] {
+    [("GITHUB_ACTOR", "acme"), ("GITHUB_TOKEN", CANARY)]
+}
+
+fn gradle_publishes(calls: &str) -> usize {
+    calls
+        .lines()
+        .filter(|l| l.starts_with("gradle publish -PkilnMaven=github") && !l.contains("--dry-run"))
+        .count()
+}
+
+#[test]
+fn publish_github_dry_run_lists_the_packages_url_the_credentials_and_changes_nothing() {
+    let p = publish_setup("gh-dry");
+    let before = p.fingerprint();
+
+    // without credentials: not ready, both variables named, still a successful doctor run
+    let o = p.publish_to("github", &["--bump", "patch", "--dry-run"], &NO_GH);
+    let v = ok(&o);
+    assert_eq!((v["ready"].clone(), v["maven"].as_str()), (false.into(), Some("github")), "{v}");
+    let missing: Vec<&str> = v["missing"].as_array().unwrap().iter().map(|m| m["missing"].as_str().unwrap()).collect();
+    for name in ["GITHUB_ACTOR", "GITHUB_TOKEN"] {
+        assert!(missing.iter().any(|m| m.contains(name)), "{name} not reported: {missing:?}");
+    }
+    assert!(!missing.iter().any(|m| m.contains("MAVEN_") || m.contains("signing")), "no Central variables: {missing:?}");
+    let maven = v["steps"].as_array().unwrap().iter().find(|s| s["id"] == "maven").unwrap();
+    assert!(maven["what"].as_str().unwrap().contains(GH_URL), "the Maven URL is listed: {maven}");
+    assert_eq!(maven["command"], "(cd android && ./gradlew publish -PkilnMaven=github)", "{maven}");
+    assert_eq!(maven["env"], serde_json::json!(["GITHUB_ACTOR", "GITHUB_TOKEN"]), "{maven}");
+    assert!(all_output(&o).contains(GH_URL), "the human listing shows the URL too");
+
+    // with credentials: ready, and the secret value never appears
+    let o = p.publish_to("github", &["--bump", "patch", "--dry-run"], &gh_creds());
+    let v = ok(&o);
+    assert_eq!(v["ready"], true, "{v}");
+    assert!(!all_output(&o).contains(CANARY), "the token value is never printed");
+    assert!(all_output(&o).contains("GITHUB_TOKEN"), "its name is");
+    assert!(p.calls().lines().filter(|l| l.starts_with("gradle ") && !l.starts_with("gradle-env")).all(|l| l.contains("--dry-run")), "{}", p.calls());
+    assert!(!p.plugin.join(".kiln-publish.json").exists());
+    assert_eq!(p.fingerprint(), before);
+
+    // a repository that is not on github.com cannot form a Packages URL
+    let m = p.plugin.join("kiln-plugin.toml");
+    let text = read(&m).replace("https://github.com/acme/", "https://gitlab.com/acme/");
+    std::fs::write(&m, text).unwrap();
+    git(&p.plugin, &["commit", "-q", "-am", "elsewhere"]);
+    let v = ok(&p.publish_to("github", &["--dry-run"], &gh_creds()));
+    assert_eq!(v["ready"], false, "{v}");
+    assert!(
+        v["missing"].as_array().unwrap().iter().any(|m| m["missing"].as_str().unwrap().contains("GitHub Packages URL cannot be formed")),
+        "{v}"
+    );
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+#[test]
+fn publish_github_runs_gradle_publish_with_credentials_from_the_environment_only() {
+    let p = publish_setup("gh-run");
+    // `.git` and a trailing slash in the repository must still give owner/repo
+    let m = p.plugin.join("kiln-plugin.toml");
+    let text = read(&m).replace("https://github.com/acme/kiln-plugin-thing", "https://github.com/acme/kiln-plugin-thing.git/");
+    std::fs::write(&m, text).unwrap();
+    git(&p.plugin, &["commit", "-q", "-am", "repository with .git"]);
+    let o = p.publish_to("github", &["--bump", "minor"], &gh_creds());
+    let v = ok(&o);
+    assert_eq!(v["partial"], false, "{v}");
+    let out = v["out"].as_array().unwrap();
+    assert!(out.iter().any(|s| s == "Maven (github): com.acme:kiln-thing:0.2.0"), "{v}");
+    assert!(!all_output(&o).contains(CANARY), "the secret never appears in output");
+    let calls = p.calls();
+    assert_eq!(gradle_publishes(&calls), 1, "{calls}");
+    assert!(!calls.contains("publishToMavenLocal"), "{calls}");
+    assert!(
+        calls.contains("gradle-env repo=acme/kiln-plugin-thing actor=acme token=yes"),
+        "Gradle got the repository the dry run named, and the credentials from the environment: {calls}"
+    );
+    assert!(!calls.contains(CANARY), "{calls}");
+    let state: Value = serde_json::from_str(&read(p.plugin.join(".kiln-publish.json"))).unwrap();
+    assert_eq!(state["maven"], "github", "{state}");
+    assert_eq!(state["steps"]["maven"]["status"], "done", "{state}");
+    assert_eq!(state["steps"]["maven"]["url"], "https://github.com/acme/kiln-plugin-thing/packages", "{state}");
+    assert!(!read(p.plugin.join(".kiln-publish.json")).contains(CANARY), "no secret in the state file");
+
+    // a real run without credentials stops before anything is published
+    let q = publish_setup("gh-run-nocreds");
+    let o = q.publish_to("github", &["--bump", "patch"], &NO_GH);
+    assert_eq!(o.status.code(), Some(1), "{}", all_output(&o));
+    assert!(all_output(&o).contains("GITHUB_TOKEN"), "{}", all_output(&o));
+    assert!(q.calls().is_empty(), "nothing ran: {}", q.calls());
+    assert!(q.remote_tags().trim().is_empty());
+    let _ = std::fs::remove_dir_all(&p.root);
+    let _ = std::fs::remove_dir_all(&q.root);
+}
+
+#[test]
+fn publish_github_resume_after_an_injected_failure_publishes_each_half_once() {
+    for fail_at in ["maven", "tag"] {
+        let p = publish_setup(&format!("gh-resume-{fail_at}"));
+        let creds = gh_creds();
+        let mut env = vec![("KILN_PUBLISH_FAIL_AT", fail_at)];
+        env.extend(creds);
+        let o = p.publish_to("github", &["--bump", "patch"], &env);
+        assert_eq!(o.status.code(), Some(1), "{fail_at}: {}", all_output(&o));
+        let v = json(&o);
+        assert_eq!(v["partial"], true, "{fail_at}: {v}");
+        assert!(v["not_out"].as_array().unwrap().iter().any(|s| s == fail_at), "{v}");
+        assert!(!all_output(&o).contains(CANARY));
+        assert_eq!(gradle_publishes(&p.calls()), if fail_at == "maven" { 0 } else { 1 }, "{}", p.calls());
+
+        // resume reads the target from the progress file: `--maven github` is not needed to stay on GitHub Packages
+        let state: Value = serde_json::from_str(&read(p.plugin.join(".kiln-publish.json"))).unwrap();
+        assert_eq!(state["maven"], "github", "{state}");
+        let o = p.publish_to("local", &["--resume"], &gh_creds());
+        let v = ok(&o);
+        assert_eq!(v["partial"], false, "{fail_at}: {v}");
+        assert!(
+            v["out"].as_array().unwrap().iter().any(|s| s == "Maven (github): com.acme:kiln-thing:0.1.1"),
+            "{fail_at}: resumed on GitHub Packages, not on the target named by the flag: {v}"
+        );
+        let calls = p.calls();
+        assert_eq!(gradle_publishes(&calls), 1, "{fail_at}: uploaded to GitHub Packages exactly once: {calls}");
+        assert!(!calls.contains("publishToMavenLocal"), "{fail_at}: {calls}");
+        assert_eq!(p.remote_tags().trim(), "v0.1.1", "{fail_at}");
+        let _ = std::fs::remove_dir_all(&p.root);
+    }
 }

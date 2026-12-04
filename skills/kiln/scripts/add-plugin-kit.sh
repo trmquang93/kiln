@@ -40,7 +40,12 @@ if [ -d "$DEST/android" ]; then
 fi
 # The registration point `kiln plugin add` appends `.with(..)` lines above (only for an app whose lib.rs has the App impl).
 LIB="$DEST/$CRATE/src/lib.rs"
-if [ -f "$LIB" ] && grep -q '    fn action_id(' "$LIB" && ! grep -q 'kiln:plugins' "$LIB"; then
+if [ -f "$LIB" ] && grep -q 'fn plugins(' "$LIB" && ! grep -q 'kiln:plugins' "$LIB"; then
+  # The app already defines its own plugins(): injecting a second one would not compile, so leave lib.rs alone.
+  echo "add-plugin-kit: $LIB already defines fn plugins() without the '// kiln:plugins' marker, so it was left unchanged." >&2
+  echo "  Add the line '// kiln:plugins' as the last line inside the builder chain of that fn plugins() (below the .with(..) calls);" >&2
+  echo "  \`kiln plugin add\` appends its .with(..) lines above it." >&2
+elif [ -f "$LIB" ] && grep -q '    fn action_id(' "$LIB" && ! grep -q 'kiln:plugins' "$LIB"; then
   python3 - "$LIB" <<'PY'
 import sys
 p = sys.argv[1]
