@@ -106,7 +106,7 @@ pub fn placeholder_owner(s: &str) -> Option<&'static str> {
 }
 
 pub const USAGE: &str = "\
-rustcanvas plugin new <name> --owner USER [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--rustcanvas DIR]
+rustcanvas plugin new <name> --owner USER [--widget KIND] [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--rustcanvas DIR]
 rustcanvas plugin add <path|crate[@version]|git-url> [--yes] [--no-permissions] [--rev REF] [--project DIR]
 rustcanvas plugin list [--project DIR]
 rustcanvas plugin check [--project DIR | --dir PLUGIN_DIR]
@@ -114,6 +114,8 @@ rustcanvas plugin publish [--bump patch|minor|major|X.Y.Z] [--maven central|gith
 
   A plugin is one Rust crate plus an optional Swift package and Gradle module that share one version. See docs/plugins.md.
   new      scaffold a plugin (rustcanvas-plugin.toml, src/lib.rs with a fake native half, Package.swift + ios/, android/, CI, README).
+           --widget <kind> makes it a native-widget plugin: a Rust builder + event parse + `Plugin::widgets()`, a `[[widget]]` entry,
+           and a view in Swift and Kotlin behind `makeWidget(kind, id, emit)`
            --owner <github user or org> is required: it is the repository the Swift package is fetched from by tag
   add      wire a plugin into the app: Cargo dependency, SwiftPM package, Gradle module, Info.plist keys and Android
            permissions (printed first; merged with --yes or after a y/N answer on a terminal), the `.with(..)` line under
