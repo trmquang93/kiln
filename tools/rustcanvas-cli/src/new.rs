@@ -13,7 +13,8 @@ rustcanvas new <name> [--bundle-id com.acme.app] [--crate my_core] [--dest DIR] 
   <name>       letters, digits, '-' or '_', starting with a letter; app = PascalCase(name), crate = snake_case(name)
   --bundle-id  default com.example.<name>; iOS bundle id = Android package
   --dest       default ./<name>; must be missing or empty
-  --rustcanvas       rustcanvas checkout holding skills/ (default: $RUSTCANVAS, else the checkout this binary was built from)";
+  --rustcanvas       rustcanvas checkout holding skills/ (default: $RUSTCANVAS, else the checkout this binary was built from, else the
+                     scaffold embedded in this binary, extracted to the cache dir; the app then depends on the registry crate)";
 
 pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let a = Args::parse(
@@ -40,7 +41,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let root = rustcanvas_root(a.value("rustcanvas"))?;
 
     let mut c = cmd("bash");
-    c.arg(root.join("skills/rustcanvas/scripts/scaffold.sh"))
+    c.arg(root.path.join("skills/rustcanvas/scripts/scaffold.sh"))
         .args([
             "--ui",
             "canvas",
@@ -53,7 +54,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
             "--dest",
         ])
         .arg(&dest)
-        .env("RUSTCANVAS", &root);
+        .env("RUSTCANVAS", &root.path);
     if !ios {
         c.arg("--no-ios");
     }
@@ -63,6 +64,12 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let mut steps = Steps::default();
     let out = steps.run("scaffold", c)?;
     let dir = dest.canonicalize()?;
+    if root.embedded {
+        // no checkout to point at: the app builds against the published framework crate
+        let manifest = dir.join(&crate_name).join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest)?;
+        std::fs::write(&manifest, registry_dependency(&text, &root.rustcanvas_version()))?;
+    }
     let gradle_wrapper = out.iter().any(|l| l.starts_with("gradle wrapper: created"));
     let mut platforms = vec![];
     if ios {
@@ -75,7 +82,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         human: format!("created {} (app {app}, crate {crate_name}, bundle id {bundle}); next: cd {} && rustcanvas build {}", dir.display(), dir.display(), platforms[0]),
         json: json!({
             "dir": dir, "app": app, "crate": crate_name, "bundle_id": bundle, "platforms": platforms,
-            "gradle_wrapper": gradle_wrapper && android, "rustcanvas": root, "steps": steps.to_json(),
+            "gradle_wrapper": gradle_wrapper && android, "rustcanvas": root.path, "source": root.source(), "steps": steps.to_json(),
         }),
     })
 }
@@ -135,12 +142,60 @@ fn is_rustcanvas_root(p: &Path) -> bool {
     p.join("skills/rustcanvas/scripts/scaffold.sh").is_file() && p.join("rustcanvas/Cargo.toml").is_file()
 }
 
-/// rustcanvas checkout: --rustcanvas, $RUSTCANVAS, the checkout this binary was built from, or an ancestor of the binary.
-pub fn rustcanvas_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
+/// Where the starter app, host views and skill scripts are read from.
+pub struct Root {
+    pub path: PathBuf,
+    /// The tree embedded in this binary (extracted to the cache dir), not a repository checkout.
+    pub embedded: bool,
+}
+
+impl Root {
+    pub fn source(&self) -> &'static str {
+        if self.embedded {
+            "embedded"
+        } else {
+            "checkout"
+        }
+    }
+
+    /// Version of the framework crate this root holds (`rustcanvas/Cargo.toml`).
+    pub fn rustcanvas_version(&self) -> String {
+        std::fs::read_to_string(self.path.join("rustcanvas/Cargo.toml"))
+            .ok()
+            .and_then(|t| {
+                t.lines().find_map(|l| {
+                    l.strip_prefix("version = ")
+                        .map(|v| v.trim().trim_matches('"').to_string())
+                })
+            })
+            .unwrap_or_else(|| "0.1.0".into())
+    }
+}
+
+/// Turns the path dependency on the framework crate into a registry one: `rustcanvas = { path = ".." }` and
+/// `rustcanvas = { version = "..", path = ".." }` become `rustcanvas = "<version>"` (the embedded hosts match exactly the framework version of the embedded manifest, so that is the minimum); other lines are untouched.
+pub fn registry_dependency(manifest: &str, version: &str) -> String {
+    let mut out: Vec<String> = manifest
+        .lines()
+        .map(|l| {
+            if l.starts_with("rustcanvas = {") && l.contains("path =") && !l.contains("features") {
+                format!("rustcanvas = \"{version}\"")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    out.push(String::new());
+    out.join("\n")
+}
+
+/// Where the scaffold files come from: --rustcanvas, $RUSTCANVAS, the checkout this binary was built from, an ancestor of the
+/// binary (all repository checkouts, so repository development sees its own edits), else the copy embedded in the binary.
+pub fn rustcanvas_root(flag: Option<&str>) -> Result<Root, Fail> {
     if let Some(p) = flag {
         let p = PathBuf::from(p);
         return if is_rustcanvas_root(&p) {
-            Ok(p.canonicalize()?)
+            Ok(Root { path: p.canonicalize()?, embedded: false })
         } else {
             Err(Fail::new(format!(
                 "--rustcanvas {}: not a rustcanvas checkout (no skills/rustcanvas/scripts/scaffold.sh)",
@@ -156,11 +211,14 @@ pub fn rustcanvas_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
     if let Ok(exe) = std::env::current_exe() {
         cands.extend(exe.ancestors().skip(1).map(Path::to_path_buf));
     }
-    cands
+    if let Some(p) = cands
         .into_iter()
         .find(|p| is_rustcanvas_root(p))
         .and_then(|p| p.canonicalize().ok())
-        .ok_or_else(|| Fail::new("rustcanvas checkout not found: this command copies the starter app, host views and skill from the repository (not shipped in the crate). Run `git clone https://github.com/trmquang93/rustcanvas`, then pass --rustcanvas <path> or set RUSTCANVAS=<path> (it must contain skills/rustcanvas)"))
+    {
+        return Ok(Root { path: p, embedded: false });
+    }
+    Ok(Root { path: crate::embedded::extract()?, embedded: true })
 }
 
 #[cfg(test)]
@@ -188,6 +246,17 @@ mod tests {
 
     #[test]
     fn finds_this_checkout() {
-        assert!(rustcanvas_root(None).is_ok());
+        let r = rustcanvas_root(None).unwrap();
+        assert!(!r.embedded, "the repository this test runs in wins over the embedded copy");
+    }
+
+    #[test]
+    fn registry_dependency_replaces_only_the_path_line() {
+        let t = "[dependencies]\nrustcanvas = { path = \"/x/rustcanvas\" }\nserde_json = \"1\"\n";
+        assert_eq!(registry_dependency(t, "0.1"), "[dependencies]\nrustcanvas = \"0.1\"\nserde_json = \"1\"\n");
+        let t = "rustcanvas = { version = \"0.1.0\", path = \"../rustcanvas\" }\n";
+        assert_eq!(registry_dependency(t, "0.1"), "rustcanvas = \"0.1\"\n");
+        let keep = "rustcanvas = { path = \"..\", features = [\"render\"] }\n";
+        assert_eq!(registry_dependency(keep, "0.1"), keep, "a line with features is left for a human");
     }
 }

@@ -5,6 +5,7 @@ mod agent;
 mod args;
 mod build;
 mod dev;
+mod embedded;
 mod fail;
 mod new;
 mod plugin;

@@ -153,18 +153,10 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let root = crate::new::rustcanvas_root(a.value("rustcanvas"))?;
     std::fs::create_dir_all(&dest)?;
     let dest = dest.canonicalize()?;
-    let rustcanvas_crate = root.join("rustcanvas");
-    let rustcanvas_version = std::fs::read_to_string(rustcanvas_crate.join("Cargo.toml"))
-        .ok()
-        .and_then(|t| {
-            t.lines().find_map(|l| {
-                l.strip_prefix("version = ")
-                    .map(|v| v.trim().trim_matches('"').to_string())
-            })
-        })
-        .unwrap_or_else(|| "0.1.0".into());
+    let rustcanvas_crate = root.path.join("rustcanvas");
+    let rustcanvas_version = root.rustcanvas_version();
     // inside the rustcanvas checkout (examples) a relative path keeps the crate relocatable with the checkout
-    let rustcanvas_path = if dest.starts_with(&root) {
+    let rustcanvas_path = if dest.starts_with(&root.path) {
         rel_path(&dest, &rustcanvas_crate)
     } else {
         rustcanvas_crate.to_string_lossy().into_owned()
@@ -195,14 +187,19 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         vars.push(("__KIND__", w.kind.clone()));
         vars.push(("__WIDGET__", w.type_name.clone()));
     }
-    let template = root.join("skills/rustcanvas/templates/plugin");
+    let template = root.path.join("skills/rustcanvas/templates/plugin");
     let mut files = 0;
     render(&template, &dest, "", &vars, ios, android, &mut files)?;
     if widget.is_some() {
         // the widget template holds only what differs from a plain plugin: it is rendered over it
-        let overlay = root.join("skills/rustcanvas/templates/plugin-widget");
+        let overlay = root.path.join("skills/rustcanvas/templates/plugin-widget");
         let mut extra = 0;
         render(&overlay, &dest, "", &vars, ios, android, &mut extra)?;
+    }
+    if root.embedded {
+        // no checkout to point at: the plugin builds against the published framework crate
+        let cargo = dest.join("Cargo.toml");
+        std::fs::write(&cargo, crate::new::registry_dependency(&std::fs::read_to_string(&cargo)?, &root.rustcanvas_version()))?;
     }
     let mut manifest = std::fs::read_to_string(dest.join("rustcanvas-plugin.toml"))?;
     if let Some(w) = &widget {
@@ -233,7 +230,7 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
             "dir": dest, "name": n.crate_name, "ns": n.ns, "crate_ident": n.crate_ident, "version": "0.1.0",
             "widget": widget.as_ref().map(|w| json!({ "kind": w.kind, "type": w.type_name })),
             "ios": ios.then_some(&n.swift_pkg), "android": android.then(|| format!("{group}:{}", n.artifact)),
-            "files": files, "gradle_wrapper": wrapper, "rustcanvas": root, "owner": owner,
+            "files": files, "gradle_wrapper": wrapper, "rustcanvas": root.path, "source": root.source(), "owner": owner,
             "repository": format!("https://github.com/{owner}/{}", n.crate_name),
             "kit": { "url": KIT_SWIFT_URL, "android_url": KIT_ANDROID_URL, "maven": KIT_MAVEN, "maven_version": kit_maven_version(), "version": KIT_VERSION, "unpublished": kit.clone() },
         }),
