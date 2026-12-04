@@ -4,8 +4,8 @@ Workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), on push to 
 
 | Job | Runner | Runs | Blocking |
 | --- | --- | --- | --- |
-| `rust` | ubuntu, macos | `cargo test --workspace --no-fail-fast` (386 tests at the time of writing) | yes |
-| `fmt-clippy` | ubuntu | `cargo fmt --check`, `cargo clippy --workspace --all-targets` | no: main has ~1000 fmt diffs and ~95 clippy warnings; flip to blocking (drop `continue-on-error`, add `-D warnings`) once clean |
+| `rust` | ubuntu, macos | `cargo test --workspace --no-fail-fast` (405 tests at the time of writing) | yes |
+| `fmt-clippy` | ubuntu | `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` | yes |
 | `swift-kit` | macos | `swift build`, `swift test` in `hosts/ios/RustCanvasPluginKit` (core files build on macOS) | yes |
 | `android-kit` | ubuntu | `./gradlew assembleDebug` on the Android kit laid out like the mirror (`scripts/kit-overlay/android` settings + wrapper) | yes |
 
@@ -13,7 +13,7 @@ Workflow: [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), on push to 
 ```bash
 cargo test --workspace --no-fail-fast
 cargo fmt --check
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 (cd hosts/ios/RustCanvasPluginKit && swift build && swift test)
 kit=$(mktemp -d) && cp -R hosts/android/rustcanvas-plugin-kit/. "$kit" && cp -R scripts/kit-overlay/android/{gradle,gradlew,settings.gradle.kts} "$kit" && (cd "$kit" && ./gradlew assembleDebug)
 ```
