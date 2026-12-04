@@ -78,11 +78,19 @@ K="$DEST/android/app/src/main/kotlin/${BUNDLE//.//}"
 sed -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$REPO/hosts/android/MainActivity.kt" > "$K/MainActivity.kt"
 # The plugin channel's native side (RustCanvasPluginKit, rustcanvas-plugin-kit, generated RustCanvasPlugins.*), as in a scaffolded project.
 "$REPO/skills/rustcanvas/scripts/add-plugin-kit.sh" "$REPO" "$DEST" "$NAME" "$BUNDLE" "$CRATE"
-# The native widget example uses the real rustcanvas-webview plugin (Rust + Swift + Kotlin), wired by `rustcanvas plugin add` as an app would.
+# The native widget example uses the real rustcanvas-webview plugin (Rust + Swift + Kotlin), a community plugin that lives in its own repo
+# (github.com/trmquang93/rustcanvas-webview) and is wired by `rustcanvas plugin add` as an app would. Its Rust half is an in-example module
+# in the repo (so the headless tests need nothing outside it): swap that for the plugin's crate here. RUSTCANVAS_WEBVIEW_DIR: a checkout of it.
 if [ "$EX" = native ]; then
+  WEBVIEW_DIR="${RUSTCANVAS_WEBVIEW_DIR:-$REPO/../rustcanvas-webview}"
+  [ -f "$WEBVIEW_DIR/rustcanvas-plugin.toml" ] || { echo "native needs a checkout of rustcanvas-webview: set RUSTCANVAS_WEBVIEW_DIR (looked in $WEBVIEW_DIR)" >&2; exit 1; }
   RUSTCANVAS_BIN="${CARGO_TARGET_DIR:-$REPO/target}/debug/rustcanvas"
   [ -x "$RUSTCANVAS_BIN" ] || ( cd "$REPO" && cargo build -q -p rustcanvas-cli --bin rustcanvas )
-  "$RUSTCANVAS_BIN" plugin add "$REPO/plugins/rustcanvas-webview" --project "$DEST" --yes >&2
+  rm -f "$DEST/$CRATE/src/webview.rs"
+  sedi 's#^pub mod webview;#use rustcanvas_webview as webview;#; s#\.with(webview::Webview::new())##' "$DEST/$CRATE/src/lib.rs"
+  "$RUSTCANVAS_BIN" plugin add "$WEBVIEW_DIR" --project "$DEST" --yes >&2
+  # The plugin depends on rustcanvas from crates.io; the app uses this checkout, so both must be one crate.
+  printf '\n[patch.crates-io]\nrustcanvas = { path = "%s/rustcanvas" }\n' "$REPO" >> "$DEST/$CRATE/Cargo.toml"
 fi
 
 # Benchmark-only hooks (not in the reference hosts): a `rows` launch argument / intent extra writes

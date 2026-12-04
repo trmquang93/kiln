@@ -1,5 +1,5 @@
-//! End-to-end test of native-widget plugins with the real binary: scaffold an app (`rustcanvas new`), add the in-repo
-//! `plugins/rustcanvas-webview`, scaffold a widget plugin (`plugin new --widget`), add that too, put both views on a
+//! End-to-end test of native-widget plugins with the real binary: scaffold an app (`rustcanvas new`), scaffold two widget
+//! plugins (`plugin new --widget`; the framework ships no widget plugin of its own), add both, put both views on a
 //! screen, then `plugin check` and `cargo test` in the plugin and in the app. No Xcode, Gradle or device needed
 //! (the device half is `docs/plugins.md`, "Plugins with a native widget"; evidence in `.local/qa-evidence/widget-p4/`).
 
@@ -91,7 +91,7 @@ fn cargo_test(dir: &Path) -> Output {
 
 /// The app's pushed screen, with the two views on it (the placeholder screen of the scaffold has none).
 const WIDGET_BLOCK: &str = r#"        ui.muted(if self.dark { "Dark mode: on" } else { "Dark mode: off" }, l["theme"], 17.0);
-        ui.widget(&rustcanvas_webview::Web::new("page").html("<p>hi</p><button onclick='rustcanvas.postMessage({n:1})'>go</button>").named("A page"), l["web"]);
+        ui.widget(&rustcanvas_plugin_chart::Plot::new("p").text("Plot"), l["web"]);
         ui.widget(&rustcanvas_plugin_gauge::Dial::new("g").text("Tap me"), l["gauge"]);"#;
 
 const APP_TEST: &str = r#"use demo::Counter;
@@ -113,7 +113,7 @@ fn two_widget_plugins_put_two_slots_on_the_details_screen_and_their_events_reach
         let natives = d["natives"].as_array().unwrap();
         let kinds: Vec<(&str, &str, &str)> =
             natives.iter().map(|n| (n["ns"].as_str().unwrap(), n["kind"].as_str().unwrap(), n["status"].as_str().unwrap())).collect();
-        assert_eq!(kinds, [("webview", "web", "ok"), ("gauge", "dial", "ok")], "{w}x{h}: {d}");
+        assert_eq!(kinds, [("chart", "plot", "ok"), ("gauge", "dial", "ok")], "{w}x{h}: {d}");
         for n in natives {
             let r: Vec<f64> = n["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
             assert!(r[0] >= 0.0 && r[0] + r[2] <= w as f64 && r[1] + r[3] <= h as f64, "{w}x{h}: slot off screen {n}");
@@ -124,9 +124,8 @@ fn two_widget_plugins_put_two_slots_on_the_details_screen_and_their_events_reach
 "#;
 
 #[test]
-fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and_everything_passes()
-{
-    let root = rustcanvas_root();
+fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_another_widget_plugin_and_everything_passes(
+) {
     let parent = tmp("app");
 
     // 1. the widget plugin: scaffold, own check, own flow tests on its fake native half
@@ -142,6 +141,19 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
         (Some("dial"), Some("Dial"))
     );
     let plugin = parent.join("rustcanvas-plugin-gauge");
+    // a second widget plugin, added to the app next to the first
+    let n = ok(&rustcanvas(
+        &parent,
+        &[
+            "plugin", "new", "chart", "--widget", "plot", "--owner", "acme", "--group", "com.acme",
+            "--json",
+        ],
+    ));
+    assert_eq!(
+        (n["widget"]["kind"].as_str(), n["widget"]["type"].as_str()),
+        (Some("plot"), Some("Plot"))
+    );
+    let chart = parent.join("rustcanvas-plugin-chart");
     for f in [
         "src/lib.rs",
         "tests/flows.rs",
@@ -239,14 +251,13 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
         ],
     ));
     let app = parent.join("demo");
-    let web = root.join("plugins/rustcanvas-webview");
     let a = ok(&rustcanvas(
         &app,
-        &["plugin", "add", &web.to_string_lossy(), "--json"],
+        &["plugin", "add", &chart.to_string_lossy(), "--json"],
     ));
     assert_eq!(
         (a["plugin"].as_str(), a["ios"].as_str()),
-        (Some("webview"), Some("RustCanvasWebview"))
+        (Some("chart"), Some("RustCanvasChart"))
     );
     let b = ok(&rustcanvas(
         &app,
@@ -258,7 +269,7 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
     );
     let lib = read(app.join("demo/src/lib.rs"));
     assert!(
-        lib.contains(".with(rustcanvas_webview::Webview::new())")
+        lib.contains(".with(rustcanvas_plugin_chart::Chart::new())")
             && lib.contains(".with(rustcanvas_plugin_gauge::Gauge::new())"),
         "{lib}"
     );
@@ -269,12 +280,12 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
     );
     let cargo = read(app.join("demo/Cargo.toml"));
     assert!(
-        cargo.contains("rustcanvas-webview") && cargo.contains("rustcanvas-plugin-gauge"),
+        cargo.contains("rustcanvas-plugin-chart") && cargo.contains("rustcanvas-plugin-gauge"),
         "{cargo}"
     );
     let project = read(app.join("ios/project.yml"));
     assert!(
-        project.contains("RustCanvasWebview") && project.contains("RustCanvasGauge"),
+        project.contains("RustCanvasChart") && project.contains("RustCanvasGauge"),
         "{project}"
     );
     assert!(read(app.join("android/settings.gradle.kts")).contains(":rustcanvas-gauge"));
@@ -282,7 +293,7 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
         .contains("implementation(project(\":rustcanvas-gauge\"))"));
     let swift = read(app.join("ios/Demo/RustCanvasPlugins.swift"));
     assert!(
-        swift.contains("WebviewPlugin()")
+        swift.contains("ChartPlugin()")
             && swift.contains("GaugePlugin()")
             && swift.contains("import RustCanvasGauge"),
         "{swift}"
@@ -291,7 +302,7 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
         "android/app/src/main/kotlin/io/github/trmquang93/rustcanvas/demo/RustCanvasPlugins.kt",
     ));
     assert!(
-        kt.contains("WebviewPlugin()") && kt.contains("com.acme.gauge.GaugePlugin()"),
+        kt.contains("com.acme.chart.ChartPlugin()") && kt.contains("com.acme.gauge.GaugePlugin()"),
         "{kt}"
     );
     let files = [
@@ -311,7 +322,7 @@ fn a_widget_plugin_scaffolded_with_widget_is_added_to_an_app_next_to_webview_and
     assert_eq!(before, after, "adding twice changes nothing");
     let listed = ok(&rustcanvas(&app, &["plugin", "list", "--json"]));
     assert!(
-        listed.to_string().contains("gauge") && listed.to_string().contains("webview"),
+        listed.to_string().contains("gauge") && listed.to_string().contains("chart"),
         "{listed}"
     );
     let c = ok(&rustcanvas(&app, &["plugin", "check", "--json"]));
