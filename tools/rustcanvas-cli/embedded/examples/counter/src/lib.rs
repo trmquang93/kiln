@@ -41,7 +41,12 @@ impl App for Counter {
     type Action = Action;
 
     fn new(_env: &Env) -> Self {
-        Counter { nav: Nav::new(Screen::Home), tab: Tab::Counter, count: 0, dark: false }
+        Counter {
+            nav: Nav::new(Screen::Home),
+            tab: Tab::Counter,
+            count: 0,
+            dark: false,
+        }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -124,13 +129,26 @@ impl App for Counter {
 impl Counter {
     fn home(&self, ui: &mut Ui<Action>) {
         let content = ui.tab_bar(&[
-            ("Counter", Action::Tab(Tab::Counter), self.tab == Tab::Counter),
-            ("Settings", Action::Tab(Tab::Settings), self.tab == Tab::Settings),
+            (
+                "Counter",
+                Action::Tab(Tab::Counter),
+                self.tab == Tab::Counter,
+            ),
+            (
+                "Settings",
+                Action::Tab(Tab::Settings),
+                self.tab == Tab::Settings,
+            ),
         ]);
         match self.tab {
             Tab::Counter => {
                 // The count and its buttons, centered in the space below the header.
-                let buttons = row().h(52.0).gap(20.0).justify(Justify::Center).child(item("dec").w(120.0)).child(item("inc").w(120.0));
+                let buttons = row()
+                    .h(52.0)
+                    .gap(20.0)
+                    .justify(Justify::Center)
+                    .child(item("dec").w(120.0))
+                    .child(item("inc").w(120.0));
                 let body = column()
                     .grow(1.0)
                     .gap(12.0)
@@ -138,20 +156,41 @@ impl Counter {
                     .child(item("count").h(120.0))
                     .child(buttons)
                     .child(item("reset").size(200.0, 48.0).align_self(Align::Center));
-                let l = column().child(item("title").h(40.0)).child(item("subtitle").h(24.0)).child(body).solve(content);
+                let l = column()
+                    .child(item("title").h(40.0))
+                    .child(item("subtitle").h(24.0))
+                    .child(body)
+                    .solve(content);
                 ui.label("Counter", l["title"], 28.0, true);
                 ui.muted("Drawn and driven by Rust", l["subtitle"], 15.0);
                 let text = ui.theme.text;
-                ui.text(self.count.to_string(), l["count"], 96.0, true, text, TextAlign::Center);
+                ui.text(
+                    self.count.to_string(),
+                    l["count"],
+                    96.0,
+                    true,
+                    text,
+                    TextAlign::Center,
+                );
                 ui.button(l["dec"], "−", ButtonKind::Secondary, Action::Decrement);
                 ui.button(l["inc"], "+", ButtonKind::Primary, Action::Increment);
                 ui.button(l["reset"], "Reset", ButtonKind::Secondary, Action::Reset);
             }
             Tab::Settings => {
-                let l = column().gap(24.0).child(item("title").h(40.0)).child(item("dark").h(56.0)).child(item("details").h(56.0)).solve(content);
+                let l = column()
+                    .gap(24.0)
+                    .child(item("title").h(40.0))
+                    .child(item("dark").h(56.0))
+                    .child(item("details").h(56.0))
+                    .solve(content);
                 ui.label("Settings", l["title"], 28.0, true);
                 ui.toggle_row(l["dark"], "Dark mode", self.dark, Action::ToggleDark);
-                ui.button(l["details"], "Details", ButtonKind::Secondary, Action::ShowDetails);
+                ui.button(
+                    l["details"],
+                    "Details",
+                    ButtonKind::Secondary,
+                    Action::ShowDetails,
+                );
             }
         }
     }
@@ -169,7 +208,15 @@ impl Counter {
         ui.button(l["back"], "‹ Back", ButtonKind::Secondary, Action::Back);
         ui.label("Details", l["title"], 28.0, true);
         ui.label(&format!("Count: {}", self.count), l["count"], 20.0, false);
-        ui.muted(if self.dark { "Dark mode: on" } else { "Dark mode: off" }, l["theme"], 17.0);
+        ui.muted(
+            if self.dark {
+                "Dark mode: on"
+            } else {
+                "Dark mode: off"
+            },
+            l["theme"],
+            17.0,
+        );
     }
 }
 

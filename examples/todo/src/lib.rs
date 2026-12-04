@@ -1,15 +1,19 @@
 //! A second, different rustcanvas app: a todo list with a text field, filters and an animated
 //! check-off/removal.
 use rustcanvas::anim::{ease_out, progress};
-use rustcanvas::theme::with_alpha;
 use rustcanvas::layout::{column, item, row, Align};
+use rustcanvas::theme::with_alpha;
 use rustcanvas::{App, ButtonKind, Cx, Edit, Env, Input, Insets, Rect, TextAlign, Ui};
 use serde_json::{json, Value};
 
 const ROW_H: f32 = 56.0;
 const FADE_MS: f32 = 220.0;
 const CHIP_MIN_W: f32 = 104.0;
-const CHIPS: [(&str, Filter); 3] = [("All", Filter::All), ("Active", Filter::Active), ("Done", Filter::Done)];
+const CHIPS: [(&str, Filter); 3] = [
+    ("All", Filter::All),
+    ("Active", Filter::Active),
+    ("Done", Filter::Done),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Filter {
@@ -52,8 +56,21 @@ const NEW_TASK: &str = "new_task";
 impl Todo {
     /// A list with `n` open tasks titled "Task 0001", "Task 0002", ... (benchmarks and tests).
     pub fn seeded(n: usize) -> Self {
-        let tasks = (1..=n).map(|i| Task { id: i as u32, title: format!("Task {i:04}"), done: false, toggled_at: 0, pinned: false }).collect();
-        Todo { tasks, next_id: n as u32 + 1, filter: Filter::All, draft: String::new() }
+        let tasks = (1..=n)
+            .map(|i| Task {
+                id: i as u32,
+                title: format!("Task {i:04}"),
+                done: false,
+                toggled_at: 0,
+                pinned: false,
+            })
+            .collect();
+        Todo {
+            tasks,
+            next_id: n as u32 + 1,
+            filter: Filter::All,
+            draft: String::new(),
+        }
     }
 
     fn add_draft(&mut self) -> bool {
@@ -63,7 +80,13 @@ impl Todo {
         }
         let id = self.next_id;
         self.next_id += 1;
-        self.tasks.push(Task { id, title, done: false, toggled_at: 0, pinned: false });
+        self.tasks.push(Task {
+            id,
+            title,
+            done: false,
+            toggled_at: 0,
+            pinned: false,
+        });
         self.draft.clear();
         true
     }
@@ -82,16 +105,30 @@ impl App for Todo {
 
     fn new(env: &Env) -> Self {
         // Benchmarks: a `bench_rows.txt` in the data dir starts the app with that many tasks.
-        let rows = std::fs::read_to_string(std::path::Path::new(&env.data_dir).join("bench_rows.txt")).ok().and_then(|s| s.trim().parse::<usize>().ok());
+        let rows =
+            std::fs::read_to_string(std::path::Path::new(&env.data_dir).join("bench_rows.txt"))
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok());
         if let Some(n) = rows.filter(|&n| n > 0 && !env.data_dir.is_empty()) {
             return Todo::seeded(n);
         }
         let tasks = ["Buy milk", "Write the framework", "Ship it"]
             .iter()
             .enumerate()
-            .map(|(i, t)| Task { id: i as u32 + 1, title: t.to_string(), done: false, toggled_at: 0, pinned: false })
+            .map(|(i, t)| Task {
+                id: i as u32 + 1,
+                title: t.to_string(),
+                done: false,
+                toggled_at: 0,
+                pinned: false,
+            })
             .collect();
-        Todo { tasks, next_id: 4, filter: Filter::All, draft: String::new() }
+        Todo {
+            tasks,
+            next_id: 4,
+            filter: Filter::All,
+            draft: String::new(),
+        }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -99,8 +136,18 @@ impl App for Todo {
         let l = column()
             .pad(16.0)
             .gap(12.0)
-            .child(column().child(item("title").h(40.0)).child(item("left").h(22.0)))
-            .child(row().h(48.0).gap(8.0).child(item("field").grow(1.0)).child(item("add").w(80.0)))
+            .child(
+                column()
+                    .child(item("title").h(40.0))
+                    .child(item("left").h(22.0)),
+            )
+            .child(
+                row()
+                    .h(48.0)
+                    .gap(8.0)
+                    .child(item("field").grow(1.0))
+                    .child(item("add").w(80.0)),
+            )
             .child(item("chips").h(40.0))
             .child(item("list").grow(1.0))
             .child(item("footer").h(52.0)) // always reserved, so the list does not jump when it appears
@@ -122,8 +169,17 @@ impl App for Todo {
         let chip_w = ((strip.w - 16.0) / 3.0).max(CHIP_MIN_W);
         ui.hscroll_area("filters", strip, chip_w * 3.0 + 16.0, |ui, c| {
             for (i, (label, f)) in CHIPS.into_iter().enumerate() {
-                let kind = if self.filter == f { ButtonKind::Primary } else { ButtonKind::Secondary };
-                ui.button(Rect::new(c.x + i as f32 * (chip_w + 8.0), c.y, chip_w, c.h), label, kind, Action::Filter(f));
+                let kind = if self.filter == f {
+                    ButtonKind::Primary
+                } else {
+                    ButtonKind::Secondary
+                };
+                ui.button(
+                    Rect::new(c.x + i as f32 * (chip_w + 8.0), c.y, chip_w, c.h),
+                    label,
+                    kind,
+                    Action::Filter(f),
+                );
             }
         });
 
@@ -131,16 +187,24 @@ impl App for Todo {
         let rows: Vec<&Task> = self.visible().collect();
         let list = l["list"];
         if rows.is_empty() {
-            ui.muted("Nothing here.", Rect::new(list.x, list.y, list.w, 24.0), 16.0);
+            ui.muted(
+                "Nothing here.",
+                Rect::new(list.x, list.y, list.w, 24.0),
+                16.0,
+            );
         }
         ui.list("tasks", list, ROW_H + 8.0, rows.len(), |ui, i, slot| {
             let t = rows[i];
             let card = Rect::new(slot.x, slot.y, slot.w, ROW_H);
             ui.card(card);
-            let (theme_text, theme_muted, accent) = (ui.theme.text, ui.theme.muted, ui.theme.accent);
+            let (theme_text, theme_muted, accent) =
+                (ui.theme.text, ui.theme.muted, ui.theme.accent);
             let r = row()
                 .align(Align::Center)
-                .insets(Insets { left: 14.0, ..Insets::default() })
+                .insets(Insets {
+                    left: 14.0,
+                    ..Insets::default()
+                })
                 .gap(14.0)
                 .child(item("check").size(26.0, 26.0))
                 .child(item("title").grow(1.0).align_self(Align::Stretch))
@@ -151,30 +215,75 @@ impl App for Todo {
             let boxr = r["check"];
             ui.fill(boxr, 8.0, with_alpha(theme_muted, 0.35));
             // `toggled_at == 0` means "never toggled": nothing to animate (tasks present at launch).
-            let p = if t.toggled_at == 0 { 1.0 } else { ease_out(progress(ui.now, t.toggled_at, FADE_MS)) };
+            let p = if t.toggled_at == 0 {
+                1.0
+            } else {
+                ease_out(progress(ui.now, t.toggled_at, FADE_MS))
+            };
             if p < 1.0 {
                 ui.animate_until(t.toggled_at + FADE_MS as u64);
             }
             let fill = if t.done { p } else { 1.0 - p };
             if fill > 0.0 {
                 let s = 26.0 * fill;
-                ui.fill(Rect::new(boxr.x + (26.0 - s) / 2.0, boxr.y + (26.0 - s) / 2.0, s, s), 8.0, accent);
+                ui.fill(
+                    Rect::new(boxr.x + (26.0 - s) / 2.0, boxr.y + (26.0 - s) / 2.0, s, s),
+                    8.0,
+                    accent,
+                );
             }
             if t.pinned {
-                ui.fill(Rect::new(card.x, card.y + 10.0, 5.0, card.h - 20.0), 2.5, accent);
+                ui.fill(
+                    Rect::new(card.x, card.y + 10.0, 5.0, card.h - 20.0),
+                    2.5,
+                    accent,
+                );
             }
             // Tap checks it off; a long press pins it.
-            ui.hit_checkbox_long(Rect::new(card.x, card.y, card.w - 64.0, card.h), &t.title, t.done, Action::Toggle(t.id), Action::Pin(t.id));
+            ui.hit_checkbox_long(
+                Rect::new(card.x, card.y, card.w - 64.0, card.h),
+                &t.title,
+                t.done,
+                Action::Toggle(t.id),
+                Action::Pin(t.id),
+            );
 
-            let color = if t.done { with_alpha(theme_text, 0.45) } else { theme_text };
-            ui.text(t.title.clone(), r["title"], 17.0, false, color, TextAlign::Left);
-            ui.text("✕", r["delete"], 16.0, false, theme_muted, TextAlign::Center);
-            ui.hit_labeled(r["delete"], &format!("Delete {}", t.title), Action::Delete(t.id));
+            let color = if t.done {
+                with_alpha(theme_text, 0.45)
+            } else {
+                theme_text
+            };
+            ui.text(
+                t.title.clone(),
+                r["title"],
+                17.0,
+                false,
+                color,
+                TextAlign::Left,
+            );
+            ui.text(
+                "✕",
+                r["delete"],
+                16.0,
+                false,
+                theme_muted,
+                TextAlign::Center,
+            );
+            ui.hit_labeled(
+                r["delete"],
+                &format!("Delete {}", t.title),
+                Action::Delete(t.id),
+            );
         });
 
         // Footer action, pinned to the bottom of the safe area.
         if self.tasks.iter().any(|t| t.done) {
-            ui.button(l["footer"], "Clear done", ButtonKind::Secondary, Action::ClearDone);
+            ui.button(
+                l["footer"],
+                "Clear done",
+                ButtonKind::Secondary,
+                Action::ClearDone,
+            );
         }
     }
 
@@ -233,7 +342,9 @@ impl App for Todo {
 
     fn parse_action(id: &str) -> Option<Action> {
         let id = id.trim().to_lowercase();
-        let (head, arg) = id.split_once(':').map_or((id.as_str(), ""), |(h, a)| (h, a));
+        let (head, arg) = id
+            .split_once(':')
+            .map_or((id.as_str(), ""), |(h, a)| (h, a));
         Some(match head {
             "add" => Action::Add,
             "clear" | "cleardone" => Action::ClearDone,

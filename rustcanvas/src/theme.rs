@@ -13,9 +13,25 @@ pub struct Theme {
 impl Theme {
     pub fn new(dark: bool) -> Self {
         if dark {
-            Theme { dark, bg: 0xFF1B1A17, card: 0xFF2E2C28, text: 0xFFF2EEE6, muted: 0xFFA39B8F, accent: 0xFFF2784B, danger: 0xFFE5604F }
+            Theme {
+                dark,
+                bg: 0xFF1B1A17,
+                card: 0xFF2E2C28,
+                text: 0xFFF2EEE6,
+                muted: 0xFFA39B8F,
+                accent: 0xFFF2784B,
+                danger: 0xFFE5604F,
+            }
         } else {
-            Theme { dark, bg: 0xFFFAF8EF, card: 0xFFEAE4D6, text: 0xFF3C3A32, muted: 0xFF8A8478, accent: 0xFFE8663A, danger: 0xFFC8432F }
+            Theme {
+                dark,
+                bg: 0xFFFAF8EF,
+                card: 0xFFEAE4D6,
+                text: 0xFF3C3A32,
+                muted: 0xFF8A8478,
+                accent: 0xFFE8663A,
+                danger: 0xFFC8432F,
+            }
         }
     }
 }

@@ -1,6 +1,9 @@
 //! `rustcanvas plugin new <name>`: renders `skills/rustcanvas/templates/plugin/`.
 
-use super::{kit_maven_version, placeholder_owner, rel_path, unpublished, KIT_ANDROID_URL, KIT_MAVEN, KIT_SWIFT_URL, KIT_VERSION};
+use super::{
+    kit_maven_version, placeholder_owner, rel_path, unpublished, KIT_ANDROID_URL, KIT_MAVEN,
+    KIT_SWIFT_URL, KIT_VERSION,
+};
 use crate::args::Args;
 use crate::fail::{Done, Fail};
 use crate::proc::{capture, cmd};
@@ -56,7 +59,8 @@ pub fn names(input: &str) -> Result<Names, Fail> {
         .map(|w| w[..1].to_ascii_uppercase() + &w[1..])
         .collect();
     Ok(Names {
-        crate_name: format!("rustcanvas-plugin-{}", ns.replace('_', "-")),        crate_ident: format!("rustcanvas_plugin_{ns}"),
+        crate_name: format!("rustcanvas-plugin-{}", ns.replace('_', "-")),
+        crate_ident: format!("rustcanvas_plugin_{ns}"),
         swift_pkg: format!("RustCanvas{type_name}"),
         swift_class: format!("{type_name}Plugin"),
         artifact: format!("rustcanvas-{}", ns.replace('_', "-")),
@@ -199,7 +203,13 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     if root.embedded {
         // no checkout to point at: the plugin builds against the published framework crate
         let cargo = dest.join("Cargo.toml");
-        std::fs::write(&cargo, crate::new::registry_dependency(&std::fs::read_to_string(&cargo)?, &root.rustcanvas_version()))?;
+        std::fs::write(
+            &cargo,
+            crate::new::registry_dependency(
+                &std::fs::read_to_string(&cargo)?,
+                &root.rustcanvas_version(),
+            ),
+        )?;
     }
     let mut manifest = std::fs::read_to_string(dest.join("rustcanvas-plugin.toml"))?;
     if let Some(w) = &widget {
@@ -273,9 +283,16 @@ const WIDGET_ENTRY: &str = "[[widget]]\nkind = \"__KIND__\"                     
 /// Adds the `[[widget]]` entry above the `[ios]` / `[android]` tables (an array of tables may sit anywhere).
 fn add_widget(manifest: &str, kind: &str) -> String {
     let entry = WIDGET_ENTRY.replace("__KIND__", kind);
-    let at = ["\n[ios]", "\n[android]"].iter().filter_map(|h| manifest.find(h)).min();
+    let at = ["\n[ios]", "\n[android]"]
+        .iter()
+        .filter_map(|h| manifest.find(h))
+        .min();
     match at {
-        Some(i) => format!("{}\n\n{entry}\n{}", manifest[..i].trim_end(), manifest[i + 1..].trim_start_matches('\n')),
+        Some(i) => format!(
+            "{}\n\n{entry}\n{}",
+            manifest[..i].trim_end(),
+            manifest[i + 1..].trim_start_matches('\n')
+        ),
         None => format!("{}\n\n{entry}", manifest.trim_end()),
     }
 }
@@ -408,7 +425,10 @@ mod tests {
         let w = widget_names("map", &p).unwrap();
         assert_eq!((w.kind.as_str(), w.type_name.as_str()), ("map", "Map"));
         let w = widget_names("VideoPlayer", &p).unwrap();
-        assert_eq!((w.kind.as_str(), w.type_name.as_str()), ("video_player", "VideoPlayer"));
+        assert_eq!(
+            (w.kind.as_str(), w.type_name.as_str()),
+            ("video_player", "VideoPlayer")
+        );
         let v = names("video").unwrap();
         assert_eq!(widget_names("video", &v).unwrap().type_name, "VideoView");
         assert!(widget_names("1x", &p).is_err() && widget_names("a b", &p).is_err());
@@ -417,10 +437,21 @@ mod tests {
     #[test]
     fn puts_the_widget_entry_before_the_native_tables() {
         let t = "[plugin]\na = 1\n\n[rust]\nc = 1\n\n[ios]\nb = 2\n\n[android]\nd = 3\n";
-        let heads = |m: String| m.lines().filter(|l| l.starts_with('[')).map(String::from).collect::<Vec<_>>();
-        assert_eq!(heads(add_widget(t, "map")), ["[plugin]", "[rust]", "[[widget]]", "[ios]", "[android]"]);
+        let heads = |m: String| {
+            m.lines()
+                .filter(|l| l.starts_with('['))
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            heads(add_widget(t, "map")),
+            ["[plugin]", "[rust]", "[[widget]]", "[ios]", "[android]"]
+        );
         let no_ios = "[plugin]\na = 1\n\n[android]\nd = 3\n";
-        assert_eq!(heads(add_widget(no_ios, "map")), ["[plugin]", "[[widget]]", "[android]"]);
+        assert_eq!(
+            heads(add_widget(no_ios, "map")),
+            ["[plugin]", "[[widget]]", "[android]"]
+        );
         assert!(add_widget("[plugin]\na = 1\n", "map").contains("kind = \"map\""));
     }
 

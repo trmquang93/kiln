@@ -30,19 +30,18 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         &["release"],
     )?;
     let p = Project::find(a.value("project"))?;
-    let platform = match a.pos.as_slice() {
-        [x] => Platform::parse(x)?,
-        [] => match p.platforms().as_slice() {
-            ["ios"] => Platform::Ios,
-            ["android"] => Platform::Android,
-            _ => {
-                return Err(Fail::usage(
+    let platform =
+        match a.pos.as_slice() {
+            [x] => Platform::parse(x)?,
+            [] => match p.platforms().as_slice() {
+                ["ios"] => Platform::Ios,
+                ["android"] => Platform::Android,
+                _ => return Err(Fail::usage(
                     "project has both hosts: say `rustcanvas dev ios` or `rustcanvas dev android`",
-                ))
-            }
-        },
-        _ => return Err(Fail::usage("expected at most one platform")),
-    };
+                )),
+            },
+            _ => return Err(Fail::usage("expected at most one platform")),
+        };
     let timeout = a
         .value("timeout")
         .map(|t| {

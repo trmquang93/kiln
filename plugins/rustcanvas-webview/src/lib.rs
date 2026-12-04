@@ -34,7 +34,14 @@ pub struct Web {
 impl Web {
     /// `id` must be unique on screen: it is the handle in every call and event.
     pub fn new(id: &str) -> Self {
-        Web { id: id.to_string(), html: None, url: None, allow: Vec::new(), touch: Touch::Native, label: None }
+        Web {
+            id: id.to_string(),
+            html: None,
+            url: None,
+            allow: Vec::new(),
+            touch: Touch::Native,
+            label: None,
+        }
     }
 
     /// Inline html. It is loaded with no base url, so it cannot reach any origin's cookies or storage.
@@ -126,7 +133,10 @@ impl WebEvent {
         match ev.native_name().as_str() {
             "message" => Some(WebEvent::Message { id, data }),
             "loaded" => Some(WebEvent::Loaded { id }),
-            "blocked" => Some(WebEvent::Blocked { id, url: data["url"].as_str().unwrap_or_default().to_string() }),
+            "blocked" => Some(WebEvent::Blocked {
+                id,
+                url: data["url"].as_str().unwrap_or_default().to_string(),
+            }),
             _ => None,
         }
     }
@@ -134,7 +144,9 @@ impl WebEvent {
     /// The view this event came from.
     pub fn id(&self) -> &str {
         match self {
-            WebEvent::Message { id, .. } | WebEvent::Loaded { id } | WebEvent::Blocked { id, .. } => id,
+            WebEvent::Message { id, .. }
+            | WebEvent::Loaded { id }
+            | WebEvent::Blocked { id, .. } => id,
         }
     }
 }

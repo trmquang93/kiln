@@ -9,11 +9,11 @@
 //!
 //! Hosts still paint each line themselves with the system font unless they load the same font file,
 //! so device pixels can differ from the measure; see README "Text".
+use shaping::{segments, Cx};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::{Deref, Range};
 use std::sync::{Arc, Mutex};
-use shaping::{segments, Cx};
 
 /// Approximate advance of one character, as a fraction of the font size (no font provided).
 pub const GLYPH_WIDTH: f32 = 0.5;
@@ -51,12 +51,18 @@ pub struct FontSource {
 impl FontSource {
     /// Fonts compiled into the app: `FontSource::new(include_bytes!("../assets/fonts/Inter-Regular.otf"), None)`.
     pub fn new(regular: &'static [u8], bold: Option<&'static [u8]>) -> Self {
-        FontSource { regular: Bytes::Static(regular), bold: bold.map(Bytes::Static) }
+        FontSource {
+            regular: Bytes::Static(regular),
+            bold: bold.map(Bytes::Static),
+        }
     }
 
     /// Fonts read at run time (headless runs, tests).
     pub fn from_vecs(regular: Vec<u8>, bold: Option<Vec<u8>>) -> Self {
-        FontSource { regular: Bytes::Owned(regular.into()), bold: bold.map(|b| Bytes::Owned(b.into())) }
+        FontSource {
+            regular: Bytes::Owned(regular.into()),
+            bold: bold.map(|b| Bytes::Owned(b.into())),
+        }
     }
 
     /// Loads every `.ttf` / `.otf` in `dir`: a file whose name contains "bold" (e.g. `Inter-SemiBold.otf`,
@@ -68,14 +74,34 @@ impl FontSource {
             .map_err(|e| format!("cannot read font folder {}: {e}", dir.display()))?
             .filter_map(Result::ok)
             .map(|e| e.path())
-            .filter(|p| matches!(p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref(), Some("ttf" | "otf")))
+            .filter(|p| {
+                matches!(
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(str::to_lowercase)
+                        .as_deref(),
+                    Some("ttf" | "otf")
+                )
+            })
             .collect();
         files.sort();
-        let is_bold = |p: &std::path::PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("bold"));
-        let regular = files.iter().find(|p| !is_bold(p)).or(files.first()).ok_or_else(|| format!("no .ttf or .otf font in {}", dir.display()))?;
+        let is_bold = |p: &std::path::PathBuf| {
+            p.file_name()
+                .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("bold"))
+        };
+        let regular = files
+            .iter()
+            .find(|p| !is_bold(p))
+            .or(files.first())
+            .ok_or_else(|| format!("no .ttf or .otf font in {}", dir.display()))?;
         let bold = files.iter().find(|p| is_bold(p));
-        let read = |p: &std::path::PathBuf| std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()));
-        Ok(FontSource::from_vecs(read(regular)?, bold.map(read).transpose()?))
+        let read = |p: &std::path::PathBuf| {
+            std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()))
+        };
+        Ok(FontSource::from_vecs(
+            read(regular)?,
+            bold.map(read).transpose()?,
+        ))
     }
 
     /// The project's fonts: the folder in `RUSTCANVAS_FONTS` (reflex `--fonts DIR`), else
@@ -83,7 +109,10 @@ impl FontSource {
     /// else `./assets/fonts`.
     #[cfg(feature = "render")]
     pub fn for_project() -> Result<FontSource, String> {
-        let dir = match (std::env::var_os("RUSTCANVAS_FONTS"), std::env::var_os("CARGO_MANIFEST_DIR")) {
+        let dir = match (
+            std::env::var_os("RUSTCANVAS_FONTS"),
+            std::env::var_os("CARGO_MANIFEST_DIR"),
+        ) {
             (Some(d), _) => std::path::PathBuf::from(d),
             (None, Some(m)) => std::path::Path::new(&m).join("assets/fonts"),
             (None, None) => std::path::PathBuf::from("assets/fonts"),
@@ -125,17 +154,34 @@ pub struct TextEngine {
 impl TextEngine {
     /// No font: `GLYPH_WIDTH` per character. What apps that provide no font get.
     pub fn approximate() -> Self {
-        TextEngine { source: None, faces: Vec::new(), cx: Mutex::new(Cx::default()), widths: Mutex::new(HashMap::new()) }
+        TextEngine {
+            source: None,
+            faces: Vec::new(),
+            cx: Mutex::new(Cx::default()),
+            widths: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Shapes with the given fonts. Fails if a file is not a font.
     pub fn new(source: FontSource) -> Result<Self, String> {
-        let regular = Face { data: source.regular.clone() };
-        let bold = Face { data: source.bold.clone().unwrap_or_else(|| source.regular.clone()) };
+        let regular = Face {
+            data: source.regular.clone(),
+        };
+        let bold = Face {
+            data: source
+                .bold
+                .clone()
+                .unwrap_or_else(|| source.regular.clone()),
+        };
         for (name, f) in [("regular", &regular), ("bold", &bold)] {
             shaping::check(&f.data).map_err(|e| format!("the {name} font file: {e}"))?;
         }
-        Ok(TextEngine { source: Some(source), faces: vec![regular, bold], cx: Mutex::new(Cx::default()), widths: Mutex::new(HashMap::new()) })
+        Ok(TextEngine {
+            source: Some(source),
+            faces: vec![regular, bold],
+            cx: Mutex::new(Cx::default()),
+            widths: Mutex::new(HashMap::new()),
+        })
     }
 
     /// The engine for app `A`: its `App::fonts()`, else (headless builds) the project's `assets/fonts`,
@@ -144,7 +190,9 @@ impl TextEngine {
         let source = A::fonts();
         #[cfg(feature = "render")]
         let source = source.or_else(|| FontSource::for_project().ok());
-        source.and_then(|s| TextEngine::new(s).ok()).unwrap_or_else(TextEngine::approximate)
+        source
+            .and_then(|s| TextEngine::new(s).ok())
+            .unwrap_or_else(TextEngine::approximate)
     }
 
     /// The font files this engine shapes with (`None` = approximate).
@@ -163,7 +211,9 @@ impl TextEngine {
 
     /// Width in points of the widest line of `text` (lines split on `\n`), no wrapping.
     pub fn measure(&self, text: &str, size: f32, bold: bool) -> f32 {
-        text.split('\n').map(|l| self.line_width(l, size, bold)).fold(0.0, f32::max)
+        text.split('\n')
+            .map(|l| self.line_width(l, size, bold))
+            .fold(0.0, f32::max)
     }
 
     /// Width of the widest unbreakable piece (a word): the narrowest the text can be wrapped.
@@ -180,7 +230,10 @@ impl TextEngine {
     /// Greedy line breaking at Unicode break opportunities; a word wider than `width` is broken
     /// between characters. `\n` always breaks; trailing spaces hang. Never returns an empty list.
     pub fn wrap(&self, text: &str, width: f32, size: f32, bold: bool) -> Vec<String> {
-        self.wrap_ranges(text, width, size, bold).into_iter().map(|r| text[r].to_string()).collect()
+        self.wrap_ranges(text, width, size, bold)
+            .into_iter()
+            .map(|r| text[r].to_string())
+            .collect()
     }
 
     /// The same lines as `wrap`, as byte ranges into `text` (a line's text is `text[range]`). What
@@ -199,7 +252,15 @@ impl TextEngine {
         self.line_width(s.trim_end(), size, bold) <= width + FIT_EPS
     }
 
-    fn wrap_paragraph(&self, para: &str, base: usize, width: f32, size: f32, bold: bool, out: &mut Vec<Range<usize>>) {
+    fn wrap_paragraph(
+        &self,
+        para: &str,
+        base: usize,
+        width: f32,
+        size: f32,
+        bold: bool,
+        out: &mut Vec<Range<usize>>,
+    ) {
         // The line being built is `para[ls..le]` (empty when `le == ls`).
         let (mut ls, mut le) = (0, 0);
         let trimmed = |ls: usize, le: usize| base + ls..base + ls + para[ls..le].trim_end().len();
@@ -254,8 +315,15 @@ impl TextEngine {
             let w = self.line_width(&line[r.clone()], size, bold);
             let (lo, hi) = (a.max(r.start), b.min(r.end));
             if lo < hi {
-                let (from, to) = (self.line_width(&line[r.start..lo], size, bold), self.line_width(&line[r.start..hi], size, bold));
-                let span = if rtl { (x + w - to, x + w - from) } else { (x + from, x + to) };
+                let (from, to) = (
+                    self.line_width(&line[r.start..lo], size, bold),
+                    self.line_width(&line[r.start..hi], size, bold),
+                );
+                let span = if rtl {
+                    (x + w - to, x + w - from)
+                } else {
+                    (x + from, x + to)
+                };
                 match out.last_mut() {
                     Some(last) if (last.1 - span.0).abs() < 0.01 => last.1 = span.1,
                     _ => out.push(span),
@@ -334,11 +402,15 @@ mod shaping {
     pub type Cx = ShapeContext;
 
     pub fn check(data: &Bytes) -> Result<(), String> {
-        FontRef::from_index(data, 0).map(|_| ()).ok_or_else(|| "is not a readable TTF/OTF font".to_string())
+        FontRef::from_index(data, 0)
+            .map(|_| ())
+            .ok_or_else(|| "is not a readable TTF/OTF font".to_string())
     }
 
     pub fn shape(cx: &mut Cx, data: &Bytes, text: &str, size: f32) -> ShapedLine {
-        let Some(font) = FontRef::from_index(data, 0) else { return ShapedLine::default() };
+        let Some(font) = FontRef::from_index(data, 0) else {
+            return ShapedLine::default();
+        };
         let mut line = ShapedLine::default();
         // Direction comes from the real characters; only then are the ones the font lacks swapped.
         for (range, rtl) in visual_runs(text) {
@@ -349,13 +421,37 @@ mod shaping {
     }
 
     /// Shapes one directional run and appends it to `line` (glyphs in visual order).
-    fn shape_run(cx: &mut ShapeContext, font: FontRef<'_>, run: &str, size: f32, rtl: bool, line: &mut ShapedLine) {
-        let script = run.chars().map(Codepoint::script).find(|s| !matches!(s, Script::Common | Script::Inherited | Script::Unknown)).unwrap_or(Script::Latin);
-        let mut shaper = cx.builder(font).script(script).direction(if rtl { Direction::RightToLeft } else { Direction::LeftToRight }).size(size).build();
+    fn shape_run(
+        cx: &mut ShapeContext,
+        font: FontRef<'_>,
+        run: &str,
+        size: f32,
+        rtl: bool,
+        line: &mut ShapedLine,
+    ) {
+        let script = run
+            .chars()
+            .map(Codepoint::script)
+            .find(|s| !matches!(s, Script::Common | Script::Inherited | Script::Unknown))
+            .unwrap_or(Script::Latin);
+        let mut shaper = cx
+            .builder(font)
+            .script(script)
+            .direction(if rtl {
+                Direction::RightToLeft
+            } else {
+                Direction::LeftToRight
+            })
+            .size(size)
+            .build();
         shaper.add_str(run);
         shaper.shape_with(|cluster| {
             for g in cluster.glyphs {
-                line.glyphs.push(PlacedGlyph { id: g.id, x: line.width + g.x, y: g.y });
+                line.glyphs.push(PlacedGlyph {
+                    id: g.id,
+                    x: line.width + g.x,
+                    y: g.y,
+                });
                 line.width += g.advance;
             }
         });
@@ -483,7 +579,10 @@ mod shaping {
     }
 
     pub fn boundaries(text: &str) -> Vec<usize> {
-        text.char_indices().map(|(i, _)| i).chain((!text.is_empty()).then_some(text.len())).collect()
+        text.char_indices()
+            .map(|(i, _)| i)
+            .chain((!text.is_empty()).then_some(text.len()))
+            .collect()
     }
 
     pub fn segments(para: &str) -> Vec<(usize, usize)> {
@@ -555,7 +654,11 @@ pub fn word_at(text: &str, idx: usize) -> Range<usize> {
         }
     };
     let n = b.len() - 1;
-    let mut k = b.iter().rposition(|&x| x <= idx.min(text.len())).unwrap_or(0).min(n - 1);
+    let mut k = b
+        .iter()
+        .rposition(|&x| x <= idx.min(text.len()))
+        .unwrap_or(0)
+        .min(n - 1);
     // On whitespace, a word right before is the better guess than the gap itself.
     if class(k) == 0 && k > 0 && class(k - 1) == 1 {
         k -= 1;
@@ -620,7 +723,9 @@ pub fn tail_that_fits(text: &str, width: f32, size: f32, bold: bool) -> String {
                 lo = mid + 1;
             }
         }
-        starts.get(lo).map_or(String::new(), |&i| text[i..].to_string())
+        starts
+            .get(lo)
+            .map_or(String::new(), |&i| text[i..].to_string())
     })
 }
 
@@ -637,8 +742,16 @@ mod tests {
         assert_eq!(w(4), "Rust", "at the space after a word: that word");
         assert_eq!(w(7), "paints");
         assert_eq!(w(t.find(',').unwrap()), ",", "punctuation is its own run");
-        assert_eq!(w(t.find("it").unwrap() + 1), "it's", "an apostrophe stays inside a word");
-        assert_eq!(w(t.find('👍').unwrap()), "👍🏽", "an emoji cluster is one character");
+        assert_eq!(
+            w(t.find("it").unwrap() + 1),
+            "it's",
+            "an apostrophe stays inside a word"
+        );
+        assert_eq!(
+            w(t.find('👍').unwrap()),
+            "👍🏽",
+            "an emoji cluster is one character"
+        );
         assert_eq!(w(t.len()), "ok");
         assert_eq!(word_at("", 0), 0..0);
     }
@@ -652,7 +765,10 @@ mod tests {
     fn approximate_is_half_a_glyph_per_char_and_wraps_on_words() {
         let e = TextEngine::approximate();
         assert_eq!(e.measure("hello", 20.0, false), 50.0);
-        assert_eq!(e.wrap("aaa bbb ccc", 7.0 * 16.0 * GLYPH_WIDTH, 16.0, false), vec!["aaa bbb", "ccc"]);
+        assert_eq!(
+            e.wrap("aaa bbb ccc", 7.0 * 16.0 * GLYPH_WIDTH, 16.0, false),
+            vec!["aaa bbb", "ccc"]
+        );
         assert_eq!(e.wrap("a\nb", 1000.0, 16.0, false), vec!["a", "b"]);
         assert_eq!(e.wrap("", 100.0, 16.0, false), vec![""]);
     }
@@ -660,17 +776,31 @@ mod tests {
     #[test]
     fn real_widths_come_from_the_font_not_the_character_count() {
         let e = inter();
-        let (i, m) = (e.measure("iiiiiiii", 16.0, false), e.measure("MMMMMMMM", 16.0, false));
+        let (i, m) = (
+            e.measure("iiiiiiii", 16.0, false),
+            e.measure("MMMMMMMM", 16.0, false),
+        );
         assert!(m > i * 2.0, "wide letters are wider: i={i} M={m}");
-        assert!(e.measure("hello", 32.0, false) > 1.9 * e.measure("hello", 16.0, false), "scales with size");
-        assert!(e.measure("hello", 16.0, true) > e.measure("hello", 16.0, false), "bold is wider");
+        assert!(
+            e.measure("hello", 32.0, false) > 1.9 * e.measure("hello", 16.0, false),
+            "scales with size"
+        );
+        assert!(
+            e.measure("hello", 16.0, true) > e.measure("hello", 16.0, false),
+            "bold is wider"
+        );
     }
 
     #[test]
     fn kerning_pulls_pairs_closer() {
         let e = inter();
         let apart = e.measure("A", 48.0, false) + e.measure("V", 48.0, false);
-        assert!(e.measure("AV", 48.0, false) < apart - 1.0, "AV {} vs A+V {}", e.measure("AV", 48.0, false), apart);
+        assert!(
+            e.measure("AV", 48.0, false) < apart - 1.0,
+            "AV {} vs A+V {}",
+            e.measure("AV", 48.0, false),
+            apart
+        );
     }
 
     #[test]
@@ -681,7 +811,11 @@ mod tests {
             let lines = e.wrap(text, width, 16.0, false);
             assert!(lines.len() > 1 || width > 220.0);
             for l in &lines {
-                assert!(e.measure(l, 16.0, false) <= width + 0.1, "'{l}' is {} wide, limit {width}", e.measure(l, 16.0, false));
+                assert!(
+                    e.measure(l, 16.0, false) <= width + 0.1,
+                    "'{l}' is {} wide, limit {width}",
+                    e.measure(l, 16.0, false)
+                );
             }
             assert_eq!(lines.join(" "), text, "width {width}");
         }
@@ -706,7 +840,10 @@ mod tests {
     #[test]
     fn min_content_is_the_longest_word() {
         let e = inter();
-        assert_eq!(e.min_content("aa bbbbbb c", 16.0, false), e.measure("bbbbbb", 16.0, false));
+        assert_eq!(
+            e.min_content("aa bbbbbb c", 16.0, false),
+            e.measure("bbbbbb", 16.0, false)
+        );
     }
 
     #[test]
@@ -722,12 +859,25 @@ mod tests {
         let e = inter();
         let a = e.shape_line("a", 16.0, false).unwrap().glyphs[0].id;
         // Hebrew first in logical order makes the paragraph right to left: the Latin word is drawn at its left.
-        let rtl = e.shape_line("\u{5D0}\u{5D1}\u{5D2} abc", 16.0, false).unwrap();
-        assert_eq!(rtl.glyphs[0].id, a, "visual order starts with the Latin run");
-        let ltr = e.shape_line("abc \u{5D0}\u{5D1}\u{5D2}", 16.0, false).unwrap();
+        let rtl = e
+            .shape_line("\u{5D0}\u{5D1}\u{5D2} abc", 16.0, false)
+            .unwrap();
+        assert_eq!(
+            rtl.glyphs[0].id, a,
+            "visual order starts with the Latin run"
+        );
+        let ltr = e
+            .shape_line("abc \u{5D0}\u{5D1}\u{5D2}", 16.0, false)
+            .unwrap();
         assert_eq!(ltr.glyphs[0].id, a);
-        assert!((rtl.width - ltr.width).abs() < 0.01, "same glyphs, same width");
-        assert!(rtl.glyphs.windows(2).all(|w| w[0].x <= w[1].x), "pen positions grow left to right");
+        assert!(
+            (rtl.width - ltr.width).abs() < 0.01,
+            "same glyphs, same width"
+        );
+        assert!(
+            rtl.glyphs.windows(2).all(|w| w[0].x <= w[1].x),
+            "pen positions grow left to right"
+        );
     }
 
     #[test]
@@ -735,8 +885,14 @@ mod tests {
         let e = inter();
         let x = e.shape_line("\u{2715}", 16.0, false).unwrap();
         let times = e.shape_line("\u{00D7}", 16.0, false).unwrap();
-        assert_eq!(x.glyphs, times.glyphs, "a missing cross is drawn as the multiplication sign");
-        assert!(e.shape_line("\u{1F600}", 16.0, false).unwrap().width > 0.0, "an unknown symbol still takes room");
+        assert_eq!(
+            x.glyphs, times.glyphs,
+            "a missing cross is drawn as the multiplication sign"
+        );
+        assert!(
+            e.shape_line("\u{1F600}", 16.0, false).unwrap().width > 0.0,
+            "an unknown symbol still takes room"
+        );
     }
 
     #[test]
@@ -756,11 +912,21 @@ mod tests {
         for width in [40.0, 90.0, 150.0, 400.0] {
             let ranges = e.wrap_ranges(text, width, 16.0, false);
             let lines = e.wrap(text, width, 16.0, false);
-            assert_eq!(ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(), lines, "width {width}");
-            assert!(ranges.windows(2).all(|w| w[0].end <= w[1].start), "in order, no overlap: {ranges:?}");
+            assert_eq!(
+                ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(),
+                lines,
+                "width {width}"
+            );
+            assert!(
+                ranges.windows(2).all(|w| w[0].end <= w[1].start),
+                "in order, no overlap: {ranges:?}"
+            );
         }
         assert_eq!(e.wrap_ranges("", 100.0, 16.0, false), vec![0..0]);
-        assert_eq!(e.wrap_ranges("a\n\nb", 100.0, 16.0, false), vec![0..1, 2..2, 3..4]);
+        assert_eq!(
+            e.wrap_ranges("a\n\nb", 100.0, 16.0, false),
+            vec![0..1, 2..2, 3..4]
+        );
     }
 
     #[test]
@@ -769,9 +935,15 @@ mod tests {
         let line = "Hello brave new world";
         let spans = e.spans(line, 6, 11, 16.0, false);
         assert_eq!(spans.len(), 1);
-        assert!((spans[0].0 - e.measure("Hello ", 16.0, false)).abs() < 0.01, "starts after the prefix: {spans:?}");
+        assert!(
+            (spans[0].0 - e.measure("Hello ", 16.0, false)).abs() < 0.01,
+            "starts after the prefix: {spans:?}"
+        );
         assert!((spans[0].1 - e.measure("Hello brave", 16.0, false)).abs() < 0.01);
-        assert_eq!(e.spans(line, 0, line.len(), 16.0, false), vec![(0.0, e.measure(line, 16.0, false))]);
+        assert_eq!(
+            e.spans(line, 0, line.len(), 16.0, false),
+            vec![(0.0, e.measure(line, 16.0, false))]
+        );
         assert!(e.spans(line, 3, 3, 16.0, false).is_empty());
     }
 
@@ -784,7 +956,11 @@ mod tests {
             assert_eq!(e.index_at(line, x, 16.0, false), idx, "caret {idx} at {x}");
         }
         assert_eq!(e.index_at(line, -20.0, 16.0, false), 0, "left of the line");
-        assert_eq!(e.index_at(line, 1000.0, 16.0, false), line.len(), "right of the line");
+        assert_eq!(
+            e.index_at(line, 1000.0, 16.0, false),
+            line.len(),
+            "right of the line"
+        );
         let mid = (e.caret_x(line, 5, 16.0, false) + e.caret_x(line, 6, 16.0, false)) / 2.0;
         assert!([5, 6].contains(&e.index_at(line, mid + 0.2, 16.0, false)));
     }
@@ -798,12 +974,21 @@ mod tests {
         let whole = e.measure(line, 16.0, false);
         let hebrew = e.spans(line, alef, end, 16.0, false);
         assert_eq!(hebrew.len(), 1);
-        assert!(hebrew[0].0 > 0.0 && hebrew[0].1 < whole, "{hebrew:?} inside 0..{whole}");
+        assert!(
+            hebrew[0].0 > 0.0 && hebrew[0].1 < whole,
+            "{hebrew:?} inside 0..{whole}"
+        );
         let w = e.measure("\u{5D0}\u{5D1}\u{5D2}", 16.0, false);
         assert!((hebrew[0].1 - hebrew[0].0 - w).abs() < 0.01);
         // Inside the right-to-left run, a later letter is drawn further left.
-        let (first, last) = (e.spans(line, alef, alef + 2, 16.0, false)[0], e.spans(line, alef + 4, end, 16.0, false)[0]);
-        assert!(last.1 <= first.0 + 0.01, "later Hebrew letters are to the left: {first:?} {last:?}");
+        let (first, last) = (
+            e.spans(line, alef, alef + 2, 16.0, false)[0],
+            e.spans(line, alef + 4, end, 16.0, false)[0],
+        );
+        assert!(
+            last.1 <= first.0 + 0.01,
+            "later Hebrew letters are to the left: {first:?} {last:?}"
+        );
         // The whole line is one covered stretch.
         let all = e.spans(line, 0, line.len(), 16.0, false);
         assert_eq!(all.len(), 1, "{all:?}");
@@ -816,20 +1001,40 @@ mod tests {
         assert_eq!(b(""), vec![0]);
         assert_eq!(b("ab"), vec![0, 1, 2]);
         assert_eq!(b("a\r\nb"), vec![0, 1, 3, 4], "CR LF is one");
-        assert_eq!(b("e\u{301}x"), vec![0, 3, 4], "a combining accent stays with its letter");
+        assert_eq!(
+            b("e\u{301}x"),
+            vec![0, 3, 4],
+            "a combining accent stays with its letter"
+        );
         let thumbs = "\u{1F44D}\u{1F3FD}";
-        assert_eq!(b(thumbs), vec![0, thumbs.len()], "a skin tone stays with its emoji");
+        assert_eq!(
+            b(thumbs),
+            vec![0, thumbs.len()],
+            "a skin tone stays with its emoji"
+        );
         let flags = "\u{1F1FB}\u{1F1F3}\u{1F1EB}\u{1F1F7}";
         assert_eq!(b(flags), vec![0, 8, 16], "regional indicators pair up");
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
         assert_eq!(b(family), vec![0, family.len()], "a ZWJ sequence is one");
-        assert_eq!(b("a\u{200D}b"), vec![0, 4, 5], "a joiner does not glue letters that are no pictographs");
-        assert_eq!(b("\u{1100}\u{1161}\u{11A8}"), vec![0, 9], "Hangul jamo make a syllable");
+        assert_eq!(
+            b("a\u{200D}b"),
+            vec![0, 4, 5],
+            "a joiner does not glue letters that are no pictographs"
+        );
+        assert_eq!(
+            b("\u{1100}\u{1161}\u{11A8}"),
+            vec![0, 9],
+            "Hangul jamo make a syllable"
+        );
     }
 
     #[test]
     fn the_scope_restores_the_previous_engine() {
-        assert_eq!(measure("hello", 20.0, false), 50.0, "approximate outside a frame");
+        assert_eq!(
+            measure("hello", 20.0, false),
+            50.0,
+            "approximate outside a frame"
+        );
         let engine = Arc::new(inter());
         {
             let _g = enter(&engine);

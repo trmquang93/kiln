@@ -9,15 +9,45 @@ mod demo;
 
 use demo::Notes;
 use rustcanvas::plugin::{A11y, Clipboard, Haptics, Lifecycle, LogDir, OpenUrl, Share, Transport};
-use rustcanvas::{App, Cx, Env, Haptic, Insets, NativeDecl, Phase, Plugin, PluginCall, PluginEvent, Plugins, Requires, Runtime, Ui};
+use rustcanvas::{
+    App, Cx, Env, Haptic, Insets, NativeDecl, Phase, Plugin, PluginCall, PluginEvent, Plugins,
+    Requires, Runtime, Ui,
+};
 use serde_json::{json, Value};
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const SIZES: [(f32, f32, Insets); 3] = [
-    (393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 }),
-    (320.0, 480.0, Insets { top: 20.0, left: 0.0, bottom: 0.0, right: 0.0 }),
-    (852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+    (
+        393.0,
+        852.0,
+        Insets {
+            top: 59.0,
+            left: 0.0,
+            bottom: 34.0,
+            right: 0.0,
+        },
+    ),
+    (
+        320.0,
+        480.0,
+        Insets {
+            top: 20.0,
+            left: 0.0,
+            bottom: 0.0,
+            right: 0.0,
+        },
+    ),
+    (
+        852.0,
+        393.0,
+        Insets {
+            top: 0.0,
+            left: 59.0,
+            bottom: 21.0,
+            right: 59.0,
+        },
+    ),
 ];
 
 fn notes(size: usize) -> Runtime<Notes> {
@@ -43,8 +73,18 @@ fn ok(rt: &mut Runtime<Notes>, id: &str) {
 /// A real tap in the middle of an action's listed rect.
 fn tap(rt: &mut Runtime<Notes>, id: &str) {
     let d = ls(rt);
-    let a = d["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{id} not on screen"));
-    let r: Vec<f32> = a["rect"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+    let a = d["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap_or_else(|| panic!("{id} not on screen"));
+    let r: Vec<f32> = a["rect"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap() as f32)
+        .collect();
     let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
     rt.pointer(Phase::Down, x, y);
     rt.pointer(Phase::Up, x, y);
@@ -56,14 +96,28 @@ fn clip(rt: &mut Runtime<Notes>) -> Option<String> {
 
 #[test]
 fn plugin_copy_buzz_and_paste_work_with_no_host_at_every_size() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = notes(size);
         // Every control is on screen and big enough to tap.
         let d = ls(&mut rt);
-        let (w, h) = (SIZES[size].0 as f64, SIZES[size].1 as f64);
+        let (w, h) = (dims.0 as f64, dims.1 as f64);
         for a in d["actions"].as_array().unwrap() {
-            let v: Vec<f64> = a["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
-            assert!(v[0] >= -0.5 && v[1] >= -0.5 && v[0] + v[2] <= w + 0.5 && v[1] + v[3] <= h + 0.5 && v[2] >= 28.0 && v[3] >= 28.0, "{} {v:?} at {w}x{h}", a["id"]);
+            let v: Vec<f64> = a["rect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect();
+            assert!(
+                v[0] >= -0.5
+                    && v[1] >= -0.5
+                    && v[0] + v[2] <= w + 0.5
+                    && v[1] + v[3] <= h + 0.5
+                    && v[2] >= 28.0
+                    && v[3] >= 28.0,
+                "{} {v:?} at {w}x{h}",
+                a["id"]
+            );
         }
         // Copy: clipboard, a light haptic and an announcement all reach their (fake) native half.
         tap(&mut rt, "Copy");
@@ -71,11 +125,17 @@ fn plugin_copy_buzz_and_paste_work_with_no_host_at_every_size() {
         assert_eq!(rt.plugin::<Haptics>().unwrap().played, [Haptic::Light]);
         assert_eq!(rt.plugin::<A11y>().unwrap().announced, ["Copied"]);
         tap(&mut rt, "Buzz");
-        assert_eq!(rt.plugin::<Haptics>().unwrap().played, [Haptic::Light, Haptic::Success]);
+        assert_eq!(
+            rt.plugin::<Haptics>().unwrap().played,
+            [Haptic::Light, Haptic::Success]
+        );
         tap(&mut rt, "Share");
         tap(&mut rt, "Open");
         assert_eq!(rt.plugin::<Share>().unwrap().shared, ["Hello rust"]);
-        assert_eq!(rt.plugin::<OpenUrl>().unwrap().opened, ["https://example.com/rustcanvas"]);
+        assert_eq!(
+            rt.plugin::<OpenUrl>().unwrap().opened,
+            ["https://example.com/rustcanvas"]
+        );
         // Paste: the reply is an event, delivered at the next frame, never inside the tap.
         tap(&mut rt, "Clear");
         tap(&mut rt, "Paste");
@@ -88,7 +148,10 @@ fn plugin_copy_buzz_and_paste_work_with_no_host_at_every_size() {
         assert_eq!(rt.app.status, "Pasted");
         assert!(!rt.is_animating());
         // The app's reaction to the reply (a selection haptic) is a call of its own, answered by the same transport.
-        assert_eq!(rt.plugin::<Haptics>().unwrap().played.last(), Some(&Haptic::Selection));
+        assert_eq!(
+            rt.plugin::<Haptics>().unwrap().played.last(),
+            Some(&Haptic::Selection)
+        );
     }
 }
 
@@ -99,13 +162,28 @@ fn plugin_describe_lists_every_builtin_with_status_state_and_recent_calls() {
     let d = ls(&mut rt);
     let plugins = d["plugins"].as_array().unwrap();
     let ns: Vec<&str> = plugins.iter().map(|p| p["ns"].as_str().unwrap()).collect();
-    assert_eq!(ns, ["haptics", "clipboard", "a11y", "open_url", "share", "lifecycle"]);
-    assert!(plugins.iter().all(|p| p["status"] == "fake" && p["api"] == 1));
+    assert_eq!(
+        ns,
+        [
+            "haptics",
+            "clipboard",
+            "a11y",
+            "open_url",
+            "share",
+            "lifecycle"
+        ]
+    );
+    assert!(plugins
+        .iter()
+        .all(|p| p["status"] == "fake" && p["api"] == 1));
     let haptics = &plugins[0];
     assert_eq!(haptics["state"], json!({ "last": "Light", "count": 1 }));
     assert_eq!(haptics["calls"][0]["name"], "play");
     assert_eq!(haptics["calls"][0]["json"], json!({ "kind": "Light" }));
-    assert_eq!(plugins[5]["state"], json!({ "foreground": true, "url": null }));
+    assert_eq!(
+        plugins[5]["state"],
+        json!({ "foreground": true, "url": null })
+    );
     // The log keeps only the last 20 entries per plugin.
     for _ in 0..30 {
         rt.dispatch(demo::Action::Buzz);
@@ -126,9 +204,15 @@ fn plugin_logs_and_describe_hide_private_text_but_typed_access_is_raw() {
     assert!(text.contains("<10 chars>"));
     let log = rt.host_log();
     let copy = log.iter().find(|e| e.name == "copy").unwrap();
-    assert_eq!((copy.dir, copy.ns.as_str(), copy.json.clone()), (LogDir::Call, "clipboard", json!({ "text": "<10 chars>" })));
+    assert_eq!(
+        (copy.dir, copy.ns.as_str(), copy.json.clone()),
+        (LogDir::Call, "clipboard", json!({ "text": "<10 chars>" }))
+    );
     let reply = log.iter().find(|e| e.name == "reply").unwrap();
-    assert_eq!((reply.dir, reply.token, reply.json["text"].clone()), (LogDir::Event, 1, json!("<10 chars>")));
+    assert_eq!(
+        (reply.dir, reply.token, reply.json["text"].clone()),
+        (LogDir::Event, 1, json!("<10 chars>"))
+    );
     assert_eq!(clip(&mut rt).as_deref(), Some("Hello rust"));
     assert_eq!(rt.plugin::<Share>().unwrap().shared, ["Hello rust"]);
 }
@@ -140,28 +224,52 @@ fn plugin_agent_reads_the_host_log_and_injects_native_events() {
         ok(&mut rt, "Buzz");
         let h = cmd(&mut rt, "host");
         assert_eq!(h["transport"], "headless");
-        assert_eq!(h["log"][0], json!({ "seq": 1, "t": h["log"][0]["t"], "dir": "call", "ns": "haptics", "name": "play", "json": { "kind": "Success" } }));
+        assert_eq!(
+            h["log"][0],
+            json!({ "seq": 1, "t": h["log"][0]["t"], "dir": "call", "ns": "haptics", "name": "play", "json": { "kind": "Success" } })
+        );
         // The user copies something in another app, then the app asks for it.
-        assert_eq!(cmd(&mut rt, "plugin clipboard set {\"text\": \"from elsewhere\"}")["ok"], true);
+        assert_eq!(
+            cmd(
+                &mut rt,
+                "plugin clipboard set {\"text\": \"from elsewhere\"}"
+            )["ok"],
+            true
+        );
         ok(&mut rt, "Paste");
         let s = ls(&mut rt)["state"].clone();
         assert_eq!(s["note"], "from elsewhere");
         // The OS sends the app to the background, then a deep link opens it.
         let r = cmd(&mut rt, "plugin lifecycle Background");
-        assert_eq!((r["ok"].clone(), r["state"]["foreground"].clone()), (json!(true), json!(false)));
+        assert_eq!(
+            (r["ok"].clone(), r["state"]["foreground"].clone()),
+            (json!(true), json!(false))
+        );
         assert_eq!(ls(&mut rt)["state"]["background"], true);
         cmd(&mut rt, "plugin lifecycle Foreground");
-        cmd(&mut rt, "plugin lifecycle Url {\"url\": \"rustcanvas://note/7\"}");
+        cmd(
+            &mut rt,
+            "plugin lifecycle Url {\"url\": \"rustcanvas://note/7\"}",
+        );
         let s = ls(&mut rt);
         assert_eq!(s["state"]["background"], false);
         assert_eq!(s["state"]["status"], "Link: rustcanvas://note/7");
-        assert_eq!(s["plugins"][5]["state"], json!({ "foreground": true, "url": "rustcanvas://note/7" }));
+        assert_eq!(
+            s["plugins"][5]["state"],
+            json!({ "foreground": true, "url": "rustcanvas://note/7" })
+        );
         assert!(rt.plugin::<Lifecycle>().unwrap().foreground);
         let seen = s["state"]["seen"].as_array().unwrap();
-        assert!(seen.iter().any(|e| e == "lifecycle.Url") && seen.iter().any(|e| e == "clipboard.reply"));
+        assert!(
+            seen.iter().any(|e| e == "lifecycle.Url")
+                && seen.iter().any(|e| e == "clipboard.reply")
+        );
         // Mistakes list what exists.
         let bad = cmd(&mut rt, "plugin nope go");
-        assert_eq!((bad["ok"].clone(), bad["plugins"][0].clone()), (json!(false), json!("haptics")));
+        assert_eq!(
+            (bad["ok"].clone(), bad["plugins"][0].clone()),
+            (json!(false), json!("haptics"))
+        );
         assert_eq!(cmd(&mut rt, "plugin lifecycle Url {oops")["ok"], false);
         assert_eq!(cmd(&mut rt, "plugin")["ok"], false);
     }
@@ -174,24 +282,37 @@ fn plugin_the_agent_can_hold_calls_then_answer_or_fail_them_by_token() {
     assert_eq!(cmd(&mut rt, "host hold on")["hold"], true);
     ok(&mut rt, "Paste");
     let h = cmd(&mut rt, "host");
-    assert_eq!(h["pending"], json!([{ "token": 1, "ns": "clipboard", "op": "paste" }]));
+    assert_eq!(
+        h["pending"],
+        json!([{ "token": 1, "ns": "clipboard", "op": "paste" }])
+    );
     assert_eq!(ls(&mut rt)["plugins"][1]["pending"], json!([1]));
     assert_eq!(ls(&mut rt)["state"]["status"], "Pasting", "nobody answered");
     // Answer with a value of our choosing.
     let r = cmd(&mut rt, "host reply 1 {\"text\": \"typed by the agent\"}");
     assert_eq!(r["ok"], true);
     assert_eq!(ls(&mut rt)["state"]["note"], "typed by the agent");
-    assert_eq!(cmd(&mut rt, "host reply 1")["ok"], false, "already answered");
+    assert_eq!(
+        cmd(&mut rt, "host reply 1")["ok"],
+        false,
+        "already answered"
+    );
     // A failure reaches the app as a `fail` event.
     ok(&mut rt, "Paste");
     assert_eq!(cmd(&mut rt, "host fail 2 permission denied")["ok"], true);
     let s = ls(&mut rt)["state"].clone();
-    assert_eq!((s["status"].clone(), s["waiting"].clone()), (json!("permission denied"), Value::Null));
+    assert_eq!(
+        (s["status"].clone(), s["waiting"].clone()),
+        (json!("permission denied"), Value::Null)
+    );
     // Releasing the hold lets the fakes answer what was held.
     ok(&mut rt, "Paste");
     assert_eq!(ls(&mut rt)["state"]["status"], "Pasting");
     let r = cmd(&mut rt, "host hold off");
-    assert_eq!((r["hold"].clone(), r["held"].clone()), (json!(false), json!(0)));
+    assert_eq!(
+        (r["hold"].clone(), r["held"].clone()),
+        (json!(false), json!(0))
+    );
     assert_eq!(ls(&mut rt)["state"]["status"], "Pasted");
     assert_eq!(cmd(&mut rt, "host hold maybe")["ok"], false);
 }
@@ -206,7 +327,11 @@ fn native_pump(rt: &mut Runtime<Notes>, clipboard: &mut Option<String>) -> usize
     for c in &calls {
         match (c.ns.as_str(), c.op.as_str()) {
             ("clipboard", "copy") => *clipboard = c.value()["text"].as_str().map(str::to_string),
-            ("clipboard", "paste") => events.push(PluginEvent::reply("clipboard", c.token, json!({ "text": clipboard }))),
+            ("clipboard", "paste") => events.push(PluginEvent::reply(
+                "clipboard",
+                c.token,
+                json!({ "text": clipboard }),
+            )),
             _ => {}
         }
     }
@@ -215,7 +340,10 @@ fn native_pump(rt: &mut Runtime<Notes>, clipboard: &mut Option<String>) -> usize
 }
 
 /// The flow both transports must agree on: copy, clear, paste, and the final app state and log shape.
-fn run_flow(rt: &mut Runtime<Notes>, pump: &mut dyn FnMut(&mut Runtime<Notes>) -> usize) -> (Value, Vec<String>) {
+fn run_flow(
+    rt: &mut Runtime<Notes>,
+    pump: &mut dyn FnMut(&mut Runtime<Notes>) -> usize,
+) -> (Value, Vec<String>) {
     ok(rt, "Copy");
     pump(rt);
     ok(rt, "Clear");
@@ -223,7 +351,11 @@ fn run_flow(rt: &mut Runtime<Notes>, pump: &mut dyn FnMut(&mut Runtime<Notes>) -
     pump(rt);
     rt.frame();
     let state = ls(rt)["state"].clone();
-    let log = rt.host_log().iter().map(|e| format!("{:?} {}.{}", e.dir, e.ns, e.name)).collect();
+    let log = rt
+        .host_log()
+        .iter()
+        .map(|e| format!("{:?} {}.{}", e.dir, e.ns, e.name))
+        .collect();
     (state, log)
 }
 
@@ -240,8 +372,16 @@ fn plugin_same_flow_passes_on_both_transports() {
 
         assert_eq!(a.0["note"], "Hello rust");
         assert_eq!(a, b, "headless and queue disagree at size {size}");
-        assert_eq!(clipboard.as_deref(), Some("Hello rust"), "the simulated native half did the copy");
-        assert_eq!(queued.plugin::<Clipboard>().unwrap().text, None, "the fake is not used on the queue transport");
+        assert_eq!(
+            clipboard.as_deref(),
+            Some("Hello rust"),
+            "the simulated native half did the copy"
+        );
+        assert_eq!(
+            queued.plugin::<Clipboard>().unwrap().text,
+            None,
+            "the fake is not used on the queue transport"
+        );
         assert_eq!(ls(&mut queued)["plugins"][1]["status"], "native");
     }
 }
@@ -256,15 +396,37 @@ fn plugin_queue_transport_batches_a_burst_into_one_take_and_answers_arrive_next_
     assert_eq!(rt.pending_calls(), 4);
     let calls = rt.take_calls();
     let names: Vec<String> = calls.iter().map(|c| format!("{}.{}", c.ns, c.op)).collect();
-    assert_eq!(names, ["clipboard.copy", "haptics.play", "a11y.announce", "haptics.play"]);
-    assert_eq!((rt.pending_calls(), rt.take_calls().len()), (0, 0), "one drain empties the queue");
-    assert!(calls.iter().all(|c| c.token == 0), "notifications expect no answer");
+    assert_eq!(
+        names,
+        [
+            "clipboard.copy",
+            "haptics.play",
+            "a11y.announce",
+            "haptics.play"
+        ]
+    );
+    assert_eq!(
+        (rt.pending_calls(), rt.take_calls().len()),
+        (0, 0),
+        "one drain empties the queue"
+    );
+    assert!(
+        calls.iter().all(|c| c.token == 0),
+        "notifications expect no answer"
+    );
     // A call with an answer waits, pending, until the native side delivers.
     ok(&mut rt, "Paste");
     let paste = rt.take_calls().remove(0);
-    assert_eq!((paste.ns.as_str(), paste.op.as_str(), paste.token), ("clipboard", "paste", 1));
+    assert_eq!(
+        (paste.ns.as_str(), paste.op.as_str(), paste.token),
+        ("clipboard", "paste", 1)
+    );
     assert_eq!(cmd(&mut rt, "host")["pending"][0]["token"], 1);
-    rt.deliver(vec![PluginEvent::reply("clipboard", 1, json!({ "text": "native text" }))]);
+    rt.deliver(vec![PluginEvent::reply(
+        "clipboard",
+        1,
+        json!({ "text": "native text" }),
+    )]);
     assert!(rt.is_animating(), "delivered events ask for a frame");
     assert_eq!(rt.app.note, "Hello rust");
     rt.frame();
@@ -275,7 +437,10 @@ fn plugin_queue_transport_batches_a_burst_into_one_take_and_answers_arrive_next_
     ev.bytes = vec![1, 2, 3];
     rt.deliver(vec![ev]);
     rt.frame();
-    assert_eq!(rt.plugin::<Lifecycle>().unwrap().url.as_deref(), Some("rustcanvas://x"));
+    assert_eq!(
+        rt.plugin::<Lifecycle>().unwrap().url.as_deref(),
+        Some("rustcanvas://x")
+    );
 }
 
 // ---- registration: third-party plugins, missing plugins --------------------------------------------
@@ -303,7 +468,12 @@ impl Plugin for Vault {
     }
     fn fake(&mut self, call: &PluginCall, fx: &mut rustcanvas::plugin::Fake) {
         match call.op.as_str() {
-            "put" => self.secret = call.value()["secret"].as_str().unwrap_or_default().to_string(),
+            "put" => {
+                self.secret = call.value()["secret"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string()
+            }
             "get" => fx.reply(call.token, json!({ "secret": self.secret })),
             _ => fx.fail(call.token, "unknown op"),
         }
@@ -342,12 +512,16 @@ impl App for WithVault {
         WithVault { got: vec![] }
     }
     fn plugins() -> Plugins {
-        Plugins::builtin().with(Vault { secret: String::new() })
+        Plugins::builtin().with(Vault {
+            secret: String::new(),
+        })
     }
     fn view(&self, _: &mut Ui<Probe>) {}
     fn update(&mut self, a: Probe, cx: &mut Cx) {
         match a {
-            Probe::Put => cx.plugin("vault").notify("put", json!({ "secret": "hunter2" })),
+            Probe::Put => cx
+                .plugin("vault")
+                .notify("put", json!({ "secret": "hunter2" })),
             Probe::Get => {
                 cx.plugin("vault").call("get", json!({}));
             }
@@ -359,7 +533,12 @@ impl App for WithVault {
         }
     }
     fn on_host(&mut self, ev: PluginEvent, _: &mut Cx) -> bool {
-        self.got.push(format!("{}.{}:{}", ev.ns, ev.name, ev.error().or(ev.str("secret")).unwrap_or_default()));
+        self.got.push(format!(
+            "{}.{}:{}",
+            ev.ns,
+            ev.name,
+            ev.error().or(ev.str("secret")).unwrap_or_default()
+        ));
         true
     }
     fn action_id(a: &Probe) -> String {
@@ -374,7 +553,10 @@ impl App for WithVault {
 fn plugin_a_third_party_plugin_registers_with_one_line_and_gets_the_same_machinery() {
     let mut rt = Runtime::<WithVault>::new("");
     rt.resize(393.0, 852.0, Insets::default());
-    assert!(STARTED.load(Ordering::SeqCst), "start runs when the runtime is created");
+    assert!(
+        STARTED.load(Ordering::SeqCst),
+        "start runs when the runtime is created"
+    );
     rt.dispatch(Probe::Put);
     rt.dispatch(Probe::Get);
     rt.frame();
@@ -382,16 +564,35 @@ fn plugin_a_third_party_plugin_registers_with_one_line_and_gets_the_same_machine
     assert_eq!(rt.plugin::<Vault>().unwrap().secret, "hunter2");
     // Its own redaction applies to describe, the log and the reflex `host` command.
     let shown = ls(&mut rt).to_string() + &rt.run_command("host");
-    assert!(!shown.contains("hunter2") && shown.contains("***"), "{shown}");
+    assert!(
+        !shown.contains("hunter2") && shown.contains("***"),
+        "{shown}"
+    );
     let d = ls(&mut rt);
-    let vault = d["plugins"].as_array().unwrap().iter().find(|p| p["ns"] == "vault").unwrap().clone();
-    assert_eq!((vault["api"].clone(), vault["state"].clone()), (json!(3), json!({ "stored": true })));
-    assert_eq!(d["plugins"].as_array().unwrap().len(), 7, "built-ins plus one");
+    let vault = d["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["ns"] == "vault")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (vault["api"].clone(), vault["state"].clone()),
+        (json!(3), json!({ "stored": true }))
+    );
+    assert_eq!(
+        d["plugins"].as_array().unwrap().len(),
+        7,
+        "built-ins plus one"
+    );
     // The default `agent` hook turns `plugin <ns> <op> <json>` into a native event named `op`.
     cmd(&mut rt, "plugin vault leaked {\"secret\": \"abc\"}");
     assert_eq!(rt.app.got.last().unwrap(), "vault.leaked:abc");
     drop(rt);
-    assert!(STOPPED.load(Ordering::SeqCst), "stop runs when the runtime is dropped");
+    assert!(
+        STOPPED.load(Ordering::SeqCst),
+        "stop runs when the runtime is dropped"
+    );
 }
 
 #[test]
@@ -399,12 +600,28 @@ fn plugin_a_call_to_a_plugin_that_is_not_registered_is_logged_and_answered_with_
     let mut rt = Runtime::<WithVault>::new("");
     rt.dispatch(Probe::Missing);
     rt.frame();
-    assert_eq!(rt.app.got.len(), 1, "only the call that wanted an answer gets one");
-    assert!(rt.app.got[0].starts_with("ghost.fail:no plugin 'ghost'"), "{:?}", rt.app.got);
+    assert_eq!(
+        rt.app.got.len(),
+        1,
+        "only the call that wanted an answer gets one"
+    );
+    assert!(
+        rt.app.got[0].starts_with("ghost.fail:no plugin 'ghost'"),
+        "{:?}",
+        rt.app.got
+    );
     let log = rt.host_log();
-    let dropped: Vec<&str> = log.iter().filter(|e| e.dropped).map(|e| e.name.as_str()).collect();
+    let dropped: Vec<&str> = log
+        .iter()
+        .filter(|e| e.dropped)
+        .map(|e| e.name.as_str())
+        .collect();
     assert_eq!(dropped, ["boo", "boo"]);
-    assert!(ls(&mut rt)["plugins"].as_array().unwrap().iter().all(|p| p["ns"] != "ghost"));
+    assert!(ls(&mut rt)["plugins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["ns"] != "ghost"));
     assert_eq!(rt.pending_calls(), 0);
 }
 
@@ -453,7 +670,10 @@ impl Plugin for Gps {
         "gps"
     }
     fn requires(&self) -> Requires {
-        Requires { rustcanvas_api: 1, required: false }
+        Requires {
+            rustcanvas_api: 1,
+            required: false,
+        }
     }
     fn as_any(&mut self) -> &mut dyn Any {
         self
@@ -468,7 +688,10 @@ impl Plugin for FromTheFuture {
         "future"
     }
     fn requires(&self) -> Requires {
-        Requires { rustcanvas_api: 99, required: true }
+        Requires {
+            rustcanvas_api: 99,
+            required: true,
+        }
     }
     fn as_any(&mut self) -> &mut dyn Any {
         self
@@ -487,22 +710,28 @@ impl App for Wired {
         Wired { got: vec![] }
     }
     fn plugins() -> Plugins {
-        Plugins::builtin().with(Vault { secret: String::new() }).with(Gps)
+        Plugins::builtin()
+            .with(Vault {
+                secret: String::new(),
+            })
+            .with(Gps)
     }
     fn view(&self, ui: &mut Ui<Probe>) {
         ui.label("app screen", ui.safe, 20.0, false);
     }
     fn update(&mut self, a: Probe, cx: &mut Cx) {
-        match a {
-            Probe::Get => {
-                cx.plugin("gps").call("locate", json!({}));
-                cx.haptic(Haptic::Light);
-            }
-            _ => {}
+        if a == Probe::Get {
+            cx.plugin("gps").call("locate", json!({}));
+            cx.haptic(Haptic::Light);
         }
     }
     fn on_host(&mut self, ev: PluginEvent, _: &mut Cx) -> bool {
-        self.got.push(format!("{}.{}:{}", ev.ns, ev.name, ev.error().unwrap_or_default()));
+        self.got.push(format!(
+            "{}.{}:{}",
+            ev.ns,
+            ev.name,
+            ev.error().unwrap_or_default()
+        ));
         true
     }
     fn action_id(a: &Probe) -> String {
@@ -515,11 +744,24 @@ impl App for Wired {
 
 /// What a reference host declares: the six built-in native halves, plus `extra`.
 fn natives(extra: &[(&str, u32)]) -> Vec<NativeDecl> {
-    ["haptics", "clipboard", "a11y", "open_url", "share", "lifecycle"]
-        .into_iter()
-        .map(|ns| NativeDecl { ns: ns.into(), api: 1 })
-        .chain(extra.iter().map(|(ns, api)| NativeDecl { ns: (*ns).into(), api: *api }))
-        .collect()
+    [
+        "haptics",
+        "clipboard",
+        "a11y",
+        "open_url",
+        "share",
+        "lifecycle",
+    ]
+    .into_iter()
+    .map(|ns| NativeDecl {
+        ns: ns.into(),
+        api: 1,
+    })
+    .chain(extra.iter().map(|(ns, api)| NativeDecl {
+        ns: (*ns).into(),
+        api: *api,
+    }))
+    .collect()
 }
 
 fn wired(size: usize) -> Runtime<Wired> {
@@ -530,48 +772,100 @@ fn wired(size: usize) -> Runtime<Wired> {
 }
 
 fn texts(d: &Value) -> String {
-    d["texts"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect::<Vec<_>>().join(" | ")
+    d["texts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 #[test]
 fn plugin_register_native_with_every_required_half_present_runs_the_app_on_the_queue() {
     for size in 0..3 {
         let mut rt = wired(size);
-        assert_eq!(rt.transport(), Transport::Headless, "no handshake yet: the fakes answer");
+        assert_eq!(
+            rt.transport(),
+            Transport::Headless,
+            "no handshake yet: the fakes answer"
+        );
         let problems = rt.register_native(natives(&[("vault", 3), ("gps", 1)]));
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(rt.transport(), Transport::Queue, "a host is present");
         let d = ls(&mut rt);
-        assert_eq!((d["screen"].as_str(), texts(&d).as_str()), (Some("Main"), "app screen"));
+        assert_eq!(
+            (d["screen"].as_str(), texts(&d).as_str()),
+            (Some("Main"), "app screen")
+        );
         assert!(d.get("plugin_problems").is_none());
-        assert!(d["plugins"].as_array().unwrap().iter().all(|p| p["status"] == "native"), "{}", d["plugins"]);
+        assert!(
+            d["plugins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|p| p["status"] == "native"),
+            "{}",
+            d["plugins"]
+        );
     }
 }
 
 #[test]
 fn plugin_a_required_plugin_without_a_native_half_shows_the_error_screen_at_every_size() {
-    for size in 0..3 {
+    for (size, dims) in SIZES.iter().enumerate() {
         let mut rt = wired(size);
-        let (w, h, _) = SIZES[size];
+        let &(w, h, _) = dims;
         let problems = rt.register_native(natives(&[("gps", 1)])); // no "vault"
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].starts_with("plugin 'vault': native half missing."), "{problems:?}");
+        assert!(
+            problems[0].starts_with("plugin 'vault': native half missing."),
+            "{problems:?}"
+        );
         let d = ls(&mut rt);
         assert_eq!(d["screen"], "PluginError");
         assert_eq!(d["plugin_problems"], json!(problems));
-        assert_eq!(d["actions"], json!([]), "nothing tappable on the error screen");
+        assert_eq!(
+            d["actions"],
+            json!([]),
+            "nothing tappable on the error screen"
+        );
         let shown = texts(&d).replace(" | ", " "); // long lines wrap into several text runs
-        assert!(shown.contains("Plugin setup problem") && shown.contains("vault") && shown.contains("native half missing"), "{shown}");
-        assert!(!shown.contains("app screen"), "the app is replaced, not overdrawn");
+        assert!(
+            shown.contains("Plugin setup problem")
+                && shown.contains("vault")
+                && shown.contains("native half missing"),
+            "{shown}"
+        );
+        assert!(
+            !shown.contains("app screen"),
+            "the app is replaced, not overdrawn"
+        );
         // Every line of it fits the view (it wraps, in points, like any text).
         for c in rt.frame().cmds {
-            if let rustcanvas::DrawCmd::Text { x, y, w: tw, h: th, .. } = c {
-                assert!(x >= 0.0 && x + tw <= w + 0.5 && y >= 0.0 && y + th <= h + 0.5, "text outside the view at {w}x{h}: {x} {y} {tw} {th}");
+            if let rustcanvas::DrawCmd::Text {
+                x, y, w: tw, h: th, ..
+            } = c
+            {
+                assert!(
+                    x >= 0.0 && x + tw <= w + 0.5 && y >= 0.0 && y + th <= h + 0.5,
+                    "text outside the view at {w}x{h}: {x} {y} {tw} {th}"
+                );
             }
         }
-        assert_eq!(ls(&mut rt)["plugins"].as_array().unwrap().iter().find(|p| p["ns"] == "vault").unwrap()["status"], "missing");
+        assert_eq!(
+            ls(&mut rt)["plugins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["ns"] == "vault")
+                .unwrap()["status"],
+            "missing"
+        );
         // The host fixes it and registers again: the app is back.
-        assert!(rt.register_native(natives(&[("vault", 3), ("gps", 1)])).is_empty());
+        assert!(rt
+            .register_native(natives(&[("vault", 3), ("gps", 1)]))
+            .is_empty());
         assert_eq!(texts(&ls(&mut rt)), "app screen");
     }
 }
@@ -580,7 +874,10 @@ fn plugin_a_required_plugin_without_a_native_half_shows_the_error_screen_at_ever
 fn plugin_register_native_reports_api_mismatch_and_a_rustcanvas_that_is_too_old() {
     let mut rt = wired(0);
     let problems = rt.register_native(natives(&[("vault", 2), ("gps", 1)]));
-    assert_eq!(problems, ["plugin 'vault': api mismatch: rust 3, native 2: update the native half"]);
+    assert_eq!(
+        problems,
+        ["plugin 'vault': api mismatch: rust 3, native 2: update the native half"]
+    );
     assert_eq!(ls(&mut rt)["screen"], "PluginError");
 
     // A plugin that needs a newer rustcanvas is a problem even when its native half is linked.
@@ -603,7 +900,10 @@ fn plugin_register_native_reports_api_mismatch_and_a_rustcanvas_that_is_too_old(
         }
     }
     let mut rt = Runtime::<Newer>::new("");
-    let problems = rt.register_native(vec![NativeDecl { ns: "future".into(), api: 1 }]);
+    let problems = rt.register_native(vec![NativeDecl {
+        ns: "future".into(),
+        api: 1,
+    }]);
     assert_eq!(problems, ["plugin 'future': needs rustcanvas plugin api 99, this rustcanvas has 1: upgrade rustcanvas"]);
 }
 
@@ -613,18 +913,50 @@ fn plugin_an_optional_plugin_without_a_native_half_is_marked_missing_and_its_cal
         let mut rt = wired(size);
         let problems = rt.register_native(natives(&[("vault", 3)])); // no "gps"
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].starts_with("plugin 'gps': native half missing.") && problems[0].ends_with("(optional: its calls are dropped)"), "{problems:?}");
+        assert!(
+            problems[0].starts_with("plugin 'gps': native half missing.")
+                && problems[0].ends_with("(optional: its calls are dropped)"),
+            "{problems:?}"
+        );
         let d = ls(&mut rt);
-        assert_eq!((d["screen"].as_str(), texts(&d).as_str()), (Some("Main"), "app screen"), "optional: the app still runs");
-        let gps = d["plugins"].as_array().unwrap().iter().find(|p| p["ns"] == "gps").unwrap().clone();
-        assert_eq!((gps["status"].clone(), gps["required"].clone()), (json!("missing"), json!(false)));
+        assert_eq!(
+            (d["screen"].as_str(), texts(&d).as_str()),
+            (Some("Main"), "app screen"),
+            "optional: the app still runs"
+        );
+        let gps = d["plugins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["ns"] == "gps")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (gps["status"].clone(), gps["required"].clone()),
+            (json!("missing"), json!(false))
+        );
         // A call that wants an answer is failed at once; a haptic still reaches the queue.
         rt.dispatch(Probe::Get);
-        assert_eq!(rt.take_calls().iter().map(|c| format!("{}.{}", c.ns, c.op)).collect::<Vec<_>>(), ["haptics.play"]);
+        assert_eq!(
+            rt.take_calls()
+                .iter()
+                .map(|c| format!("{}.{}", c.ns, c.op))
+                .collect::<Vec<_>>(),
+            ["haptics.play"]
+        );
         rt.frame();
         assert_eq!(rt.app.got.len(), 1);
-        assert!(rt.app.got[0].starts_with("gps.fail:plugin 'gps' is unavailable: native half missing"), "{:?}", rt.app.got);
-        let dropped: Vec<String> = rt.host_log().iter().filter(|e| e.dropped).map(|e| format!("{}.{}", e.ns, e.name)).collect();
+        assert!(
+            rt.app.got[0].starts_with("gps.fail:plugin 'gps' is unavailable: native half missing"),
+            "{:?}",
+            rt.app.got
+        );
+        let dropped: Vec<String> = rt
+            .host_log()
+            .iter()
+            .filter(|e| e.dropped)
+            .map(|e| format!("{}.{}", e.ns, e.name))
+            .collect();
         assert_eq!(dropped, ["gps.locate"]);
         assert_eq!(cmd(&mut rt, "host")["pending"], json!([]));
     }

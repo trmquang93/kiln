@@ -6,14 +6,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn rustcanvas_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap()
 }
 
 const MARKER_LINE: &str = "// rustcanvas:plugins";
 
 /// Runs the script on a project whose lib.rs is `lib`; returns the script's output and the lib.rs afterwards.
 fn run_script(name: &str, lib: &str) -> (Output, String) {
-    let dir = std::env::temp_dir().join(format!("rustcanvas-add-kit-{name}-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("rustcanvas-add-kit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("app/src")).unwrap();
     std::fs::write(dir.join("app/src/lib.rs"), lib).unwrap();
@@ -30,7 +34,11 @@ fn run_script(name: &str, lib: &str) -> (Output, String) {
 }
 
 fn text(o: &Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    )
 }
 
 #[test]
@@ -54,8 +62,15 @@ fn plugins_fn_with_the_marker_is_left_alone() {
 fn plugins_fn_without_the_marker_is_not_duplicated_and_the_dev_is_told_what_to_add() {
     let lib = "impl App for X {\n    fn plugins() -> rustcanvas::Plugins { rustcanvas::Plugins::builtin() }\n    fn action_id(&self) {}\n}\n";
     let (o, after) = run_script("nomarker", lib);
-    assert!(o.status.success(), "the rest of the setup still runs: {}", text(&o));
-    assert_eq!(after, lib, "lib.rs must not change (a second fn plugins() does not compile)");
+    assert!(
+        o.status.success(),
+        "the rest of the setup still runs: {}",
+        text(&o)
+    );
+    assert_eq!(
+        after, lib,
+        "lib.rs must not change (a second fn plugins() does not compile)"
+    );
     let msg = text(&o);
     assert!(
         msg.contains("fn plugins(") && msg.contains(MARKER_LINE) && msg.contains("lib.rs"),

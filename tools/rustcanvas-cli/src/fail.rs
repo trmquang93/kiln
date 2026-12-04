@@ -2,8 +2,27 @@
 
 use serde_json::{json, Value};
 
+use std::ops::{Deref, DerefMut};
+
+/// Boxed so `Result<_, Fail>` stays small (clippy::result_large_err); the fields read through `Deref`.
 #[derive(Debug)]
-pub struct Fail {
+pub struct Fail(Box<FailInfo>);
+
+impl Deref for Fail {
+    type Target = FailInfo;
+    fn deref(&self) -> &FailInfo {
+        &self.0
+    }
+}
+
+impl DerefMut for Fail {
+    fn deref_mut(&mut self) -> &mut FailInfo {
+        &mut self.0
+    }
+}
+
+#[derive(Debug)]
+pub struct FailInfo {
     pub msg: String,
     pub step: Option<String>,
     pub log_tail: Vec<String>,
@@ -17,20 +36,19 @@ pub struct Fail {
 
 impl Fail {
     pub fn new(msg: impl Into<String>) -> Fail {
-        Fail {
+        Fail(Box::new(FailInfo {
             msg: msg.into(),
             step: None,
             log_tail: vec![],
             code: 1,
             lines: vec![],
             extra: None,
-        }
+        }))
     }
     pub fn usage(msg: impl Into<String>) -> Fail {
-        Fail {
-            code: 2,
-            ..Fail::new(msg)
-        }
+        let mut f = Fail::new(msg);
+        f.code = 2;
+        f
     }
     pub fn step(mut self, name: &str) -> Fail {
         self.step = Some(name.to_string());

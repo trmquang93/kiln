@@ -31,7 +31,13 @@ impl App for Notes {
     type Action = Action;
 
     fn new(_: &Env) -> Self {
-        Notes { note: "Hello rust".into(), waiting: None, status: "Ready".into(), seen: Vec::new(), background: false }
+        Notes {
+            note: "Hello rust".into(),
+            waiting: None,
+            status: "Ready".into(),
+            seen: Vec::new(),
+            background: false,
+        }
     }
 
     fn view(&self, ui: &mut Ui<Action>) {
@@ -41,9 +47,27 @@ impl App for Notes {
             .child(item("title").h(36.0))
             .child(item("note").h(56.0))
             .child(item("status").h(24.0))
-            .child(row().h(48.0).gap(10.0).child(btn("buzz")).child(btn("copy")))
-            .child(row().h(48.0).gap(10.0).child(btn("paste")).child(btn("share")))
-            .child(row().h(48.0).gap(10.0).child(btn("open")).child(btn("clear")))
+            .child(
+                row()
+                    .h(48.0)
+                    .gap(10.0)
+                    .child(btn("buzz"))
+                    .child(btn("copy")),
+            )
+            .child(
+                row()
+                    .h(48.0)
+                    .gap(10.0)
+                    .child(btn("paste"))
+                    .child(btn("share")),
+            )
+            .child(
+                row()
+                    .h(48.0)
+                    .gap(10.0)
+                    .child(btn("open"))
+                    .child(btn("clear")),
+            )
             .solve(ui.safe.inset(16.0));
         ui.label("Notes", l["title"], 26.0, true);
         ui.text_field("note", l["note"], &self.note, "Note");

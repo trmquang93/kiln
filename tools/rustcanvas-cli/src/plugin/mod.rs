@@ -54,9 +54,6 @@ pub const KIT_ANDROID_URL: &str = "https://github.com/trmquang93/RustCanvasPlugi
 /// unrelated to the coordinate and does not change.
 pub const KIT_MAVEN: &str = "com.github.trmquang93:RustCanvasPluginKit-Android";
 
-/// The JitPack repository a plugin's Gradle build has to list to resolve `KIT_MAVEN`.
-pub const KIT_MAVEN_REPOSITORY: &str = "https://jitpack.io";
-
 /// The kit's first published version. Kept in step with `rustcanvas/Cargo.toml`: the kit speaks a plugin API version, so the
 /// two are released together.
 pub const KIT_VERSION: &str = "0.1.0";
@@ -77,7 +74,9 @@ pub fn kit_maven_version() -> String {
 pub fn unpublished() -> Option<String> {
     // Test hook (documented in docs/plugins.md for the tests of rustcanvas itself): play the released tag in an offline test.
     let tag = format!("refs/tags/v{KIT_VERSION}");
-    let hook = std::env::var("RUSTCANVAS_KIT_TAGS").ok().filter(|t| !t.is_empty());
+    let hook = std::env::var("RUSTCANVAS_KIT_TAGS")
+        .ok()
+        .filter(|t| !t.is_empty());
     unpublished_where(|url| match &hook {
         Some(tags) => tags.contains(&tag),
         None => kit_tag_exists(url),
@@ -87,7 +86,10 @@ pub fn unpublished() -> Option<String> {
 /// `unpublished` with the "is the release tag on this remote" question answered by the caller (the unit tests answer it
 /// without a network).
 fn unpublished_where(released: impl Fn(&str) -> bool) -> Option<String> {
-    let missing: Vec<&str> = [KIT_SWIFT_URL, KIT_ANDROID_URL].into_iter().filter(|u| !released(u)).collect();
+    let missing: Vec<&str> = [KIT_SWIFT_URL, KIT_ANDROID_URL]
+        .into_iter()
+        .filter(|u| !released(u))
+        .collect();
     if missing.is_empty() {
         return None;
     }
@@ -102,7 +104,12 @@ fn unpublished_where(released: impl Fn(&str) -> bool) -> Option<String> {
 /// An unreachable remote (offline, no git) counts as unpublished, so the honest message is what a plugin author sees.
 fn kit_tag_exists(url: &str) -> bool {
     std::process::Command::new("git")
-        .args(["ls-remote", "--tags", url, &format!("refs/tags/v{KIT_VERSION}")])
+        .args([
+            "ls-remote",
+            "--tags",
+            url,
+            &format!("refs/tags/v{KIT_VERSION}"),
+        ])
         .output()
         .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
 }
@@ -251,7 +258,10 @@ pub fn regenerate(p: &Project, write: bool) -> Result<Vec<PathBuf>, Fail> {
         "--bundle",
         &p.bundle_id,
     ]);
-    let (tmp_swift, tmp_kotlin) = (tmp.join("RustCanvasPlugins.swift"), tmp.join("RustCanvasPlugins.kt"));
+    let (tmp_swift, tmp_kotlin) = (
+        tmp.join("RustCanvasPlugins.swift"),
+        tmp.join("RustCanvasPlugins.kt"),
+    );
     if swift.is_some() {
         c.arg("--swift").arg(&tmp_swift);
     }
@@ -326,14 +336,24 @@ mod tests {
             KIT_SWIFT_URL.ends_with("/RustCanvasPluginKit.git"),
             "SwiftPM names the package after the URL: an app-side identity override has to match it"
         );
-        assert_eq!(KIT_MAVEN, "com.github.trmquang93:RustCanvasPluginKit-Android");
+        assert_eq!(
+            KIT_MAVEN,
+            "com.github.trmquang93:RustCanvasPluginKit-Android"
+        );
         assert_eq!(
             KIT_ANDROID_URL,
             format!("https://github.com/{RUSTCANVAS_OWNER}/RustCanvasPluginKit-Android.git"),
             "JitPack's artifact is the repository name: group com.github.<owner>, artifact <repo>"
         );
-        assert_eq!(KIT_MAVEN, format!("com.github.{RUSTCANVAS_OWNER}:RustCanvasPluginKit-Android"));
-        assert_eq!(kit_maven_version(), format!("v{KIT_VERSION}"), "JitPack's version is the git tag");
+        assert_eq!(
+            KIT_MAVEN,
+            format!("com.github.{RUSTCANVAS_OWNER}:RustCanvasPluginKit-Android")
+        );
+        assert_eq!(
+            kit_maven_version(),
+            format!("v{KIT_VERSION}"),
+            "JitPack's version is the git tag"
+        );
         assert!(KIT_VERSION.starts_with(char::is_numeric), "{KIT_VERSION}");
         // Honest while it is unpublished, and the message says what is missing and who has to do it.
         let missing = unpublished_where(|_| false).expect("no tag on either mirror: not published");
@@ -345,7 +365,10 @@ mod tests {
             "not published",
             "rustcanvas maintainer",
         ] {
-            assert!(missing.contains(needle), "{missing:?} does not name {needle}");
+            assert!(
+                missing.contains(needle),
+                "{missing:?} does not name {needle}"
+            );
         }
     }
 
@@ -354,10 +377,21 @@ mod tests {
     fn the_kit_counts_as_published_only_when_both_mirrors_carry_the_tag() {
         assert_eq!(unpublished_where(|_| true), None);
         let only_swift = unpublished_where(|u| u == KIT_SWIFT_URL).expect("android half missing");
-        assert!(only_swift.contains("RustCanvasPluginKit-Android.git not tagged"), "{only_swift}");
-        assert!(!only_swift.contains(&format!("{KIT_SWIFT_URL} ")), "{only_swift}");
+        assert!(
+            only_swift.contains("RustCanvasPluginKit-Android.git not tagged"),
+            "{only_swift}"
+        );
+        assert!(
+            !only_swift.contains(&format!("{KIT_SWIFT_URL} ")),
+            "{only_swift}"
+        );
         let only_android = unpublished_where(|u| u == KIT_ANDROID_URL).expect("swift half missing");
-        assert!(only_android.starts_with(&format!("the plugin kit is not published: {KIT_SWIFT_URL} not tagged")), "{only_android}");
+        assert!(
+            only_android.starts_with(&format!(
+                "the plugin kit is not published: {KIT_SWIFT_URL} not tagged"
+            )),
+            "{only_android}"
+        );
     }
 
     #[test]
@@ -366,8 +400,14 @@ mod tests {
             placeholder_owner("https://github.com/your-name/rustcanvas-plugin-battery"),
             Some("your-name")
         );
-        assert_eq!(placeholder_owner("your name/rustcanvas-thing"), Some("your-name"));
-        assert_eq!(placeholder_owner("__NAME__"), Some("an unreplaced __PLACEHOLDER__"));
+        assert_eq!(
+            placeholder_owner("your name/rustcanvas-thing"),
+            Some("your-name")
+        );
+        assert_eq!(
+            placeholder_owner("__NAME__"),
+            Some("an unreplaced __PLACEHOLDER__")
+        );
         assert_eq!(placeholder_owner(""), Some("an empty owner"));
         for real in [
             "https://github.com/trmquang93/rustcanvas-plugin-battery",

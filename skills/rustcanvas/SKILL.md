@@ -7,12 +7,12 @@ description: Write, test and scaffold apps with rustcanvas, a Rust UI framework 
 
 ## Start here
 
-1. Clone RustCanvas (hosts, examples, CLI live there; this skill is only the guide) and point `RUSTCANVAS` at it:
+1. Install the CLI (it embeds the scaffold: hosts, starter app, plugin kits; this skill is only the guide):
    ```bash
-   git clone https://github.com/trmquang93/rustcanvas ~/rustcanvas && export RUSTCANVAS=~/rustcanvas
+   cargo install rustcanvas-cli
    ```
-2. New iOS + Android project: `cd $RUSTCANVAS && cargo run -q -p rustcanvas-cli --bin rustcanvas -- new <name> [--dest DIR]`, or
-   `$RUSTCANVAS/skills/rustcanvas/scripts/scaffold.sh --ui canvas --name MyApp --bundle-id com.acme.myapp --crate my_app --dest DIR`.
+2. New iOS + Android project: `rustcanvas new <name> [--dest DIR]`.
+   To read the hosts, examples or framework source, or to hack on RustCanvas itself, clone `https://github.com/trmquang93/rustcanvas` (then `cargo run -q -p rustcanvas-cli --bin rustcanvas -- new <name>` works from the checkout, and so does `skills/rustcanvas/scripts/scaffold.sh --ui canvas --name MyApp --bundle-id com.acme.myapp --crate my_app --dest DIR` with `RUSTCANVAS=<checkout>`).
    Prerequisites, flags and what it produces: [scaffold.md](scaffold.md).
 3. In the new crate: `cargo test` and `cargo run -q --bin reflex -- -c "ls"`; then the sections below.
 

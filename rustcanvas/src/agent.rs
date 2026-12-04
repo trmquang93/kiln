@@ -3,8 +3,8 @@
 //! widget is really on screen and tappable, and text that is scrolled out of view is not listed.
 use crate::app::App;
 use crate::draw::{Dir, DrawCmd, Key, Phase};
-use crate::gesture::LONG_PRESS_MS;
 use crate::geom::Rect;
+use crate::gesture::LONG_PRESS_MS;
 use crate::runtime::Runtime;
 use crate::ui::{Axis, Target};
 use serde_json::{json, Value};
@@ -26,7 +26,11 @@ fn rect_json(r: Rect) -> Vec<f64> {
 
 /// One native view as `describe()["natives"]` shows it: where it goes, what it shows, and what an
 /// agent may do with it. `props` are the view's own properties, passed through untouched.
-fn native_json(n: &crate::native::NativeInfo, kinds: &[&'static str], error: Option<&str>) -> Value {
+fn native_json(
+    n: &crate::native::NativeInfo,
+    kinds: &[&'static str],
+    error: Option<&str>,
+) -> Value {
     let mut v = json!({
         "id": n.id,
         "ns": n.ns,
@@ -43,7 +47,11 @@ fn native_json(n: &crate::native::NativeInfo, kinds: &[&'static str], error: Opt
     });
     // A slot whose plugin (or kind) is not there is a wiring mistake an app can see: the placeholder
     // stays and `status` says what is wrong, instead of a call going nowhere.
-    v["status"] = json!(if !kinds.contains(&n.kind.as_str()) { "unknown" } else { "ok" });
+    v["status"] = json!(if !kinds.contains(&n.kind.as_str()) {
+        "unknown"
+    } else {
+        "ok"
+    });
     if let Some(e) = error {
         v["error"] = json!(e);
     }
@@ -87,7 +95,9 @@ pub(crate) fn visible(cmds: &[DrawCmd]) -> Vec<&DrawCmd> {
                 clips.pop();
                 continue;
             }
-            DrawCmd::RoundRect { x, y, w, h, .. } | DrawCmd::Text { x, y, w, h, .. } | DrawCmd::Image { x, y, w, h, .. } => Rect::new(*x, *y, *w, *h),
+            DrawCmd::RoundRect { x, y, w, h, .. }
+            | DrawCmd::Text { x, y, w, h, .. }
+            | DrawCmd::Image { x, y, w, h, .. } => Rect::new(*x, *y, *w, *h),
         };
         match clips.last() {
             Some(clip) if clip.intersect(&r).is_none() => {}
@@ -117,7 +127,9 @@ impl<A: App> Runtime<A> {
         let label_of = |r: Rect, id: &str| {
             seen.iter()
                 .find_map(|c| match c {
-                    DrawCmd::Text { text, x, y, w, h, .. } if r.contains(x + w / 2.0, y + h / 2.0) => Some(text.clone()),
+                    DrawCmd::Text {
+                        text, x, y, w, h, ..
+                    } if r.contains(x + w / 2.0, y + h / 2.0) => Some(text.clone()),
                     _ => None,
                 })
                 .unwrap_or_else(|| id.to_string())
@@ -147,7 +159,11 @@ impl<A: App> Runtime<A> {
             actions.push(json!({ "id": format!("Select:{}", s.id), "label": "select text", "rect": rect_json(s.rect) }));
         }
         let selection = self.selection_json(&frame);
-        let gestures: Vec<Value> = frame.gestures.iter().map(|g| json!({ "id": g.id, "rect": rect_json(g.rect), "kinds": g.kinds.names() })).collect();
+        let gestures: Vec<Value> = frame
+            .gestures
+            .iter()
+            .map(|g| json!({ "id": g.id, "rect": rect_json(g.rect), "kinds": g.kinds.names() }))
+            .collect();
         let focus = self.focus().map(str::to_string);
         let fields: Vec<Value> = frame
             .fields
@@ -239,7 +255,14 @@ impl<A: App> Runtime<A> {
         let selectables = &frame.selectables;
         let Some(sel) = &self.selection else {
             // A range (or the menu) in a text field: same shape, `field: true`.
-            let Some((c, f)) = self.caret.as_ref().and_then(|c| frame.fields.iter().find(|f| f.id == c.id).map(|f| (c, f))).filter(|(c, _)| !c.is_collapsed() || c.menu) else { return Value::Null };
+            let Some((c, f)) = self
+                .caret
+                .as_ref()
+                .and_then(|c| frame.fields.iter().find(|f| f.id == c.id).map(|f| (c, f)))
+                .filter(|(c, _)| !c.is_collapsed() || c.menu)
+            else {
+                return Value::Null;
+            };
             let r = c.range();
             return json!({
                 "id": c.id,
@@ -282,9 +305,29 @@ impl<A: App> Runtime<A> {
             Target::Focus(f) => format!("Focus:{f}"),
             Target::Selection(op) => op.id().to_string(),
         });
-        let fields: Vec<String> = if A::caret_editing() { frame.fields.iter().map(|f| format!("Select:{}", f.id)).collect() } else { Vec::new() };
-        let selects = frame.selectables.iter().filter(|s| s.visible).map(|s| format!("Select:{}", s.id)).chain(fields);
-        taps.chain(frame.hits.iter().filter_map(|h| h.long.as_ref().map(A::action_id))).chain(selects).collect()
+        let fields: Vec<String> = if A::caret_editing() {
+            frame
+                .fields
+                .iter()
+                .map(|f| format!("Select:{}", f.id))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let selects = frame
+            .selectables
+            .iter()
+            .filter(|s| s.visible)
+            .map(|s| format!("Select:{}", s.id))
+            .chain(fields);
+        taps.chain(
+            frame
+                .hits
+                .iter()
+                .filter_map(|h| h.long.as_ref().map(A::action_id)),
+        )
+        .chain(selects)
+        .collect()
     }
 
     fn field_ids(&mut self) -> Vec<String> {
@@ -297,13 +340,18 @@ impl<A: App> Runtime<A> {
         self.settle();
         let available = self.available_ids();
         let id = id.trim();
-        if let Some(dir) = id.strip_prefix("Swipe:").or_else(|| id.strip_prefix("swipe:")).and_then(Dir::parse) {
+        if let Some(dir) = id
+            .strip_prefix("Swipe:")
+            .or_else(|| id.strip_prefix("swipe:"))
+            .and_then(Dir::parse)
+        {
             if !A::handles_swipes() {
                 return json!({ "ok": false, "error": format!("swiping does nothing on the {} screen", self.app.screen()), "available": available }).to_string();
             }
             let changed = self.swipe(dir);
             self.settle();
-            return json!({ "ok": true, "changed": changed, "screen": self.app.screen() }).to_string();
+            return json!({ "ok": true, "changed": changed, "screen": self.app.screen() })
+                .to_string();
         }
         if let Some(op) = crate::select::SelOp::parse(id) {
             if !available.iter().any(|a| a == op.id()) {
@@ -394,7 +442,12 @@ impl<A: App> Runtime<A> {
 
     fn focused_value(&mut self) -> Value {
         let focus = self.focus().map(str::to_string);
-        let value = self.frame().fields.into_iter().find(|f| Some(&f.id) == focus.as_ref()).map(|f| f.value);
+        let value = self
+            .frame()
+            .fields
+            .into_iter()
+            .find(|f| Some(&f.id) == focus.as_ref())
+            .map(|f| f.value);
         json!({ "field": focus, "value": value })
     }
 
@@ -439,7 +492,11 @@ impl<A: App> Runtime<A> {
         self.settle();
         let frame = self.frame();
         let ids: Vec<&str> = frame.scrolls.iter().map(|s| s.id.as_str()).collect();
-        let Some(area) = frame.scrolls.iter().find(|s| args.first().is_some_and(|a| s.id.eq_ignore_ascii_case(a))) else {
+        let Some(area) = frame
+            .scrolls
+            .iter()
+            .find(|s| args.first().is_some_and(|a| s.id.eq_ignore_ascii_case(a)))
+        else {
             return json!({ "ok": false, "error": "usage: scroll <area> <offset|top|bottom|by dy>", "areas": ids }).to_string();
         };
         let (id, current, max) = (area.id.clone(), area.offset, area.max_offset());
@@ -458,7 +515,12 @@ impl<A: App> Runtime<A> {
         } else {
             self.scroll_to(&id, target);
         }
-        let max = self.frame().scrolls.iter().find(|s| s.id == id).map_or(max, |s| s.max_offset());
+        let max = self
+            .frame()
+            .scrolls
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(max, |s| s.max_offset());
         json!({ "ok": true, "area": id, "offset": round1(self.scroll_offset(&id)), "max_offset": round1(max) }).to_string()
     }
 
@@ -473,24 +535,40 @@ impl<A: App> Runtime<A> {
     /// `select <id>` (all) | `select <id> <start> <end>` (byte offsets) | `select <id> "substring"` (its first
     /// occurrence): selects text of a selectable widget; `deselect` clears. The reply is the selection.
     fn select_command(&mut self, rest: &str) -> String {
-        const USAGE: &str = "usage: select <id> | select <id> <start> <end> | select <id> \"substring\"";
+        const USAGE: &str =
+            "usage: select <id> | select <id> <start> <end> | select <id> \"substring\"";
         self.settle();
-        let (id, tail) = rest.trim().split_once(char::is_whitespace).map_or((rest.trim(), ""), |(a, b)| (a, b.trim()));
+        let (id, tail) = rest
+            .trim()
+            .split_once(char::is_whitespace)
+            .map_or((rest.trim(), ""), |(a, b)| (a, b.trim()));
         if id.is_empty() {
-            let ids: Vec<String> = self.frame().selectables.iter().filter(|s| s.visible).map(|s| s.id.clone()).collect();
+            let ids: Vec<String> = self
+                .frame()
+                .selectables
+                .iter()
+                .filter(|s| s.visible)
+                .map(|s| s.id.clone())
+                .collect();
             return json!({ "ok": false, "error": USAGE, "selectable": ids }).to_string();
         }
         let result = if tail.is_empty() {
             self.select_all(id)
         } else if let Some(quoted) = tail.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
-            self.selectable_text(id).and_then(|text| match text.find(quoted) {
-                Some(at) if !quoted.is_empty() => self.select(id, at, at + quoted.len()),
-                _ => Err(format!("'{quoted}' does not occur in the text of '{id}'")),
-            })
+            self.selectable_text(id)
+                .and_then(|text| match text.find(quoted) {
+                    Some(at) if !quoted.is_empty() => self.select(id, at, at + quoted.len()),
+                    _ => Err(format!("'{quoted}' does not occur in the text of '{id}'")),
+                })
         } else {
-            let n: Vec<usize> = tail.split_whitespace().filter_map(|a| a.parse().ok()).collect();
+            let n: Vec<usize> = tail
+                .split_whitespace()
+                .filter_map(|a| a.parse().ok())
+                .collect();
             match n.as_slice() {
-                [start, end] if tail.split_whitespace().count() == 2 => self.select(id, *start, *end),
+                [start, end] if tail.split_whitespace().count() == 2 => {
+                    self.select(id, *start, *end)
+                }
                 _ => Err(USAGE.to_string()),
             }
         };
@@ -577,7 +655,8 @@ impl<A: App> Runtime<A> {
         }
         changed |= self.pointer(Phase::Up, end.0, end.1);
         self.settle();
-        json!({ "ok": true, "changed": changed, "long_press": self.long_presses > before }).to_string()
+        json!({ "ok": true, "changed": changed, "long_press": self.long_presses > before })
+            .to_string()
     }
 
     /// `pinch <cx> <cy> <scale> [deg]`: two real touches +-40 pt either side of the centre on the x axis,
@@ -620,9 +699,15 @@ impl<A: App> Runtime<A> {
         }
         let dir = std::path::Path::new(&self.data_dir);
         let (input, output) = (dir.join("agent-in.txt"), dir.join("agent-out.txt"));
-        let Ok(text) = std::fs::read_to_string(&input) else { return false };
+        let Ok(text) = std::fs::read_to_string(&input) else {
+            return false;
+        };
         let _ = std::fs::remove_file(&input);
-        let replies: Vec<String> = split_commands(&text).iter().map(|l| self.run_command(l)).filter(|r| !r.is_empty()).collect();
+        let replies: Vec<String> = split_commands(&text)
+            .iter()
+            .map(|l| self.run_command(l))
+            .filter(|r| !r.is_empty())
+            .collect();
         let _ = std::fs::write(&output, replies.join("\n") + "\n");
         true
     }
@@ -634,6 +719,9 @@ mod tests {
 
     #[test]
     fn commands_split_on_semicolons_and_newlines_but_not_escaped_ones() {
-        assert_eq!(split_commands("ls; do A\ntype a\\;b"),["ls", " do A", "type a;b"]);
+        assert_eq!(
+            split_commands("ls; do A\ntype a\\;b"),
+            ["ls", " do A", "type a;b"]
+        );
     }
 }

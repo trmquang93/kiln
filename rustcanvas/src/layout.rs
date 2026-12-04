@@ -82,7 +82,11 @@ pub struct Node {
 
 impl Node {
     fn new(vertical: bool, kind: Kind) -> Self {
-        let shrink = if matches!(kind, Kind::Text { .. }) { 1.0 } else { 0.0 };
+        let shrink = if matches!(kind, Kind::Text { .. }) {
+            1.0
+        } else {
+            0.0
+        };
         Node {
             key: None,
             kind,
@@ -154,11 +158,21 @@ impl Node {
     }
     /// Inner padding on every side.
     pub fn pad(self, p: f32) -> Self {
-        self.insets(Insets { top: p, left: p, bottom: p, right: p })
+        self.insets(Insets {
+            top: p,
+            left: p,
+            bottom: p,
+            right: p,
+        })
     }
     /// Inner padding, horizontal and vertical.
     pub fn pad_xy(self, x: f32, y: f32) -> Self {
-        self.insets(Insets { top: y, left: x, bottom: y, right: x })
+        self.insets(Insets {
+            top: y,
+            left: x,
+            bottom: y,
+            right: x,
+        })
     }
     /// Per-edge inner padding, e.g. `ui.insets` on a full-bleed root so content clears the bars.
     pub fn insets(mut self, i: Insets) -> Self {
@@ -199,34 +213,73 @@ impl Node {
         root.w = Some(area.w);
         root.h = Some(area.h);
         let id = root.build(&mut tree, &mut keys, false);
-        let avail = Size { width: AvailableSpace::Definite(area.w), height: AvailableSpace::Definite(area.h) };
-        let measure = |input: taffy::LayoutInput, _id: NodeId, ctx: Option<&mut Measure>, style: &Style| {
-            taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, avail| match ctx {
-                Some(m) => m.measure(known, avail),
-                None => Size::ZERO,
-            })
+        let avail = Size {
+            width: AvailableSpace::Definite(area.w),
+            height: AvailableSpace::Definite(area.h),
         };
-        tree.compute_layout_with_measure(id, avail, measure).expect("layout");
+        let measure =
+            |input: taffy::LayoutInput, _id: NodeId, ctx: Option<&mut Measure>, style: &Style| {
+                taffy::compute_leaf_layout(
+                    input,
+                    style,
+                    |_, _| 0.0,
+                    |known, avail| match ctx {
+                        Some(m) => m.measure(known, avail),
+                        None => Size::ZERO,
+                    },
+                )
+            };
+        tree.compute_layout_with_measure(id, avail, measure)
+            .expect("layout");
         let mut rects: Vec<(String, Rect)> = Vec::with_capacity(keys.len());
         collect(&tree, id, (area.x, area.y), &keys, &mut rects);
         for (i, (k, _)) in rects.iter().enumerate() {
-            assert!(!rects[..i].iter().any(|(o, _)| o == k), "layout key {k:?} used twice");
+            assert!(
+                !rects[..i].iter().any(|(o, _)| o == k),
+                "layout key {k:?} used twice"
+            );
         }
         Layout { rects }
     }
 
-    fn build(&self, tree: &mut TaffyTree<Measure>, keys: &mut Vec<(NodeId, String)>, parent_vertical: bool) -> NodeId {
+    fn build(
+        &self,
+        tree: &mut TaffyTree<Measure>,
+        keys: &mut Vec<(NodeId, String)>,
+        parent_vertical: bool,
+    ) -> NodeId {
         let dim = |v: Option<f32>| v.map_or_else(auto, length);
         let mut style = Style {
             display: Display::Flex,
-            flex_direction: if self.vertical { FlexDirection::Column } else { FlexDirection::Row },
-            size: Size { width: dim(self.w), height: dim(self.h) },
-            min_size: Size { width: self.min_w.map_or_else(auto, length), height: self.min_h.map_or_else(auto, length) },
-            max_size: Size { width: self.max_w.map_or_else(auto, length), height: self.max_h.map_or_else(auto, length) },
+            flex_direction: if self.vertical {
+                FlexDirection::Column
+            } else {
+                FlexDirection::Row
+            },
+            size: Size {
+                width: dim(self.w),
+                height: dim(self.h),
+            },
+            min_size: Size {
+                width: self.min_w.map_or_else(auto, length),
+                height: self.min_h.map_or_else(auto, length),
+            },
+            max_size: Size {
+                width: self.max_w.map_or_else(auto, length),
+                height: self.max_h.map_or_else(auto, length),
+            },
             flex_grow: self.grow,
             flex_shrink: self.shrink,
-            gap: Size { width: length(self.gap), height: length(self.gap) },
-            padding: taffy::Rect { left: length(self.pad.left), right: length(self.pad.right), top: length(self.pad.top), bottom: length(self.pad.bottom) },
+            gap: Size {
+                width: length(self.gap),
+                height: length(self.gap),
+            },
+            padding: taffy::Rect {
+                left: length(self.pad.left),
+                right: length(self.pad.right),
+                top: length(self.pad.top),
+                bottom: length(self.pad.bottom),
+            },
             align_items: align_items(self.align),
             align_self: self.align_self.map(align_items),
             justify_content: justify(self.justify),
@@ -238,9 +291,21 @@ impl Node {
             style.flex_basis = zero();
         }
         let id = match &self.kind {
-            Kind::Text { text, size } => tree.new_leaf_with_context(style, Measure { text: text.clone(), size: *size }).expect("leaf"),
+            Kind::Text { text, size } => tree
+                .new_leaf_with_context(
+                    style,
+                    Measure {
+                        text: text.clone(),
+                        size: *size,
+                    },
+                )
+                .expect("leaf"),
             Kind::Container => {
-                let kids: Vec<NodeId> = self.children.iter().map(|c| c.build(tree, keys, self.vertical)).collect();
+                let kids: Vec<NodeId> = self
+                    .children
+                    .iter()
+                    .map(|c| c.build(tree, keys, self.vertical))
+                    .collect();
                 tree.new_with_children(style, &kids).expect("node")
             }
         };
@@ -271,7 +336,13 @@ fn justify(j: Justify) -> taffy::JustifyContent {
     }
 }
 
-fn collect(tree: &TaffyTree<Measure>, id: NodeId, origin: (f32, f32), keys: &[(NodeId, String)], out: &mut Vec<(String, Rect)>) {
+fn collect(
+    tree: &TaffyTree<Measure>,
+    id: NodeId,
+    origin: (f32, f32),
+    keys: &[(NodeId, String)],
+    out: &mut Vec<(String, Rect)>,
+) {
     let l = tree.layout(id).expect("layout");
     let (x, y) = (origin.0 + l.location.x, origin.1 + l.location.y);
     if let Some((_, k)) = keys.iter().find(|(n, _)| *n == id) {
@@ -295,7 +366,9 @@ impl Measure {
             AvailableSpace::MinContent => text::min_content(&self.text, self.size, false),
             AvailableSpace::MaxContent => text::measure(&self.text, self.size, false),
         });
-        let height = known.height.unwrap_or_else(|| text::wrap(&self.text, width, self.size, false).len() as f32 * self.size * LINE_HEIGHT);
+        let height = known.height.unwrap_or_else(|| {
+            text::wrap(&self.text, width, self.size, false).len() as f32 * self.size * LINE_HEIGHT
+        });
         Size { width, height }
     }
 }
@@ -323,7 +396,13 @@ impl Index<&str> for Layout {
     fn index(&self, key: &str) -> &Rect {
         match self.rects.iter().find(|(k, _)| k == key) {
             Some((_, r)) => r,
-            None => panic!("no layout key {key:?}; keys: {:?}", self.rects.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>()),
+            None => panic!(
+                "no layout key {key:?}; keys: {:?}",
+                self.rects
+                    .iter()
+                    .map(|(k, _)| k.as_str())
+                    .collect::<Vec<_>>()
+            ),
         }
     }
 }
@@ -350,41 +429,71 @@ pub fn spacer() -> Node {
 
 /// A text leaf sized from the text (wraps to the available width). Name it with `.key(..)`.
 pub fn text(s: impl Into<String>, size: f32) -> Node {
-    Node::new(false, Kind::Text { text: s.into(), size })
+    Node::new(
+        false,
+        Kind::Text {
+            text: s.into(),
+            size,
+        },
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const AREA: Rect = Rect { x: 10.0, y: 20.0, w: 300.0, h: 500.0 };
+    const AREA: Rect = Rect {
+        x: 10.0,
+        y: 20.0,
+        w: 300.0,
+        h: 500.0,
+    };
 
     #[test]
     fn column_stacks_fixed_children_from_the_area_origin() {
-        let l = column().child(item("a").h(40.0)).child(item("b").h(60.0)).solve(AREA);
+        let l = column()
+            .child(item("a").h(40.0))
+            .child(item("b").h(60.0))
+            .solve(AREA);
         assert_eq!(l["a"], Rect::new(10.0, 20.0, 300.0, 40.0));
         assert_eq!(l["b"], Rect::new(10.0, 60.0, 300.0, 60.0));
     }
 
     #[test]
     fn row_places_children_left_to_right_and_stretches_across() {
-        let l = row().child(item("a").w(100.0)).child(item("b").w(50.0)).solve(AREA);
+        let l = row()
+            .child(item("a").w(100.0))
+            .child(item("b").w(50.0))
+            .solve(AREA);
         assert_eq!(l["a"], Rect::new(10.0, 20.0, 100.0, 500.0));
         assert_eq!(l["b"], Rect::new(110.0, 20.0, 50.0, 500.0));
     }
 
     #[test]
     fn spacer_pushes_siblings_to_the_ends() {
-        let l = column().child(item("top").h(40.0)).child(spacer()).child(item("bottom").h(52.0)).solve(AREA);
+        let l = column()
+            .child(item("top").h(40.0))
+            .child(spacer())
+            .child(item("bottom").h(52.0))
+            .solve(AREA);
         assert_eq!(l["top"].y, 20.0);
         assert_eq!(l["bottom"].bottom(), AREA.bottom());
-        let l = row().child(item("l").w(30.0)).child(spacer()).child(item("r").w(30.0)).solve(AREA);
+        let l = row()
+            .child(item("l").w(30.0))
+            .child(spacer())
+            .child(item("r").w(30.0))
+            .solve(AREA);
         assert_eq!((l["l"].x, l["r"].right()), (AREA.x, AREA.right()));
     }
 
     #[test]
     fn grow_shares_leftover_space_by_weight() {
-        let l = row().gap(10.0).child(item("fixed").w(50.0)).child(item("one").grow(1.0)).child(item("two").grow(2.0)).solve(AREA);
+        let l = row()
+            .gap(10.0)
+            .child(item("fixed").w(50.0))
+            .child(item("one").grow(1.0))
+            .child(item("two").grow(2.0))
+            .solve(AREA);
         // 300 - 50 - 2 gaps of 10 = 230 to share 1:2.
         assert!((l["one"].w - 230.0 / 3.0).abs() < 0.01);
         assert!((l["two"].w - 460.0 / 3.0).abs() < 0.01);
@@ -394,7 +503,10 @@ mod tests {
     #[test]
     fn equal_columns_match_rect_columns() {
         let area = Rect::new(16.0, 0.0, 361.0, 40.0);
-        let l = row().gap(8.0).children((0..3).map(|i| item(format!("c{i}")).grow(1.0))).solve(area);
+        let l = row()
+            .gap(8.0)
+            .children((0..3).map(|i| item(format!("c{i}")).grow(1.0)))
+            .solve(area);
         for (i, r) in area.columns(3, 8.0).into_iter().enumerate() {
             assert_eq!(l[&format!("c{i}")], r);
         }
@@ -402,30 +514,64 @@ mod tests {
 
     #[test]
     fn grow_with_its_own_size_keeps_that_size_as_the_basis() {
-        let l = row().child(item("a").w(100.0).grow(1.0)).child(item("b").grow(1.0)).solve(AREA);
+        let l = row()
+            .child(item("a").w(100.0).grow(1.0))
+            .child(item("b").grow(1.0))
+            .solve(AREA);
         assert_eq!(l["a"].w, 200.0, "100 basis + half of the 200 left");
         assert_eq!(l["b"].w, 100.0);
     }
 
     #[test]
     fn gap_and_padding_inset_the_children() {
-        let l = column().pad(16.0).gap(12.0).child(item("a").h(40.0)).child(item("b").h(40.0)).solve(AREA);
+        let l = column()
+            .pad(16.0)
+            .gap(12.0)
+            .child(item("a").h(40.0))
+            .child(item("b").h(40.0))
+            .solve(AREA);
         assert_eq!(l["a"], Rect::new(26.0, 36.0, 268.0, 40.0));
         assert_eq!(l["b"].y, 36.0 + 40.0 + 12.0);
-        let l = column().pad_xy(5.0, 7.0).child(item("a").grow(1.0)).solve(AREA);
+        let l = column()
+            .pad_xy(5.0, 7.0)
+            .child(item("a").grow(1.0))
+            .solve(AREA);
         assert_eq!(l["a"], Rect::new(15.0, 27.0, 290.0, 486.0));
-        let i = Insets { top: 1.0, left: 2.0, bottom: 3.0, right: 4.0 };
-        assert_eq!(column().insets(i).child(item("a").grow(1.0)).solve(AREA)["a"], Rect::new(12.0, 21.0, 294.0, 496.0));
+        let i = Insets {
+            top: 1.0,
+            left: 2.0,
+            bottom: 3.0,
+            right: 4.0,
+        };
+        assert_eq!(
+            column().insets(i).child(item("a").grow(1.0)).solve(AREA)["a"],
+            Rect::new(12.0, 21.0, 294.0, 496.0)
+        );
     }
 
     #[test]
     fn align_places_children_across_the_axis() {
-        let kids = || [item("s").size(40.0, 20.0).align_self(Align::Start), item("c").size(40.0, 20.0).align_self(Align::Center), item("e").size(40.0, 20.0).align_self(Align::End)];
+        let kids = || {
+            [
+                item("s").size(40.0, 20.0).align_self(Align::Start),
+                item("c").size(40.0, 20.0).align_self(Align::Center),
+                item("e").size(40.0, 20.0).align_self(Align::End),
+            ]
+        };
         let l = column().children(kids()).solve(AREA);
-        assert_eq!((l["s"].x, l["c"].x, l["e"].x), (10.0, 10.0 + 130.0, 10.0 + 260.0));
-        let l = column().align(Align::Center).child(item("a").size(100.0, 10.0)).solve(AREA);
+        assert_eq!(
+            (l["s"].x, l["c"].x, l["e"].x),
+            (10.0, 10.0 + 130.0, 10.0 + 260.0)
+        );
+        let l = column()
+            .align(Align::Center)
+            .child(item("a").size(100.0, 10.0))
+            .solve(AREA);
         assert_eq!(l["a"].x, 110.0);
-        let l = row().align(Align::End).child(item("a").size(10.0, 100.0)).solve(AREA);
+        let l = row()
+            .align(Align::End)
+            .child(item("a").size(10.0, 100.0))
+            .solve(AREA);
         assert_eq!(l["a"].bottom(), AREA.bottom());
         // Stretch (the default) fills the cross axis only when no cross size is set.
         assert_eq!(column().child(item("a").h(10.0)).solve(AREA)["a"].w, 300.0);
@@ -433,24 +579,41 @@ mod tests {
 
     #[test]
     fn justify_spreads_the_main_axis() {
-        let l = column().justify(Justify::Center).child(item("a").h(100.0)).solve(AREA);
+        let l = column()
+            .justify(Justify::Center)
+            .child(item("a").h(100.0))
+            .solve(AREA);
         assert_eq!(l["a"].y, 20.0 + 200.0);
-        let l = column().justify(Justify::End).child(item("a").h(100.0)).solve(AREA);
+        let l = column()
+            .justify(Justify::End)
+            .child(item("a").h(100.0))
+            .solve(AREA);
         assert_eq!(l["a"].bottom(), AREA.bottom());
-        let l = row().justify(Justify::SpaceBetween).child(item("a").w(50.0)).child(item("b").w(50.0)).solve(AREA);
+        let l = row()
+            .justify(Justify::SpaceBetween)
+            .child(item("a").w(50.0))
+            .child(item("b").w(50.0))
+            .solve(AREA);
         assert_eq!((l["a"].x, l["b"].right()), (10.0, 310.0));
     }
 
     #[test]
     fn min_and_max_limit_a_growing_item() {
-        let l = row().child(item("a").grow(1.0).max_w(120.0)).child(item("b").grow(1.0).min_w(200.0)).solve(AREA);
+        let l = row()
+            .child(item("a").grow(1.0).max_w(120.0))
+            .child(item("b").grow(1.0).min_w(200.0))
+            .solve(AREA);
         assert!(l["a"].w <= 120.0 && l["b"].w >= 200.0);
         assert!((l["a"].w + l["b"].w - 300.0).abs() < 0.01);
     }
 
     #[test]
     fn fixed_children_overflow_instead_of_shrinking_and_growers_get_nothing() {
-        let l = column().child(item("a").h(300.0)).child(item("b").h(300.0)).child(item("list").grow(1.0)).solve(AREA);
+        let l = column()
+            .child(item("a").h(300.0))
+            .child(item("b").h(300.0))
+            .child(item("list").grow(1.0))
+            .solve(AREA);
         assert_eq!((l["a"].h, l["b"].h), (300.0, 300.0));
         assert_eq!(l["list"].h, 0.0);
         assert!(l["b"].bottom() > AREA.bottom());
@@ -460,7 +623,14 @@ mod tests {
     fn nested_containers_report_absolute_rects() {
         let l = column()
             .pad(10.0)
-            .child(row().key("bar").h(50.0).gap(5.0).child(item("l").grow(1.0)).child(item("r").w(40.0)))
+            .child(
+                row()
+                    .key("bar")
+                    .h(50.0)
+                    .gap(5.0)
+                    .child(item("l").grow(1.0))
+                    .child(item("r").w(40.0)),
+            )
             .child(item("rest").grow(1.0))
             .solve(AREA);
         assert_eq!(l["bar"], Rect::new(20.0, 30.0, 280.0, 50.0));
@@ -472,14 +642,22 @@ mod tests {
     #[test]
     fn text_is_sized_from_the_approximate_measure_and_wraps() {
         // 5 glyphs of size 20 = 50 wide, one line of 27.
-        let l = column().align(Align::Start).child(text("hello", 20.0).key("t")).solve(AREA);
+        let l = column()
+            .align(Align::Start)
+            .child(text("hello", 20.0).key("t"))
+            .solve(AREA);
         assert_eq!(l["t"], Rect::new(10.0, 20.0, 50.0, 27.0));
         // Stretched to a narrow column it wraps: "aaa bbb ccc" at 16pt, 7 glyphs wide.
         let narrow = Rect::new(0.0, 0.0, 7.0 * 8.0, 500.0);
-        let l = column().child(text("aaa bbb ccc", 16.0).key("t")).solve(narrow);
+        let l = column()
+            .child(text("aaa bbb ccc", 16.0).key("t"))
+            .solve(narrow);
         assert_eq!(l["t"].h, 2.0 * 16.0 * 1.35);
         // A growing text in a row takes the leftover width, beside a fixed sibling.
-        let l = row().child(text("title", 17.0).key("t").grow(1.0)).child(item("x").w(56.0)).solve(AREA);
+        let l = row()
+            .child(text("title", 17.0).key("t").grow(1.0))
+            .child(item("x").w(56.0))
+            .solve(AREA);
         assert_eq!(l["x"].right(), AREA.right());
         assert_eq!(l["t"].w, 300.0 - 56.0);
     }
@@ -487,16 +665,31 @@ mod tests {
     #[test]
     fn solving_is_deterministic_and_does_not_round() {
         let area = Rect::new(0.5, 0.25, 100.0, 10.0);
-        let a = row().child(item("a").grow(1.0)).child(item("b").grow(1.0)).child(item("c").grow(1.0)).solve(area);
-        assert!((a["a"].w - 100.0 / 3.0).abs() < 1e-4, "no rounding to whole points");
+        let a = row()
+            .child(item("a").grow(1.0))
+            .child(item("b").grow(1.0))
+            .child(item("c").grow(1.0))
+            .solve(area);
+        assert!(
+            (a["a"].w - 100.0 / 3.0).abs() < 1e-4,
+            "no rounding to whole points"
+        );
         assert_eq!(a["a"].x, 0.5);
-        let b = row().child(item("a").grow(1.0)).child(item("b").grow(1.0)).child(item("c").grow(1.0)).solve(area);
+        let b = row()
+            .child(item("a").grow(1.0))
+            .child(item("b").grow(1.0))
+            .child(item("c").grow(1.0))
+            .solve(area);
         assert_eq!(a["c"], b["c"]);
     }
 
     #[test]
     fn a_zero_sized_area_does_not_panic() {
-        let l = column().pad(16.0).child(item("a").h(40.0)).child(item("b").grow(1.0)).solve(Rect::new(0.0, 0.0, 0.0, 0.0));
+        let l = column()
+            .pad(16.0)
+            .child(item("a").h(40.0))
+            .child(item("b").grow(1.0))
+            .solve(Rect::new(0.0, 0.0, 0.0, 0.0));
         assert_eq!(l["b"].h, 0.0);
     }
 
@@ -517,13 +710,24 @@ mod tests {
     fn layout_respects_per_edge_safe_area_insets() {
         use crate::theme::Theme;
         use crate::ui::Ui;
-        let insets = Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }; // landscape notch
+        let insets = Insets {
+            top: 0.0,
+            left: 59.0,
+            bottom: 21.0,
+            right: 59.0,
+        }; // landscape notch
         let ui = Ui::<u8>::new(852.0, 393.0, insets, Theme::new(false), 0, None);
         let via_safe = column().child(item("a").grow(1.0)).solve(ui.safe);
-        let via_padding = column().insets(ui.insets).child(item("a").grow(1.0)).solve(ui.viewport);
+        let via_padding = column()
+            .insets(ui.insets)
+            .child(item("a").grow(1.0))
+            .solve(ui.viewport);
         assert_eq!(via_safe["a"], via_padding["a"]);
         assert_eq!(via_safe["a"], Rect::new(59.0, 0.0, 734.0, 372.0));
-        let top_only = column().insets(ui.insets.only(crate::geom::Edges::TOP)).child(item("a").grow(1.0)).solve(ui.viewport);
+        let top_only = column()
+            .insets(ui.insets.only(crate::geom::Edges::TOP))
+            .child(item("a").grow(1.0))
+            .solve(ui.viewport);
         assert_eq!(top_only["a"], ui.safe_edges(crate::geom::Edges::TOP));
     }
 }

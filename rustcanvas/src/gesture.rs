@@ -98,7 +98,13 @@ pub enum GestureEvent {
     /// zoom state and a test can replay the sequence: `scale` is the finger distance over its distance at
     /// `Begin` (1 = unchanged), `rotation` the turn of the line between the fingers in radians (positive
     /// = clockwise on screen, not wrapped to one turn), and `cx` / `cy` the midpoint in view points.
-    Pinch { phase: PinchPhase, scale: f32, rotation: f32, cx: f32, cy: f32 },
+    Pinch {
+        phase: PinchPhase,
+        scale: f32,
+        rotation: f32,
+        cx: f32,
+        cy: f32,
+    },
 }
 
 /// How far from the left screen edge (points) a touch may start to be a back drag.

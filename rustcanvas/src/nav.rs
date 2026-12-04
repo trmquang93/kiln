@@ -63,7 +63,11 @@ pub struct Nav<S> {
 
 impl<S: Clone> Nav<S> {
     pub fn new(root: S) -> Self {
-        Nav { stack: vec![root], last: None, drag: None }
+        Nav {
+            stack: vec![root],
+            last: None,
+            drag: None,
+        }
     }
 
     /// The screen the user is on (or heading to, mid-transition).
@@ -86,13 +90,21 @@ impl<S: Clone> Nav<S> {
     }
 
     fn go(&mut self, kind: Kind, leaving: S, from: f32, ms: f32, cx: &mut Cx) {
-        self.last = Some(Transition { kind, leaving, start: cx.now, from, ms });
+        self.last = Some(Transition {
+            kind,
+            leaving,
+            start: cx.now,
+            from,
+            ms,
+        });
         cx.animate(ms);
     }
 
     /// The transition if it is still running at `now`.
     fn running(&self, now: u64) -> Option<&Transition<S>> {
-        self.last.as_ref().filter(|t| progress(now, t.start, t.ms) < 1.0)
+        self.last
+            .as_ref()
+            .filter(|t| progress(now, t.start, t.ms) < 1.0)
     }
 
     /// How far to the right of rest the top screen is, as a fraction of the width, while a finger holds
@@ -101,7 +113,9 @@ impl<S: Clone> Nav<S> {
         if let Some(d) = &self.drag {
             return Some(d.shown());
         }
-        self.running(now).filter(|t| t.kind == Kind::Cancel).map(|t| lerp(t.from, 0.0, ease_out(progress(now, t.start, t.ms))))
+        self.running(now)
+            .filter(|t| t.kind == Kind::Cancel)
+            .map(|t| lerp(t.from, 0.0, ease_out(progress(now, t.start, t.ms))))
     }
 
     /// Ends the drag or spring back in progress and says where the top screen was (0 if at rest).
@@ -141,8 +155,12 @@ impl<S: Clone> Nav<S> {
     /// part, and no longer than the finger's own speed `v` (fractions of the width per ms, toward the goal) implies.
     fn finish_ms(left: f32, v: f32) -> f32 {
         let by_distance = left * NAV_MS;
-        let ms = if v > 0.0 { by_distance.min(left / v) } else { by_distance };
-        ms.max(MIN_MS).min(NAV_MS)
+        let ms = if v > 0.0 {
+            by_distance.min(left / v)
+        } else {
+            by_distance
+        };
+        ms.clamp(MIN_MS, NAV_MS)
     }
 
     /// Goes back to the root screen in one pop transition.
@@ -153,14 +171,21 @@ impl<S: Clone> Nav<S> {
         let from = self.take_pulled(cx.now);
         let leaving = self.top().clone();
         self.stack.truncate(1);
-        self.go(Kind::Pop, leaving, from, Self::finish_ms(1.0 - from, 0.0), cx);
+        self.go(
+            Kind::Pop,
+            leaving,
+            from,
+            Self::finish_ms(1.0 - from, 0.0),
+            cx,
+        );
         true
     }
 
     /// Swaps the top screen for `screen` with a cross-fade (the stack keeps its depth).
     pub fn replace(&mut self, screen: S, cx: &mut Cx) {
         self.drag = None;
-        let leaving = std::mem::replace(self.stack.last_mut().expect("a Nav is never empty"), screen);
+        let leaving =
+            std::mem::replace(self.stack.last_mut().expect("a Nav is never empty"), screen);
         self.go(Kind::Replace, leaving, 0.0, NAV_MS, cx);
     }
 
@@ -226,23 +251,26 @@ impl<S: Clone> Nav<S> {
     /// finger; the top screen stays live, the one it uncovers is only drawn.
     pub fn show<A: Clone + PartialEq>(&self, ui: &mut Ui<A>, mut draw: impl FnMut(&mut Ui<A>, &S)) {
         let (view, bg) = (ui.viewport, ui.theme.bg);
-        let mut part = |ui: &mut Ui<A>, screen: &S, live: bool, backdrop: bool, dx: f32, alpha: f32| {
-            let m = ui.snapshot();
-            if backdrop {
-                ui.fill(view, 0.0, bg);
-            }
-            draw(ui, screen);
-            if !live {
-                ui.inert_since(m);
-            }
-            if alpha < 1.0 {
-                ui.transform_since(m.cmds, 0.0, 0.0, alpha);
-            }
-            if dx != 0.0 {
-                ui.shift_since(m, dx);
-            }
-        };
-        let (w, veil) = (view.w, |ui: &mut Ui<A>, dim: f32| ui.fill(view, 0.0, with_alpha(0xFF000000, VEIL * dim)));
+        let mut part =
+            |ui: &mut Ui<A>, screen: &S, live: bool, backdrop: bool, dx: f32, alpha: f32| {
+                let m = ui.snapshot();
+                if backdrop {
+                    ui.fill(view, 0.0, bg);
+                }
+                draw(ui, screen);
+                if !live {
+                    ui.inert_since(m);
+                }
+                if alpha < 1.0 {
+                    ui.transform_since(m.cmds, 0.0, 0.0, alpha);
+                }
+                if dx != 0.0 {
+                    ui.shift_since(m, dx);
+                }
+            };
+        let (w, veil) = (view.w, |ui: &mut Ui<A>, dim: f32| {
+            ui.fill(view, 0.0, with_alpha(0xFF000000, VEIL * dim))
+        });
         let now = ui.now;
         let running = self.running(now);
         if let (Some(q), [.., below, top]) = (self.pulled(now), self.stack.as_slice()) {
@@ -315,17 +343,40 @@ mod tests {
     impl App for Probe {
         type Action = Act;
         fn new(_: &Env) -> Self {
-            Probe { nav: Nav::new(Screen::A), pings: 0 }
+            Probe {
+                nav: Nav::new(Screen::A),
+                pings: 0,
+            }
         }
         fn view(&self, ui: &mut Ui<Act>) {
             self.nav.show(ui, |ui, s| match s {
                 Screen::A => {
-                    ui.button(Rect::new(20.0, 100.0, 120.0, 50.0), "Open", ButtonKind::Primary, Act::Open);
-                    ui.button(Rect::new(20.0, 200.0, 120.0, 50.0), "Swap", ButtonKind::Secondary, Act::Swap);
+                    ui.button(
+                        Rect::new(20.0, 100.0, 120.0, 50.0),
+                        "Open",
+                        ButtonKind::Primary,
+                        Act::Open,
+                    );
+                    ui.button(
+                        Rect::new(20.0, 200.0, 120.0, 50.0),
+                        "Swap",
+                        ButtonKind::Secondary,
+                        Act::Swap,
+                    );
                 }
                 Screen::B => {
-                    ui.button(Rect::new(20.0, 100.0, 120.0, 50.0), "Back", ButtonKind::Secondary, Act::Back);
-                    ui.button(Rect::new(20.0, 300.0, 120.0, 50.0), "Ping", ButtonKind::Primary, Act::Ping);
+                    ui.button(
+                        Rect::new(20.0, 100.0, 120.0, 50.0),
+                        "Back",
+                        ButtonKind::Secondary,
+                        Act::Back,
+                    );
+                    ui.button(
+                        Rect::new(20.0, 300.0, 120.0, 50.0),
+                        "Ping",
+                        ButtonKind::Primary,
+                        Act::Ping,
+                    );
                 }
             });
         }
@@ -346,7 +397,9 @@ mod tests {
             format!("{a:?}")
         }
         fn parse_action(id: &str) -> Option<Act> {
-            [Act::Open, Act::Back, Act::Swap, Act::Ping].into_iter().find(|a| format!("{a:?}").eq_ignore_ascii_case(id.trim()))
+            [Act::Open, Act::Back, Act::Swap, Act::Ping]
+                .into_iter()
+                .find(|a| format!("{a:?}").eq_ignore_ascii_case(id.trim()))
         }
         fn screen(&self) -> String {
             format!("{:?}", self.nav.top())
@@ -363,18 +416,28 @@ mod tests {
     }
 
     fn ids(r: &mut Runtime<Probe>) -> Vec<String> {
-        r.frame().hits.iter().map(|h| format!("{:?}", h.action().unwrap())).collect()
+        r.frame()
+            .hits
+            .iter()
+            .map(|h| format!("{:?}", h.action().unwrap()))
+            .collect()
     }
 
     fn hit(r: &mut Runtime<Probe>, a: Act) -> Option<Rect> {
-        r.frame().hits.iter().find(|h| h.action() == Some(&a)).map(|h| h.rect)
+        r.frame()
+            .hits
+            .iter()
+            .find(|h| h.action() == Some(&a))
+            .map(|h| h.rect)
     }
 
     /// The rect of the filled button drawn with this label, from the draw commands (what the pixels say).
     fn drawn(r: &mut Runtime<Probe>, label: &str) -> Option<Rect> {
         let f = r.frame();
         f.cmds.iter().find_map(|c| match c {
-            DrawCmd::Text { text, x, y, w, h, .. } if text == label => Some(Rect::new(*x, *y, *w, *h)),
+            DrawCmd::Text {
+                text, x, y, w, h, ..
+            } if text == label => Some(Rect::new(*x, *y, *w, *h)),
             _ => None,
         })
     }
@@ -390,24 +453,44 @@ mod tests {
         assert_eq!(ids(&mut r), ["Open", "Swap"]);
         r.dispatch(Act::Open);
         assert!(r.is_animating());
-        assert!(ids(&mut r).is_empty(), "at the first instant the new screen is fully off to the right");
+        assert!(
+            ids(&mut r).is_empty(),
+            "at the first instant the new screen is fully off to the right"
+        );
         // Halfway in time: eased to 87.5%, so 12.5% of the width is still to go.
         r.clock.set(T0 + 140);
         let back = hit(&mut r, Act::Back).unwrap();
         assert_eq!(back, Rect::new(20.0 + 37.5, 100.0, 120.0, 50.0));
-        assert_eq!(drawn(&mut r, "Back"), Some(back), "the tap region is where the pixels are");
-        assert_eq!(ids(&mut r), ["Back", "Ping"], "the screen it covers has no taps while it leaves");
+        assert_eq!(
+            drawn(&mut r, "Back"),
+            Some(back),
+            "the tap region is where the pixels are"
+        );
+        assert_eq!(
+            ids(&mut r),
+            ["Back", "Ping"],
+            "the screen it covers has no taps while it leaves"
+        );
         // The old screen is still drawn, sliding left under the veil: 30% parallax.
         let open = drawn(&mut r, "Open").unwrap();
-        assert!((open.x - (20.0 - 300.0 * 0.3 * 0.875)).abs() < 1e-3, "{open:?}");
+        assert!(
+            (open.x - (20.0 - 300.0 * 0.3 * 0.875)).abs() < 1e-3,
+            "{open:?}"
+        );
         // A real tap on the moving "Ping" button lands.
         let ping = hit(&mut r, Act::Ping).unwrap().center();
         tap(&mut r, ping);
         assert_eq!(r.app.pings, 1);
         // Settled: the top screen at rest, nothing animates.
         r.clock.set(T0 + 281);
-        assert_eq!(hit(&mut r, Act::Ping), Some(Rect::new(20.0, 300.0, 120.0, 50.0)));
-        assert!(drawn(&mut r, "Open").is_none(), "the old screen is no longer drawn");
+        assert_eq!(
+            hit(&mut r, Act::Ping),
+            Some(Rect::new(20.0, 300.0, 120.0, 50.0))
+        );
+        assert!(
+            drawn(&mut r, "Open").is_none(),
+            "the old screen is no longer drawn"
+        );
         assert!(!r.is_animating());
     }
 
@@ -421,7 +504,10 @@ mod tests {
         r.clock.set(r.now() + 140);
         // Below: sliding back in from -30% (12.5% of the way still to go), tappable where drawn.
         let open = hit(&mut r, Act::Open).unwrap();
-        assert!((open.x - (20.0 - 300.0 * 0.3 * 0.125)).abs() < 1e-3, "{open:?}");
+        assert!(
+            (open.x - (20.0 - 300.0 * 0.3 * 0.125)).abs() < 1e-3,
+            "{open:?}"
+        );
         assert_eq!(drawn(&mut r, "Open"), Some(open));
         // The popped screen slides out to the right: drawn, but its buttons are gone.
         let gone = drawn(&mut r, "Back").unwrap();
@@ -429,7 +515,10 @@ mod tests {
         assert_eq!(ids(&mut r), ["Open", "Swap"]);
         r.clock.skip(1000);
         assert!(drawn(&mut r, "Back").is_none());
-        assert_eq!(hit(&mut r, Act::Open), Some(Rect::new(20.0, 100.0, 120.0, 50.0)));
+        assert_eq!(
+            hit(&mut r, Act::Open),
+            Some(Rect::new(20.0, 100.0, 120.0, 50.0))
+        );
     }
 
     #[test]
@@ -444,9 +533,19 @@ mod tests {
                 _ => None,
             })
         };
-        let (out, inn) = (alpha(&mut r, "Open").unwrap(), alpha(&mut r, "Back").unwrap());
-        assert!(out < 0x40 && inn > 0xC0, "old fades out ({out:#x}), new fades in ({inn:#x})");
-        assert_eq!(ids(&mut r), ["Back", "Ping"], "only the new screen is tappable");
+        let (out, inn) = (
+            alpha(&mut r, "Open").unwrap(),
+            alpha(&mut r, "Back").unwrap(),
+        );
+        assert!(
+            out < 0x40 && inn > 0xC0,
+            "old fades out ({out:#x}), new fades in ({inn:#x})"
+        );
+        assert_eq!(
+            ids(&mut r),
+            ["Back", "Ping"],
+            "only the new screen is tappable"
+        );
         r.clock.skip(1000);
         assert_eq!(ids(&mut r), ["Back", "Ping"]);
         assert!(alpha(&mut r, "Open").is_none());
@@ -462,24 +561,44 @@ mod tests {
         r.app.nav.push(Screen::A, &mut cx);
         assert_eq!((r.app.nav.depth(), r.app.nav.top()), (3, &Screen::A));
         assert!(r.app.nav.pop_to_root(&mut cx));
-        assert_eq!((r.app.nav.stack(), r.app.nav.can_pop()), (&[Screen::A][..], false));
+        assert_eq!(
+            (r.app.nav.stack(), r.app.nav.can_pop()),
+            (&[Screen::A][..], false)
+        );
     }
 
     #[test]
     fn describe_and_perform_fast_forward_and_the_system_back_is_always_allowed() {
         let mut r = rt();
         let d = |r: &mut Runtime<Probe>| -> Value { serde_json::from_str(&r.describe()).unwrap() };
-        assert!(d(&mut r).get("back").is_none(), "nothing to go back to at the root");
+        assert!(
+            d(&mut r).get("back").is_none(),
+            "nothing to go back to at the root"
+        );
         let bad: Value = serde_json::from_str(&r.run_command("back")).unwrap();
         assert_eq!(bad["ok"], false, "{bad}");
         let reply: Value = serde_json::from_str(&r.perform("Open")).unwrap();
-        assert_eq!((reply["ok"].clone(), reply["screen"].clone()), (true.into(), "B".into()));
+        assert_eq!(
+            (reply["ok"].clone(), reply["screen"].clone()),
+            (true.into(), "B".into())
+        );
         assert!(!r.is_animating(), "perform fast-forwarded the slide");
         let ls = d(&mut r);
-        let ids: Vec<&str> = ls["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
-        assert_eq!((ids, ls["back"].clone()), (vec!["Back", "Ping"], "Back".into()));
+        let ids: Vec<&str> = ls["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            (ids, ls["back"].clone()),
+            (vec!["Back", "Ping"], "Back".into())
+        );
         let reply: Value = serde_json::from_str(&r.run_command("back")).unwrap();
-        assert_eq!((reply["ok"].clone(), reply["screen"].clone()), (true.into(), "A".into()));
+        assert_eq!(
+            (reply["ok"].clone(), reply["screen"].clone()),
+            (true.into(), "A".into())
+        );
         assert!(!r.back(), "root again: the host may leave the app");
     }
 
@@ -507,14 +626,32 @@ mod tests {
     impl App for Lists {
         type Action = (char, u32);
         fn new(_: &Env) -> Self {
-            Lists { nav: Nav::new(Screen::A), taps: vec![] }
+            Lists {
+                nav: Nav::new(Screen::A),
+                taps: vec![],
+            }
         }
         fn view(&self, ui: &mut Ui<(char, u32)>) {
             self.nav.show(ui, |ui, s| {
-                let (c, id) = if *s == Screen::A { ('a', "la") } else { ('b', "lb") };
-                ui.list(id, Rect::new(0.0, 100.0, 300.0, 400.0), 50.0, 40, |ui, i, r| {
-                    ui.button(r.inset(2.0), &format!("{c}{i}"), ButtonKind::Secondary, (c, i as u32));
-                });
+                let (c, id) = if *s == Screen::A {
+                    ('a', "la")
+                } else {
+                    ('b', "lb")
+                };
+                ui.list(
+                    id,
+                    Rect::new(0.0, 100.0, 300.0, 400.0),
+                    50.0,
+                    40,
+                    |ui, i, r| {
+                        ui.button(
+                            r.inset(2.0),
+                            &format!("{c}{i}"),
+                            ButtonKind::Secondary,
+                            (c, i as u32),
+                        );
+                    },
+                );
             });
         }
         fn update(&mut self, a: (char, u32), cx: &mut Cx) {
@@ -550,7 +687,11 @@ mod tests {
         r.dispatch(('a', 0));
         r.clock.set(T0 + 140); // the incoming list is 37.5 pt from rest, still sliding
         let f = r.frame();
-        assert_eq!(f.scrolls.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["lb"], "the outgoing list is not an arena candidate");
+        assert_eq!(
+            f.scrolls.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["lb"],
+            "the outgoing list is not an arena candidate"
+        );
         // Down on a row of the incoming list, then a vertical drag past the slop: the list claims it.
         r.pointer(Phase::Down, 150.0, 300.0);
         r.pointer(Phase::Move, 150.0, 280.0);
@@ -558,12 +699,19 @@ mod tests {
         r.pointer(Phase::Up, 150.0, 200.0);
         assert_eq!(r.scroll_offset("lb"), 100.0);
         assert_eq!(r.scroll_offset("la"), 0.0);
-        assert!(r.app.taps.is_empty(), "a claimed sequence is not also a tap");
+        assert!(
+            r.app.taps.is_empty(),
+            "a claimed sequence is not also a tap"
+        );
         // The strip left of the sliding screen shows the old list, but touching it grabs nothing.
         r.pointer(Phase::Down, 10.0, 300.0);
         r.pointer(Phase::Move, 10.0, 200.0);
         r.pointer(Phase::Up, 10.0, 200.0);
-        assert_eq!(r.scroll_offset("la"), 0.0, "the screen on its way out cannot be scrolled");
+        assert_eq!(
+            r.scroll_offset("la"),
+            0.0,
+            "the screen on its way out cannot be scrolled"
+        );
         assert!(r.app.taps.is_empty());
     }
 
@@ -572,7 +720,13 @@ mod tests {
         let mut r = lists();
         r.dispatch(('a', 0));
         r.clock.set(T0 + 140);
-        let row = r.frame().hits.iter().find(|h| h.action() == Some(&('b', 3))).unwrap().rect;
+        let row = r
+            .frame()
+            .hits
+            .iter()
+            .find(|h| h.action() == Some(&('b', 3)))
+            .unwrap()
+            .rect;
         let (x, y) = row.center();
         r.pointer(Phase::Down, x, y);
         r.pointer(Phase::Move, x + 3.0, y + 4.0);
@@ -588,11 +742,20 @@ mod tests {
         r.pointer(Phase::Move, 150.0, 200.0); // "lb" claims the sequence
         assert_eq!(r.scroll_offset("lb"), 100.0);
         assert!(r.back(), "system back while the finger is down");
-        assert!(r.pointer(Phase::Up, 150.0, 200.0), "the release is still the scroll's");
+        assert!(
+            r.pointer(Phase::Up, 150.0, 200.0),
+            "the release is still the scroll's"
+        );
         assert!(r.app.taps.is_empty());
         r.clock.skip(1000);
         // The popped screen is gone; the next touch belongs to the screen below and taps normally.
-        let row = r.frame().hits.iter().find(|h| h.action() == Some(&('a', 2))).unwrap().rect;
+        let row = r
+            .frame()
+            .hits
+            .iter()
+            .find(|h| h.action() == Some(&('a', 2)))
+            .unwrap()
+            .rect;
         let (x, y) = row.center();
         r.pointer(Phase::Down, x, y);
         r.pointer(Phase::Up, x, y);

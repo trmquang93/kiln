@@ -13,11 +13,19 @@ use std::io::BufRead;
 
 pub fn run<A: App>() {
     let mut size = (393.0f32, 852.0f32);
-    let mut insets = Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 };
+    let mut insets = Insets {
+        top: 59.0,
+        left: 0.0,
+        bottom: 34.0,
+        right: 0.0,
+    };
     let (mut data_dir, mut script) = (String::new(), None::<Vec<String>>);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut value = || args.next().unwrap_or_else(|| die(&format!("{arg} needs a value")));
+        let mut value = || {
+            args.next()
+                .unwrap_or_else(|| die(&format!("{arg} needs a value")))
+        };
         match arg.as_str() {
             "--size" => {
                 let v = value();
@@ -29,13 +37,22 @@ pub fn run<A: App>() {
                 if n.len() != 4 {
                     die("--insets T,L,B,R");
                 }
-                insets = Insets { top: n[0], left: n[1], bottom: n[2], right: n[3] };
+                insets = Insets {
+                    top: n[0],
+                    left: n[1],
+                    bottom: n[2],
+                    right: n[3],
+                };
             }
             "--data-dir" => data_dir = value(),
             // Font folder for `screenshot` (default: <app crate>/assets/fonts); see render::Fonts::for_project.
             "--fonts" => std::env::set_var("RUSTCANVAS_FONTS", value()),
             "-c" => script = Some(crate::agent::split_commands(&value())),
-            "-f" => script = Some(crate::agent::split_commands(&std::fs::read_to_string(value()).unwrap_or_else(|e| die(&e.to_string())))),
+            "-f" => {
+                script = Some(crate::agent::split_commands(
+                    &std::fs::read_to_string(value()).unwrap_or_else(|e| die(&e.to_string())),
+                ))
+            }
             "-h" | "--help" => return println!("{}", crate::agent::HELP),
             other => die(&format!("unknown option {other} (try --help)")),
         }
@@ -54,12 +71,18 @@ pub fn run<A: App>() {
     };
     match script {
         Some(lines) => lines.iter().for_each(|l| run(l)),
-        None => std::io::stdin().lock().lines().map_while(Result::ok).for_each(|l| run(&l)),
+        None => std::io::stdin()
+            .lock()
+            .lines()
+            .map_while(Result::ok)
+            .for_each(|l| run(&l)),
     }
 }
 
 fn num(s: &str) -> f32 {
-    s.trim().parse().unwrap_or_else(|_| die(&format!("not a number: {s}")))
+    s.trim()
+        .parse()
+        .unwrap_or_else(|_| die(&format!("not a number: {s}")))
 }
 
 fn die(msg: &str) -> ! {

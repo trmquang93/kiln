@@ -13,7 +13,12 @@ use todo::Todo;
 
 const W: f32 = 393.0;
 const H: f32 = 852.0;
-const INSETS: Insets = Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 };
+const INSETS: Insets = Insets {
+    top: 59.0,
+    left: 0.0,
+    bottom: 34.0,
+    right: 0.0,
+};
 const FRAME_MS: u64 = 16;
 /// Each run repeats its workload this many times and pools the samples.
 const REPEATS: usize = 30;
@@ -91,7 +96,11 @@ fn fling(rows: usize) -> Sampler {
     let mut s = Sampler::default();
     let mut t = 0;
     for k in 0..10 {
-        let (y0, y1) = if k % 2 == 0 { (700.0, 400.0) } else { (400.0, 700.0) };
+        let (y0, y1) = if k % 2 == 0 {
+            (700.0, 400.0)
+        } else {
+            (400.0, 700.0)
+        };
         rt.clock.set(t);
         rt.pointer(Phase::Down, 200.0, y0);
         for step in 1..=6 {
@@ -115,7 +124,12 @@ fn interact(rows: usize) -> Sampler {
     let mut rt = todo_rt(rows);
     let mut s = Sampler::default();
     let mut t = 100;
-    let field = rt.frame().fields.first().map(|f| (f.rect.x + f.rect.w / 2.0, f.rect.y + f.rect.h / 2.0)).expect("a text field");
+    let field = rt
+        .frame()
+        .fields
+        .first()
+        .map(|f| (f.rect.x + f.rect.w / 2.0, f.rect.y + f.rect.h / 2.0))
+        .expect("a text field");
     tap(&mut rt, t, field.0, field.1);
     for c in "Buy oat milk".chars() {
         t += 120;
@@ -130,7 +144,15 @@ fn interact(rows: usize) -> Sampler {
     for k in 0..5 {
         t += 400;
         let frame = rt.frame();
-        let hit = frame.hits.iter().filter(|h| h.action().is_some_and(|a| Todo::action_id(a).starts_with("Toggle:"))).nth(k).expect("a row to toggle");
+        let hit = frame
+            .hits
+            .iter()
+            .filter(|h| {
+                h.action()
+                    .is_some_and(|a| Todo::action_id(a).starts_with("Toggle:"))
+            })
+            .nth(k)
+            .expect("a row to toggle");
         let (x, y) = (hit.rect.x + 20.0, hit.rect.y + hit.rect.h / 2.0);
         tap(&mut rt, t, x, y);
         for f in 1..=15 {
@@ -162,7 +184,13 @@ fn slide() -> Sampler {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let arg = |name: &str, default: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned().unwrap_or(default.to_string());
+    let arg = |name: &str, default: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .unwrap_or(default.to_string())
+    };
     let out = arg("--out", "bench/results");
     let runs: usize = arg("--runs", "5").parse().expect("--runs N");
 
@@ -175,7 +203,10 @@ fn main() {
     ];
 
     let mut records = Vec::new();
-    println!("{:<10} {:<12} {:>5} {:>9} {:>9} {:>9} {:>9} {:>16}", "app", "workload", "rows", "p50 us", "p95 us", "p99 us", "max us", "p99 spread");
+    println!(
+        "{:<10} {:<12} {:>5} {:>9} {:>9} {:>9} {:>9} {:>16}",
+        "app", "workload", "rows", "p50 us", "p95 us", "p99 us", "max us", "p99 spread"
+    );
     let mut failed = false;
     for (app, name, rows, run) in &workloads {
         let run = || {
@@ -199,13 +230,31 @@ fn main() {
         let median = sorted[sorted.len() / 2];
         let spread = (sorted[sorted.len() - 1] - sorted[0]) / median;
         let r = &last["rust_us"];
-        println!("{:<10} {:<12} {:>5} {:>9.0} {:>9.0} {:>9.0} {:>9.0} {:>8.1}us {:>4.0}%", app, name, rows, r["p50"].as_f64().unwrap(), r["p95"].as_f64().unwrap(), median, r["max"].as_f64().unwrap(), sorted[sorted.len() - 1] - sorted[0], spread * 100.0);
+        println!(
+            "{:<10} {:<12} {:>5} {:>9.0} {:>9.0} {:>9.0} {:>9.0} {:>8.1}us {:>4.0}%",
+            app,
+            name,
+            rows,
+            r["p50"].as_f64().unwrap(),
+            r["p95"].as_f64().unwrap(),
+            median,
+            r["max"].as_f64().unwrap(),
+            sorted[sorted.len() - 1] - sorted[0],
+            spread * 100.0
+        );
         if *name == "W2-fling" && median > P99_LIMIT_US {
             failed = true;
         }
     }
     std::fs::create_dir_all(&out).expect("create out dir");
-    std::fs::write(format!("{out}/headless.json"), serde_json::to_string_pretty(&records).unwrap()).expect("write headless.json");
-    println!("\nthreshold: W2 1000-row fling p99 <= {P99_LIMIT_US:.0} us -> {}", if failed { "FAIL" } else { "PASS" });
+    std::fs::write(
+        format!("{out}/headless.json"),
+        serde_json::to_string_pretty(&records).unwrap(),
+    )
+    .expect("write headless.json");
+    println!(
+        "\nthreshold: W2 1000-row fling p99 <= {P99_LIMIT_US:.0} us -> {}",
+        if failed { "FAIL" } else { "PASS" }
+    );
     println!("wrote {out}/headless.json ({} records)", records.len());
 }

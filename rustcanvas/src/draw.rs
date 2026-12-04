@@ -16,12 +16,41 @@ pub enum TextAlign {
 /// One thing to paint, back to front. The host never wraps, measures or lays out.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawCmd {
-    RoundRect { x: f32, y: f32, w: f32, h: f32, radius: f32, color: Argb },
-    Text { text: String, x: f32, y: f32, w: f32, h: f32, size: f32, bold: bool, color: Argb, align: TextAlign },
+    RoundRect {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        radius: f32,
+        color: Argb,
+    },
+    Text {
+        text: String,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: f32,
+        bold: bool,
+        color: Argb,
+        align: TextAlign,
+    },
     /// A bundled PNG scaled into the box; the host keeps its alpha and paints it with `tint`.
-    Image { name: String, x: f32, y: f32, w: f32, h: f32, tint: Argb },
+    Image {
+        name: String,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        tint: Argb,
+    },
     /// Everything until the matching `PopClip` is painted only inside this rect. Nests (intersects).
-    PushClip { x: f32, y: f32, w: f32, h: f32 },
+    PushClip {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
     PopClip,
 }
 
@@ -96,8 +125,18 @@ impl Edit {
     /// Applies the edit to `buf`; true if it changed. A range that is out of bounds or splits a character
     /// changes nothing. Control characters in `text` are dropped, like `Input::apply` does.
     pub fn apply(&self, buf: &mut String) -> bool {
-        let (std::ops::Range { start, end }, text) = (self.range.clone(), self.text.chars().filter(|c| !c.is_control()).collect::<String>());
-        if start > end || end > buf.len() || !buf.is_char_boundary(start) || !buf.is_char_boundary(end) {
+        let (std::ops::Range { start, end }, text) = (
+            self.range.clone(),
+            self.text
+                .chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>(),
+        );
+        if start > end
+            || end > buf.len()
+            || !buf.is_char_boundary(start)
+            || !buf.is_char_boundary(end)
+        {
             return false;
         }
         buf.replace_range(start..end, &text);
@@ -124,6 +163,8 @@ impl Dir {
         }
     }
     pub fn parse(s: &str) -> Option<Dir> {
-        Dir::ALL.into_iter().find(|d| d.name().eq_ignore_ascii_case(s.trim()))
+        Dir::ALL
+            .into_iter()
+            .find(|d| d.name().eq_ignore_ascii_case(s.trim()))
     }
 }

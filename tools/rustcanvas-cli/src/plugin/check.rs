@@ -116,10 +116,13 @@ pub fn check_project(p: &Project) -> Result<Report, Fail> {
             p.crate_name,
             edit::MARKER
         ),
-        format!("rustcanvas plugin add <plugin> adds `fn plugins()` with the marker"),
+        "rustcanvas plugin add <plugin> adds `fn plugins()` with the marker".to_string(),
     );
     if p.ios {
-        let ok = p.root.join("ios/RustCanvasPluginKit/Package.swift").is_file()
+        let ok = p
+            .root
+            .join("ios/RustCanvasPluginKit/Package.swift")
+            .is_file()
             && edit::yml_has_package(&yml, "RustCanvasPluginKit");
         r.add("ios.kit", ok, "ios/RustCanvasPluginKit is in the project", "copy hosts/ios/RustCanvasPluginKit into ios/ and add it to project.yml (skills/rustcanvas/scripts/add-plugin-kit.sh)");
     }
@@ -153,7 +156,7 @@ pub fn check_project(p: &Project) -> Result<Report, Fail> {
             Err(e) => r.add(
                 "generated",
                 false,
-                e.msg,
+                e.msg.clone(),
                 "install python3 and run rustcanvas build",
             ),
         }
@@ -245,8 +248,9 @@ fn entry(
             Err(f) => r.add(
                 format!("{ns}.plugin_folder"),
                 false,
-                f.msg,
-                format!("restore the folder or run `rustcanvas plugin add` with the new location"),
+                f.msg.clone(),
+                "restore the folder or run `rustcanvas plugin add` with the new location"
+                    .to_string(),
             ),
         }
     }
@@ -403,7 +407,7 @@ pub fn check_plugin(dir: &Path) -> Report {
             r.add(
                 "manifest",
                 false,
-                e.msg,
+                e.msg.clone(),
                 "fix rustcanvas-plugin.toml (rustcanvas plugin new writes a complete one)",
             );
             return r;
@@ -463,7 +467,7 @@ pub fn check_plugin(dir: &Path) -> Report {
         );
         for kind in &m.widgets {
             r.add(
-                &format!("widget.{kind}.rust"),
+                format!("widget.{kind}.rust"),
                 declares && rust.contains(&format!("\"{kind}\"")),
                 format!("src/ provides the kind \"{kind}\" in widgets()"),
                 "return the kind from `Plugin::widgets()` and use it as `Widget::KIND`",
@@ -493,7 +497,7 @@ pub fn check_plugin(dir: &Path) -> Report {
         if let Some(t) = &hit {
             for kind in &m.widgets {
                 r.add(
-                    &format!("widget.{kind}.ios"),
+                    format!("widget.{kind}.ios"),
                     t.contains("RustCanvasWidgetProvider") && t.contains(&format!("\"{kind}\"")),
                     format!("{} is a RustCanvasWidgetProvider whose makeWidget answers \"{kind}\"", i.class),
                     "conform the Swift class to RustCanvasWidgetProvider and return a widget for the kind in makeWidget(kind:id:emit:)",
@@ -560,7 +564,7 @@ pub fn check_plugin(dir: &Path) -> Report {
         if let Some(t) = &hit {
             for kind in &m.widgets {
                 r.add(
-                    &format!("widget.{kind}.android"),
+                    format!("widget.{kind}.android"),
                     t.contains("RustCanvasWidgetProvider") && t.contains(&format!("\"{kind}\"")),
                     format!("{simple} is a RustCanvasWidgetProvider whose makeWidget answers \"{kind}\""),
                     "implement RustCanvasWidgetProvider on the Kotlin class and return a widget for the kind in makeWidget(..)",

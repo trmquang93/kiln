@@ -28,7 +28,10 @@ impl App for Lab {
     type Action = Act;
 
     fn new(_: &Env) -> Self {
-        Lab { log: vec![], events: vec![] }
+        Lab {
+            log: vec![],
+            events: vec![],
+        }
     }
 
     fn view(&self, ui: &mut Ui<Act>) {
@@ -94,9 +97,36 @@ impl App for Lab {
 }
 
 const SIZES: [(f32, f32, Insets); 3] = [
-    (393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 }),
-    (320.0, 480.0, Insets { top: 20.0, left: 0.0, bottom: 0.0, right: 0.0 }),
-    (852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+    (
+        393.0,
+        852.0,
+        Insets {
+            top: 59.0,
+            left: 0.0,
+            bottom: 34.0,
+            right: 0.0,
+        },
+    ),
+    (
+        320.0,
+        480.0,
+        Insets {
+            top: 20.0,
+            left: 0.0,
+            bottom: 0.0,
+            right: 0.0,
+        },
+    ),
+    (
+        852.0,
+        393.0,
+        Insets {
+            top: 0.0,
+            left: 59.0,
+            bottom: 21.0,
+            right: 59.0,
+        },
+    ),
 ];
 
 fn at(w: f32, h: f32, i: Insets) -> Runtime<Lab> {
@@ -114,20 +144,37 @@ fn ls(rt: &mut Runtime<Lab>) -> Value {
 }
 
 fn rect(v: &Value) -> Rect {
-    let r: Vec<f32> = v.as_array().unwrap().iter().map(|n| n.as_f64().unwrap() as f32).collect();
+    let r: Vec<f32> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_f64().unwrap() as f32)
+        .collect();
     Rect::new(r[0], r[1], r[2], r[3])
 }
 
 /// Middle of an action's (visible part of its) rect, from `describe`.
 fn centre(rt: &mut Runtime<Lab>, id: &str) -> (f32, f32) {
     let d = ls(rt);
-    let a = d["actions"].as_array().unwrap().iter().find(|a| a["id"] == id).unwrap_or_else(|| panic!("{id} is not on screen: {:?}", d["actions"]));
+    let a = d["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["id"] == id)
+        .unwrap_or_else(|| panic!("{id} is not on screen: {:?}", d["actions"]));
     rect(&a["rect"]).center()
 }
 
 fn region(rt: &mut Runtime<Lab>, id: &str) -> Rect {
     let d = ls(rt);
-    rect(&d["gestures"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap_or_else(|| panic!("no gesture region {id}"))["rect"])
+    rect(
+        &d["gestures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["id"] == id)
+            .unwrap_or_else(|| panic!("no gesture region {id}"))["rect"],
+    )
 }
 
 fn offset(rt: &mut Runtime<Lab>, id: &str) -> f32 {
@@ -135,7 +182,12 @@ fn offset(rt: &mut Runtime<Lab>, id: &str) -> f32 {
 }
 
 fn medium_haptics(rt: &mut Runtime<Lab>) -> usize {
-    rt.plugin::<Haptics>().unwrap().played.iter().filter(|h| **h == Haptic::Medium).count()
+    rt.plugin::<Haptics>()
+        .unwrap()
+        .played
+        .iter()
+        .filter(|h| **h == Haptic::Medium)
+        .count()
 }
 
 #[test]
@@ -147,7 +199,11 @@ fn longpress_fires_once_at_500_ms_of_rust_clock_and_cancels_the_tap() {
         rt.clock.set(T0 + 499);
         rt.pointer(Phase::Move, x + 1.0, y);
         rt.frame();
-        assert!(rt.app.log.is_empty(), "not yet at 499 ms: {:?} on {w}x{h}", rt.app.log);
+        assert!(
+            rt.app.log.is_empty(),
+            "not yet at 499 ms: {:?} on {w}x{h}",
+            rt.app.log
+        );
         rt.clock.set(T0 + 500);
         rt.frame(); // the host's next frame is what notices it is due
         assert_eq!(rt.app.log, ["RowMenu:0"], "fired at 500 ms on {w}x{h}");
@@ -156,7 +212,11 @@ fn longpress_fires_once_at_500_ms_of_rust_clock_and_cancels_the_tap() {
         rt.frame();
         rt.pointer(Phase::Up, x, y);
         rt.frame();
-        assert_eq!(rt.app.log, ["RowMenu:0"], "once, and the tap is cancelled: {w}x{h}");
+        assert_eq!(
+            rt.app.log,
+            ["RowMenu:0"],
+            "once, and the tap is cancelled: {w}x{h}"
+        );
         assert_eq!(medium_haptics(&mut rt), 1);
     }
 }
@@ -198,9 +258,17 @@ fn longpress_12pt_move_first_scrolls_and_the_press_is_dead() {
         rt.clock.set(T0 + 900); // long after the due time, finger still down
         rt.frame();
         rt.pointer(Phase::Move, x, y - 41.0);
-        assert_eq!(offset(&mut rt, "page"), 41.0, "the page followed the finger on {w}x{h}");
+        assert_eq!(
+            offset(&mut rt, "page"),
+            41.0,
+            "the page followed the finger on {w}x{h}"
+        );
         rt.pointer(Phase::Up, x, y - 41.0);
-        assert!(rt.app.log.is_empty(), "neither a tap nor a long press: {:?}", rt.app.log);
+        assert!(
+            rt.app.log.is_empty(),
+            "neither a tap nor a long press: {:?}",
+            rt.app.log
+        );
         assert_eq!(medium_haptics(&mut rt), 0);
     }
 }
@@ -235,7 +303,11 @@ fn longpress_nested_chip_strip_the_innermost_region_wins_and_the_strip_cannot_st
         rt.pointer(Phase::Move, x - 60.0, y + 3.0);
         rt.pointer(Phase::Move, x - 120.0, y - 80.0);
         rt.pointer(Phase::Up, x - 120.0, y - 80.0);
-        assert_eq!((offset(&mut rt, "strip"), offset(&mut rt, "page")), (0.0, 0.0), "the hold keeps the touch");
+        assert_eq!(
+            (offset(&mut rt, "strip"), offset(&mut rt, "page")),
+            (0.0, 0.0),
+            "the hold keeps the touch"
+        );
         assert_eq!(rt.app.log, ["ChipMenu:1"]);
 
         // Moving sideways first: the strip scrolls (innermost area on that axis), the page does not, no press.
@@ -247,7 +319,11 @@ fn longpress_nested_chip_strip_the_innermost_region_wins_and_the_strip_cannot_st
         rt.clock.set(T0 + 900);
         rt.frame();
         rt.pointer(Phase::Up, x - 52.0, y + 2.0);
-        assert_eq!((offset(&mut rt, "strip"), offset(&mut rt, "page")), (52.0, 0.0), "{w}x{h}");
+        assert_eq!(
+            (offset(&mut rt, "strip"), offset(&mut rt, "page")),
+            (52.0, 0.0),
+            "{w}x{h}"
+        );
         assert!(rt.app.log.is_empty(), "{:?}", rt.app.log);
 
         // Moving up first: the strip cannot scroll that way, so the page does.
@@ -257,7 +333,11 @@ fn longpress_nested_chip_strip_the_innermost_region_wins_and_the_strip_cannot_st
         rt.pointer(Phase::Move, x, y - 12.0);
         rt.pointer(Phase::Move, x, y - 52.0);
         rt.pointer(Phase::Up, x, y - 52.0);
-        assert_eq!((offset(&mut rt, "strip"), offset(&mut rt, "page")), (0.0, 52.0), "{w}x{h}");
+        assert_eq!(
+            (offset(&mut rt, "strip"), offset(&mut rt, "page")),
+            (0.0, 52.0),
+            "{w}x{h}"
+        );
         assert!(rt.app.log.is_empty());
     }
 }
@@ -284,9 +364,17 @@ fn longpress_a_touch_that_catches_a_coasting_list_is_not_a_candidate() {
         rt.clock.set(T0 + 120 + 600);
         rt.frame();
         rt.pointer(Phase::Up, px, py);
-        assert!(rt.app.log.is_empty(), "no tap, no long press: {:?} on {w}x{h}", rt.app.log);
+        assert!(
+            rt.app.log.is_empty(),
+            "no tap, no long press: {:?} on {w}x{h}",
+            rt.app.log
+        );
         assert_eq!(medium_haptics(&mut rt), 0);
-        assert_eq!(offset(&mut rt, "page"), caught_at, "it stayed where it was caught");
+        assert_eq!(
+            offset(&mut rt, "page"),
+            caught_at,
+            "it stayed where it was caught"
+        );
         // Once it rests, the next touch is an ordinary candidate again.
         rt.clock.set(T0 + 10_000);
         rt.frame();
@@ -308,7 +396,11 @@ fn longpress_hold_move_and_hold_end_continue_the_sequence() {
         rt.pointer(Phase::Down, x, y);
         rt.clock.set(T0 + 500);
         rt.frame();
-        assert_eq!(rt.app.events, [("note".to_string(), GestureEvent::LongPress { x, y })], "{w}x{h}");
+        assert_eq!(
+            rt.app.events,
+            [("note".to_string(), GestureEvent::LongPress { x, y })],
+            "{w}x{h}"
+        );
         assert_eq!(medium_haptics(&mut rt), 1);
         // The finger drags far past the slop, up the page: the page does not scroll, the app gets HoldMove.
         rt.clock.set(T0 + 600);
@@ -322,13 +414,26 @@ fn longpress_hold_move_and_hold_end_continue_the_sequence() {
             kinds,
             [
                 GestureEvent::LongPress { x, y },
-                GestureEvent::HoldMove { x: x + 30.0, y: y - 5.0 },
-                GestureEvent::HoldMove { x: x + 90.0, y: y - 60.0 },
-                GestureEvent::HoldEnd { x: x + 90.0, y: y - 60.0 },
+                GestureEvent::HoldMove {
+                    x: x + 30.0,
+                    y: y - 5.0
+                },
+                GestureEvent::HoldMove {
+                    x: x + 90.0,
+                    y: y - 60.0
+                },
+                GestureEvent::HoldEnd {
+                    x: x + 90.0,
+                    y: y - 60.0
+                },
             ],
             "{w}x{h}"
         );
-        assert_eq!(offset(&mut rt, "page"), 0.0, "scroll could not steal the held touch");
+        assert_eq!(
+            offset(&mut rt, "page"),
+            0.0,
+            "scroll could not steal the held touch"
+        );
         assert!(rt.app.log.is_empty());
     }
 }
@@ -368,7 +473,10 @@ fn longpress_the_innermost_region_wins_and_a_gesture_region_is_not_a_tap() {
         rt.pointer(Phase::Down, x, y);
         rt.clock.set(T0 + 500);
         rt.frame();
-        assert!(matches!(rt.app.events.as_slice(), [(id, GestureEvent::LongPress { .. })] if id == "note"), "{w}x{h}");
+        assert!(
+            matches!(rt.app.events.as_slice(), [(id, GestureEvent::LongPress { .. })] if id == "note"),
+            "{w}x{h}"
+        );
     }
 }
 
@@ -383,7 +491,10 @@ fn longpress_hosts_get_frames_until_the_press_is_due() {
     rt.clock.set(T0 + 499);
     assert!(rt.is_animating());
     rt.clock.set(T0 + 500);
-    assert!(rt.is_animating(), "a frame is still wanted at the due time, and it fires the press");
+    assert!(
+        rt.is_animating(),
+        "a frame is still wanted at the due time, and it fires the press"
+    );
     rt.frame();
     assert_eq!(rt.app.log, ["RowMenu:0"]);
     rt.clock.set(T0 + 502);
@@ -396,36 +507,95 @@ fn longpress_agent_commands_and_describe() {
         let mut rt = at(w, h, i);
         let d = ls(&mut rt);
         // The long action is listed next to the tap one, marked; the gestures are listed with their kinds.
-        let long = d["actions"].as_array().unwrap().iter().find(|a| a["id"] == "RowMenu:0").unwrap();
+        let long = d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "RowMenu:0")
+            .unwrap();
         assert_eq!(long["via"], "long_press", "{w}x{h}");
-        assert!(d["actions"].as_array().unwrap().iter().find(|a| a["id"] == "Row:0").unwrap().get("via").is_none());
-        let g: Vec<(&str, Vec<&str>)> = d["gestures"].as_array().unwrap().iter().map(|g| (g["id"].as_str().unwrap(), g["kinds"].as_array().unwrap().iter().map(|k| k.as_str().unwrap()).collect())).collect();
-        assert_eq!(g, [("note", vec!["long_press"]), ("pad", vec!["drag"]), ("knob", vec!["drag", "grab"])], "{w}x{h}");
+        assert!(d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["id"] == "Row:0")
+            .unwrap()
+            .get("via")
+            .is_none());
+        let g: Vec<(&str, Vec<&str>)> = d["gestures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| {
+                (
+                    g["id"].as_str().unwrap(),
+                    g["kinds"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|k| k.as_str().unwrap())
+                        .collect(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            g,
+            [
+                ("note", vec!["long_press"]),
+                ("pad", vec!["drag"]),
+                ("knob", vec!["drag", "grab"])
+            ],
+            "{w}x{h}"
+        );
         // The accessibility node of the row carries it as `long_action`.
-        let node = d["nodes"].as_array().unwrap().iter().find(|n| n["action"] == "Row:0").unwrap();
+        let node = d["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["action"] == "Row:0")
+            .unwrap();
         assert_eq!(node["long_action"], "RowMenu:0");
         // `do` runs it like any action; `longpress <id>` is a real touch.
         let ok: Value = serde_json::from_str(&rt.run_command("do RowMenu:0")).unwrap();
         assert_eq!(ok["ok"], true);
         let lp: Value = serde_json::from_str(&rt.run_command("longpress RowMenu:0")).unwrap();
-        assert_eq!((lp["ok"].clone(), lp["long_press"].clone()), (true.into(), true.into()), "{lp}");
+        assert_eq!(
+            (lp["ok"].clone(), lp["long_press"].clone()),
+            (true.into(), true.into()),
+            "{lp}"
+        );
         let bad: Value = serde_json::from_str(&rt.run_command("longpress Row:0")).unwrap();
         assert_eq!(bad["ok"], false);
-        assert!(bad["available"].as_array().unwrap().iter().any(|a| a == "RowMenu:0"));
+        assert!(bad["available"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "RowMenu:0"));
         assert_eq!(rt.app.log, ["RowMenu:0", "RowMenu:0"]);
         // `longpress x y` on a note, then `hold` with a move.
         let (x, y) = region(&mut rt, "note").center();
-        let lp: Value = serde_json::from_str(&rt.run_command(&format!("longpress {x} {y}"))).unwrap();
+        let lp: Value =
+            serde_json::from_str(&rt.run_command(&format!("longpress {x} {y}"))).unwrap();
         assert_eq!(lp["long_press"], true);
-        let hold: Value = serde_json::from_str(&rt.run_command(&format!("hold {x} {y} 40 -30"))).unwrap();
+        let hold: Value =
+            serde_json::from_str(&rt.run_command(&format!("hold {x} {y} 40 -30"))).unwrap();
         assert_eq!(hold["long_press"], true);
-        let names: Vec<&str> = rt.app.events.iter().map(|(_, e)| match e {
-            GestureEvent::LongPress { .. } => "press",
-            GestureEvent::HoldMove { .. } => "move",
-            GestureEvent::HoldEnd { .. } => "end",
-            _ => "other",
-        }).collect();
-        assert_eq!(names, ["press", "end", "press", "move", "move", "end"], "{w}x{h}");
+        let names: Vec<&str> = rt
+            .app
+            .events
+            .iter()
+            .map(|(_, e)| match e {
+                GestureEvent::LongPress { .. } => "press",
+                GestureEvent::HoldMove { .. } => "move",
+                GestureEvent::HoldEnd { .. } => "end",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(
+            names,
+            ["press", "end", "press", "move", "move", "end"],
+            "{w}x{h}"
+        );
         let usage: Value = serde_json::from_str(&rt.run_command("longpress")).unwrap();
         assert_eq!(usage["ok"], false);
     }
@@ -439,7 +609,10 @@ fn drag_a_region_inside_a_scroll_area_claims_the_move_and_reports_start_move_end
         let mut rt = at(w, h, i);
         let (x, y) = region(&mut rt, "pad").center();
         rt.pointer(Phase::Down, x, y);
-        assert!(rt.app.events.is_empty(), "a plain DRAG region waits for the slop");
+        assert!(
+            rt.app.events.is_empty(),
+            "a plain DRAG region waits for the slop"
+        );
         rt.clock.set(T0 + 10);
         rt.pointer(Phase::Move, x + 6.0, y + 6.0); // 8.5 pt: inside the slop
         assert!(rt.app.events.is_empty());
@@ -451,17 +624,45 @@ fn drag_a_region_inside_a_scroll_area_claims_the_move_and_reports_start_move_end
         rt.pointer(Phase::Up, x + 10.0, y - 70.0);
         let ev: Vec<GestureEvent> = rt.app.events.iter().map(|(_, e)| *e).collect();
         assert_eq!(ev[0], GestureEvent::DragStart { x, y }, "{w}x{h}");
-        assert_eq!(ev[1], GestureEvent::DragMove { x, y: y - 30.0, dx: 0.0, dy: -30.0 });
-        assert_eq!(ev[2], GestureEvent::DragMove { x: x + 10.0, y: y - 70.0, dx: 10.0, dy: -70.0 });
+        assert_eq!(
+            ev[1],
+            GestureEvent::DragMove {
+                x,
+                y: y - 30.0,
+                dx: 0.0,
+                dy: -30.0
+            }
+        );
+        assert_eq!(
+            ev[2],
+            GestureEvent::DragMove {
+                x: x + 10.0,
+                y: y - 70.0,
+                dx: 10.0,
+                dy: -70.0
+            }
+        );
         match ev[3] {
-            GestureEvent::DragEnd { x: ex, y: ey, vx, vy } => {
+            GestureEvent::DragEnd {
+                x: ex,
+                y: ey,
+                vx,
+                vy,
+            } => {
                 assert_eq!((ex, ey), (x + 10.0, y - 70.0));
-                assert!(vy < -1.0 && vx > 0.0, "release speed points the way the finger went: {vx} {vy}");
+                assert!(
+                    vy < -1.0 && vx > 0.0,
+                    "release speed points the way the finger went: {vx} {vy}"
+                );
             }
             e => panic!("{e:?}"),
         }
         assert_eq!(ev.len(), 4);
-        assert_eq!(offset(&mut rt, "page"), 0.0, "the page did not scroll: the region is innermost");
+        assert_eq!(
+            offset(&mut rt, "page"),
+            0.0,
+            "the page did not scroll: the region is innermost"
+        );
     }
 }
 
@@ -471,7 +672,11 @@ fn drag_a_grab_region_claims_at_touch_down_before_any_scroll_area() {
         let mut rt = at(w, h, i);
         let (x, y) = region(&mut rt, "knob").center();
         rt.pointer(Phase::Down, x, y);
-        assert_eq!(rt.app.events, [("knob".to_string(), GestureEvent::DragStart { x, y })], "{w}x{h}");
+        assert_eq!(
+            rt.app.events,
+            [("knob".to_string(), GestureEvent::DragStart { x, y })],
+            "{w}x{h}"
+        );
         rt.pointer(Phase::Move, x, y - 3.0); // even a tiny move is a drag move
         rt.pointer(Phase::Move, x + 2.0, y - 90.0);
         rt.pointer(Phase::Up, x + 2.0, y - 90.0);
@@ -480,7 +685,14 @@ fn drag_a_grab_region_claims_at_touch_down_before_any_scroll_area() {
         // Cancel ends it too.
         rt.pointer(Phase::Down, x, y);
         rt.pointer(Phase::Cancel, 0.0, 0.0);
-        assert!(matches!(rt.app.events.last().unwrap().1, GestureEvent::DragEnd { vx: 0.0, vy: 0.0, .. }));
+        assert!(matches!(
+            rt.app.events.last().unwrap().1,
+            GestureEvent::DragEnd {
+                vx: 0.0,
+                vy: 0.0,
+                ..
+            }
+        ));
     }
 }
 
@@ -495,7 +707,10 @@ fn drag_a_hold_beats_nothing_a_drag_region_has_no_long_press_and_sideways_is_a_d
         assert!(rt.app.events.is_empty() && medium_haptics(&mut rt) == 0);
         rt.pointer(Phase::Move, x - 40.0, y + 2.0);
         rt.pointer(Phase::Up, x - 40.0, y + 2.0);
-        assert!(matches!(rt.app.events[0].1, GestureEvent::DragStart { .. }), "{w}x{h}");
+        assert!(
+            matches!(rt.app.events[0].1, GestureEvent::DragStart { .. }),
+            "{w}x{h}"
+        );
         assert_eq!(offset(&mut rt, "page"), 0.0);
     }
 }

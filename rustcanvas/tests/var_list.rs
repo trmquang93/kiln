@@ -33,14 +33,24 @@ impl App for Chat {
     type Action = usize;
 
     fn new(_: &Env) -> Self {
-        Chat { msgs: (0..COUNT).map(message).collect(), pinned: vec![], asked: Cell::new(0), built: Cell::new(0) }
+        Chat {
+            msgs: (0..COUNT).map(message).collect(),
+            pinned: vec![],
+            asked: Cell::new(0),
+            built: Cell::new(0),
+        }
     }
 
     fn view(&self, ui: &mut Ui<usize>) {
         self.asked.set(0);
         self.built.set(0);
         let area = ui.safe;
-        ui.label("Chat", Rect::new(area.x + 16.0, area.y + 8.0, area.w - 32.0, 30.0), 24.0, true);
+        ui.label(
+            "Chat",
+            Rect::new(area.x + 16.0, area.y + 8.0, area.w - 32.0, 30.0),
+            24.0,
+            true,
+        );
         let list = Rect::new(area.x, area.y + 48.0, area.w, (area.h - 48.0).max(0.0));
         let text = ui.theme.text;
         ui.list_var(
@@ -56,8 +66,18 @@ impl App for Chat {
                 self.built.set(self.built.get() + 1);
                 let card = Rect::new(r.x + 12.0, r.y + 4.0, r.w - 24.0, r.h - 8.0);
                 ui.card(card);
-                ui.paragraph(&self.msgs[i], Rect::new(card.x + 12.0, card.y + 12.0, text_w(r.w), card.h - 24.0), 16.0, text);
-                ui.button(Rect::new(card.right() - 52.0, card.y + 8.0, 44.0, PIN_H), "Pin", ButtonKind::Secondary, i);
+                ui.paragraph(
+                    &self.msgs[i],
+                    Rect::new(card.x + 12.0, card.y + 12.0, text_w(r.w), card.h - 24.0),
+                    16.0,
+                    text,
+                );
+                ui.button(
+                    Rect::new(card.right() - 52.0, card.y + 8.0, 44.0, PIN_H),
+                    "Pin",
+                    ButtonKind::Secondary,
+                    i,
+                );
             },
         );
     }
@@ -83,9 +103,39 @@ type Size = (&'static str, f32, f32, Insets);
 
 fn sizes() -> [Size; 3] {
     [
-        ("portrait", 393.0, 852.0, Insets { top: 59.0, left: 0.0, bottom: 34.0, right: 0.0 }),
-        ("small", 320.0, 568.0, Insets { top: 20.0, left: 0.0, bottom: 0.0, right: 0.0 }),
-        ("landscape", 852.0, 393.0, Insets { top: 0.0, left: 59.0, bottom: 21.0, right: 59.0 }),
+        (
+            "portrait",
+            393.0,
+            852.0,
+            Insets {
+                top: 59.0,
+                left: 0.0,
+                bottom: 34.0,
+                right: 0.0,
+            },
+        ),
+        (
+            "small",
+            320.0,
+            568.0,
+            Insets {
+                top: 20.0,
+                left: 0.0,
+                bottom: 0.0,
+                right: 0.0,
+            },
+        ),
+        (
+            "landscape",
+            852.0,
+            393.0,
+            Insets {
+                top: 0.0,
+                left: 59.0,
+                bottom: 21.0,
+                right: 59.0,
+            },
+        ),
     ]
 }
 
@@ -102,13 +152,27 @@ fn ls(rt: &mut Runtime<Chat>) -> Value {
 
 fn rect(v: &Value) -> Rect {
     let a = v.as_array().unwrap();
-    Rect::new(a[0].as_f64().unwrap() as f32, a[1].as_f64().unwrap() as f32, a[2].as_f64().unwrap() as f32, a[3].as_f64().unwrap() as f32)
+    Rect::new(
+        a[0].as_f64().unwrap() as f32,
+        a[1].as_f64().unwrap() as f32,
+        a[2].as_f64().unwrap() as f32,
+        a[3].as_f64().unwrap() as f32,
+    )
 }
 
 /// The list's rect and its offset / range from `describe`.
 fn list_of(d: &Value) -> (Rect, f32, f32) {
-    let s = d["scrolls"].as_array().unwrap().iter().find(|s| s["id"] == "msgs").expect("the list is described");
-    (rect(&s["rect"]), s["offset"].as_f64().unwrap() as f32, s["max_offset"].as_f64().unwrap() as f32)
+    let s = d["scrolls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "msgs")
+        .expect("the list is described");
+    (
+        rect(&s["rect"]),
+        s["offset"].as_f64().unwrap() as f32,
+        s["max_offset"].as_f64().unwrap() as f32,
+    )
 }
 
 /// Pin buttons that are fully visible (not cut by the list's edge): (row, rect). Cut ones are
@@ -119,7 +183,16 @@ fn pins(rt: &mut Runtime<Chat>) -> Vec<(usize, Rect)> {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|a| Some((a["id"].as_str()?.strip_prefix("Pin:")?.parse::<usize>().ok()?, rect(&a["rect"]))))
+        .filter_map(|a| {
+            Some((
+                a["id"]
+                    .as_str()?
+                    .strip_prefix("Pin:")?
+                    .parse::<usize>()
+                    .ok()?,
+                rect(&a["rect"]),
+            ))
+        })
         .filter(|(_, r)| (r.h - PIN_H).abs() < 0.01)
         .collect()
 }
@@ -129,15 +202,33 @@ fn pins(rt: &mut Runtime<Chat>) -> Vec<(usize, Rect)> {
 fn assert_covered(rt: &mut Runtime<Chat>, what: &str) {
     let d = ls(rt);
     let (list, offset, max) = list_of(&d);
-    let cards: Vec<Rect> = rt.frame().cmds.iter().filter_map(|c| match c {
-        rustcanvas::DrawCmd::RoundRect { x, y, w, h, radius, .. } if *radius == 14.0 && *h > 30.0 => Some(Rect::new(*x, *y, *w, *h)),
-        _ => None,
-    }).collect();
+    let cards: Vec<Rect> = rt
+        .frame()
+        .cmds
+        .iter()
+        .filter_map(|c| match c {
+            rustcanvas::DrawCmd::RoundRect {
+                x, y, w, h, radius, ..
+            } if *radius == 14.0 && *h > 30.0 => Some(Rect::new(*x, *y, *w, *h)),
+            _ => None,
+        })
+        .collect();
     let top = cards.iter().map(|c| c.y - 4.0).fold(f32::MAX, f32::min);
-    let bottom = cards.iter().map(|c| c.bottom() + 4.0).fold(f32::MIN, f32::max);
-    assert!(top <= list.y + 0.01, "{what}: a hole at the top, the first row starts at {top} but the list at {}", list.y);
+    let bottom = cards
+        .iter()
+        .map(|c| c.bottom() + 4.0)
+        .fold(f32::MIN, f32::max);
+    assert!(
+        top <= list.y + 0.01,
+        "{what}: a hole at the top, the first row starts at {top} but the list at {}",
+        list.y
+    );
     if offset < max - 1.0 {
-        assert!(bottom >= list.bottom() - 0.01, "{what}: a hole at the bottom ({bottom} < {})", list.bottom());
+        assert!(
+            bottom >= list.bottom() - 0.01,
+            "{what}: a hole at the bottom ({bottom} < {})",
+            list.bottom()
+        );
     }
 }
 
@@ -147,13 +238,29 @@ fn only_the_rows_in_view_are_measured_and_built() {
         let mut rt = sized(&size);
         rt.frame();
         let (asked, built) = (rt.app.asked.get(), rt.app.built.get());
-        assert!(built > 0 && built <= 20, "{}: built {built} of {COUNT}", size.0);
-        assert_eq!(asked, built, "{}: it measures exactly the rows it builds", size.0);
+        assert!(
+            built > 0 && built <= 20,
+            "{}: built {built} of {COUNT}",
+            size.0
+        );
+        assert_eq!(
+            asked, built,
+            "{}: it measures exactly the rows it builds",
+            size.0
+        );
         rt.scroll_to("msgs", 4000.0);
         rt.frame();
-        assert!(rt.app.built.get() <= 20, "{}: still only the visible rows after a jump", size.0);
+        assert!(
+            rt.app.built.get() <= 20,
+            "{}: still only the visible rows after a jump",
+            size.0
+        );
         let d = ls(&mut rt);
-        assert_eq!(d["scrolls"][0]["estimated"], true, "{}: most rows were never measured", size.0);
+        assert_eq!(
+            d["scrolls"][0]["estimated"], true,
+            "{}: most rows were never measured",
+            size.0
+        );
     }
 }
 
@@ -184,12 +291,21 @@ fn what_is_on_screen_stays_put_while_rows_above_are_measured() {
             for (i, r0) in &before {
                 if let Some((_, r1)) = after.iter().find(|(j, _)| j == i) {
                     common += 1;
-                    assert!((r1.y - r0.y - 23.0).abs() < 0.01, "{} step {step}: row {i} moved {} instead of 23", size.0, r1.y - r0.y);
+                    assert!(
+                        (r1.y - r0.y - 23.0).abs() < 0.01,
+                        "{} step {step}: row {i} moved {} instead of 23",
+                        size.0,
+                        r1.y - r0.y
+                    );
                 }
             }
             assert!(common > 0, "{} step {step}: no row stayed in view", size.0);
         }
-        assert!(corrected > 0, "{}: rows above were measured, so the offset had to be corrected at least once", size.0);
+        assert!(
+            corrected > 0,
+            "{}: rows above were measured, so the offset had to be corrected at least once",
+            size.0
+        );
     }
 }
 
@@ -206,7 +322,12 @@ fn scrolling_down_through_new_rows_does_not_jump_either() {
             let after = pins(&mut rt);
             for (i, r0) in &before {
                 if let Some((_, r1)) = after.iter().find(|(j, _)| j == i) {
-                    assert!((r0.y - r1.y - 31.0).abs() < 0.01, "{} step {step}: row {i} moved {}", size.0, r0.y - r1.y);
+                    assert!(
+                        (r0.y - r1.y - 31.0).abs() < 0.01,
+                        "{} step {step}: row {i} moved {}",
+                        size.0,
+                        r0.y - r1.y
+                    );
                 }
             }
         }
@@ -225,8 +346,21 @@ fn a_row_that_changes_height_at_the_top_edge_keeps_the_rows_below_in_place() {
             at += 7.0;
             rt.scroll_to("msgs", at);
             let d = ls(&mut rt);
-            let all: Vec<(usize, Rect)> = d["actions"].as_array().unwrap().iter().filter_map(|a| Some((a["id"].as_str()?.strip_prefix("Pin:")?.parse().ok()?, rect(&a["rect"])))).collect();
-            if let Some((i, r)) = all.iter().find(|(_, r)| r.h < PIN_H && (r.y - list.y).abs() < 0.01) {
+            let all: Vec<(usize, Rect)> = d["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|a| {
+                    Some((
+                        a["id"].as_str()?.strip_prefix("Pin:")?.parse().ok()?,
+                        rect(&a["rect"]),
+                    ))
+                })
+                .collect();
+            if let Some((i, r)) = all
+                .iter()
+                .find(|(_, r)| r.h < PIN_H && (r.y - list.y).abs() < 0.01)
+            {
                 let _ = r;
                 break *i;
             }
@@ -240,7 +374,12 @@ fn a_row_that_changes_height_at_the_top_edge_keeps_the_rows_below_in_place() {
         for (i, r0) in before.iter().filter(|(i, _)| *i > cut) {
             if let Some((_, r1)) = after.iter().find(|(j, _)| j == i) {
                 common += 1;
-                assert!((r1.y - r0.y).abs() < 0.01, "{}: row {i} jumped by {}", size.0, r1.y - r0.y);
+                assert!(
+                    (r1.y - r0.y).abs() < 0.01,
+                    "{}: row {i} jumped by {}",
+                    size.0,
+                    r1.y - r0.y
+                );
             }
         }
         assert!(common > 0, "{}", size.0);
@@ -269,14 +408,23 @@ fn a_row_changed_far_above_is_picked_up_when_it_comes_back_into_view() {
         for (i, r0) in &before {
             if let Some((_, r1)) = after.iter().find(|(j, _)| j == i) {
                 if list_of(&ls(&mut rt)).1 > 100.0 {
-                    assert!((r1.y - r0.y - 17.0).abs() < 0.01, "row {i} jumped to {} from {}", r1.y, r0.y);
+                    assert!(
+                        (r1.y - r0.y - 17.0).abs() < 0.01,
+                        "row {i} jumped to {} from {}",
+                        r1.y,
+                        r0.y
+                    );
                 }
             }
         }
     }
     let d = ls(&mut rt);
     assert_eq!(list_of(&d).1, 0.0, "back at the top");
-    assert!(d["actions"].as_array().unwrap().iter().any(|a| a["id"] == "Pin:0"));
+    assert!(d["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["id"] == "Pin:0"));
 }
 
 #[test]
@@ -291,10 +439,15 @@ fn rotating_keeps_the_row_at_the_top_and_measures_again() {
     rt.resize(l.1, l.2, l.3);
     rt.frame();
     let after = first(&mut rt);
-    assert!((after as i64 - before as i64).abs() <= 1, "the same part of the list is on screen: row {before} -> {after}");
+    assert!(
+        (after as i64 - before as i64).abs() <= 1,
+        "the same part of the list is on screen: row {before} -> {after}"
+    );
     let (list, offset, max) = list_of(&ls(&mut rt));
     assert!(offset > 0.0 && offset <= max, "offset {offset} of {max}");
-    assert!(pins(&mut rt).iter().all(|(_, r)| r.y >= list.y && r.bottom() <= list.bottom() + 0.01));
+    assert!(pins(&mut rt)
+        .iter()
+        .all(|(_, r)| r.y >= list.y && r.bottom() <= list.bottom() + 0.01));
 }
 
 #[test]
@@ -306,22 +459,48 @@ fn described_rects_are_clipped_and_every_listed_action_is_tappable_where_it_says
         let d = ls(&mut rt);
         let (list, offset, max) = list_of(&d);
         assert!(offset <= max);
-        let actions: Vec<(String, Rect)> = d["actions"].as_array().unwrap().iter().filter(|a| a["rect"].is_array()).map(|a| (a["id"].as_str().unwrap().to_string(), rect(&a["rect"]))).collect();
+        let actions: Vec<(String, Rect)> = d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["rect"].is_array())
+            .map(|a| (a["id"].as_str().unwrap().to_string(), rect(&a["rect"])))
+            .collect();
         assert!(actions.len() >= 2, "{}: {actions:?}", size.0);
         for (id, r) in &actions {
-            assert!(r.y >= list.y - 0.01 && r.bottom() <= list.bottom() + 0.01, "{}: {id} {r:?} sticks out of the list {list:?}", size.0);
+            assert!(
+                r.y >= list.y - 0.01 && r.bottom() <= list.bottom() + 0.01,
+                "{}: {id} {r:?} sticks out of the list {list:?}",
+                size.0
+            );
         }
         // Texts: a row's text is listed only while its card is visible.
-        let texts: Vec<&str> = d["texts"].as_array().unwrap().iter().filter_map(|t| t.as_str()).collect();
-        assert!(texts.iter().any(|t| t.starts_with("Message ")), "{}: {texts:?}", size.0);
+        let texts: Vec<&str> = d["texts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|t| t.as_str())
+            .collect();
+        assert!(
+            texts.iter().any(|t| t.starts_with("Message ")),
+            "{}: {texts:?}",
+            size.0
+        );
         // The accessibility tree agrees: the scroll area node and a button per visible Pin.
         let nodes = d["nodes"].as_array().unwrap();
-        let area = nodes.iter().find(|n| n["role"] == "scrollarea").expect("a scrollarea node");
+        let area = nodes
+            .iter()
+            .find(|n| n["role"] == "scrollarea")
+            .expect("a scrollarea node");
         assert_eq!(area["offset"].as_f64().unwrap() as f32, offset);
         assert_eq!(area["max_offset"].as_f64().unwrap() as f32, max);
         for n in nodes.iter().filter(|n| n["role"] == "button") {
             let r = rect(&n["rect"]);
-            assert!(r.y >= list.y - 0.01 && r.bottom() <= list.bottom() + 0.01, "{}: node {n}", size.0);
+            assert!(
+                r.y >= list.y - 0.01 && r.bottom() <= list.bottom() + 0.01,
+                "{}: node {n}",
+                size.0
+            );
         }
         // A real tap at the centre of each listed rect performs that very action.
         for (id, r) in actions {
@@ -331,7 +510,16 @@ fn described_rects_are_clipped_and_every_listed_action_is_tappable_where_it_says
             ls(&mut rt2);
             rt2.pointer(Phase::Down, r.x + r.w / 2.0, r.y + r.h / 2.0);
             rt2.pointer(Phase::Up, r.x + r.w / 2.0, r.y + r.h / 2.0);
-            assert_eq!(rt2.app.pinned.iter().map(Chat::action_id).collect::<Vec<_>>(), vec![id.clone()], "{}: tapping {id}", size.0);
+            assert_eq!(
+                rt2.app
+                    .pinned
+                    .iter()
+                    .map(Chat::action_id)
+                    .collect::<Vec<_>>(),
+                vec![id.clone()],
+                "{}: tapping {id}",
+                size.0
+            );
         }
         // And `perform` refuses a row that is scrolled out of view.
         let r: Value = serde_json::from_str(&rt.perform("Pin:0")).unwrap();
@@ -348,17 +536,31 @@ fn scroll_bottom_ends_on_the_last_row_at_every_size() {
         assert_eq!(r["ok"], true);
         let d = ls(&mut rt);
         let (list, offset, max) = list_of(&d);
-        assert!((offset - max).abs() < 0.01, "{}: offset {offset} is the end {max}", size.0);
+        assert!(
+            (offset - max).abs() < 0.01,
+            "{}: offset {offset} is the end {max}",
+            size.0
+        );
         let last = pins(&mut rt).into_iter().max_by_key(|(i, _)| *i).unwrap();
         assert_eq!(last.0, COUNT - 1, "{}", size.0);
-        let card_bottom = last.1.y - 8.0 + (row_h(&message(COUNT - 1), size.1 - size.3.left - size.3.right) - 8.0);
-        assert!((card_bottom + 4.0 - list.bottom()).abs() < 1.0, "{}: the last row rests on the list's bottom edge ({card_bottom} vs {})", size.0, list.bottom());
+        let card_bottom = last.1.y - 8.0
+            + (row_h(&message(COUNT - 1), size.1 - size.3.left - size.3.right) - 8.0);
+        assert!(
+            (card_bottom + 4.0 - list.bottom()).abs() < 1.0,
+            "{}: the last row rests on the list's bottom edge ({card_bottom} vs {})",
+            size.0,
+            list.bottom()
+        );
         // Nothing can scroll further, and back to the top is exact too.
         assert!(!rt.wheel(list.x + 20.0, list.y + 20.0, 0.0, 50.0));
         rt.run_command("scroll msgs top");
         let d = ls(&mut rt);
         assert_eq!(list_of(&d).1, 0.0);
-        assert!(d["actions"].as_array().unwrap().iter().any(|a| a["id"] == "Pin:0"));
+        assert!(d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["id"] == "Pin:0"));
     }
 }
 
@@ -386,9 +588,17 @@ fn a_fling_through_unmeasured_rows_comes_to_rest_inside_the_list() {
                     break;
                 }
             }
-            assert!(!rt.is_animating(), "{} round {round}: it came to rest", size.0);
+            assert!(
+                !rt.is_animating(),
+                "{} round {round}: it came to rest",
+                size.0
+            );
             let (_, offset, max) = list_of(&ls(&mut rt));
-            assert!(offset >= 0.0 && offset <= max + 0.01, "{} round {round}: rests inside 0..={max}: {offset}", size.0);
+            assert!(
+                offset >= 0.0 && offset <= max + 0.01,
+                "{} round {round}: rests inside 0..={max}: {offset}",
+                size.0
+            );
         }
         let (_, offset, _) = list_of(&ls(&mut rt));
         assert!(offset > 1000.0, "{}: it travelled far ({offset})", size.0);
@@ -417,7 +627,12 @@ fn a_drag_keeps_following_the_finger_while_rows_are_measured_under_it() {
             rt.pointer(Phase::Move, x, y);
             let now = pins(&mut rt);
             if let Some((_, r)) = now.iter().find(|(i, _)| *i == probe.0) {
-                assert!((r.y - expect_y).abs() < 0.01, "{}: the row under the finger drifted by {}", size.0, r.y - expect_y);
+                assert!(
+                    (r.y - expect_y).abs() < 0.01,
+                    "{}: the row under the finger drifted by {}",
+                    size.0,
+                    r.y - expect_y
+                );
             } else {
                 break; // moved out of view: fine
             }

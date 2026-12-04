@@ -1,19 +1,21 @@
 //! Runs an `App`: owns size, clock, pointer tracking, keyboard focus, scroll positions and
 //! animation state. Hosts talk to this (through the `host!` bindings) and nothing else.
+use crate::a11y::{Live, Node};
 use crate::anim::Clock;
 use crate::app::{App, Cx, Env};
 use crate::draw::{Dir, DrawCmd, Edit, Input, Key, Phase};
 use crate::geom::{Insets, Rect};
-use crate::gesture::{BackDrag, GestureEvent, GestureInfo, Kinds, PinchPhase, EDGE_BACK_W, LONG_PRESS_MS};
+use crate::gesture::{
+    BackDrag, GestureEvent, GestureInfo, Kinds, PinchPhase, EDGE_BACK_W, LONG_PRESS_MS,
+};
 use crate::native::{NativeInfo, NativeSlot};
 use crate::plugin::{Haptic, Host, PluginCall, NATIVE_DESTROY_MS, OP_DESTROY, OP_PROPS};
-use serde_json::{json, Value};
-use crate::theme::Theme;
-use crate::a11y::{Live, Node};
-use std::ops::Range;
 use crate::select::{floor_boundary, region, Caret, SelOp, SelectableInfo, Selection};
+use crate::theme::Theme;
 use crate::ui::{Axis, FieldInfo, Hit, ListMeasure, ScrollInfo, Target, Ui};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 /// Finger travel (points, straight-line distance) before a touch is more than a tap and the gesture
 /// arena picks its winner. Points are about the same physical size on every screen, so the slop is
@@ -110,7 +112,13 @@ impl Pinch {
     fn event(&self, phase: PinchPhase) -> GestureEvent {
         let (dist, _) = self.geometry();
         let (cx, cy) = self.center();
-        GestureEvent::Pinch { phase, scale: dist.max(1.0) / self.dist0, rotation: self.rotation, cx, cy }
+        GestureEvent::Pinch {
+            phase,
+            scale: dist.max(1.0) / self.dist0,
+            rotation: self.rotation,
+            cx,
+            cy,
+        }
     }
 }
 
@@ -154,6 +162,7 @@ enum Rival {
 ///    release) and the area keeps the sequence, locked to its axis, even if the finger turns.
 /// 3. If no area scrolls that way and the touch began on empty space of an app that handles swipes,
 ///    the **swipe** claims it.
+///
 /// 1b. Before rule 2: a touch that began within `EDGE_BACK_W` of the left screen edge, in an app whose
 ///    `back()` is Some, **claims** the sequence on the first move past the slop that is mostly
 ///    rightward (the swipe back). Every later move is `App::back_drag(Update(p))`; the lift is
@@ -197,7 +206,12 @@ enum Motion {
     /// Coasting with decaying velocity `v` (points per ms, in offset direction).
     Fling { start: f64, from: f32, v: f32 },
     /// Critically damped spring back to `edge`: `x0` is the displacement from it, `v0` the speed.
-    Spring { start: f64, edge: f32, x0: f32, v0: f32 },
+    Spring {
+        start: f64,
+        edge: f32,
+        x0: f32,
+        v0: f32,
+    },
 }
 
 fn spring_at(x0: f32, v0: f32, dt: f32) -> (f32, f32) {
@@ -251,12 +265,29 @@ impl Motion {
             Motion::Fling { start, from, v } => {
                 let dt = (now - start).max(0.0);
                 match Motion::crossing(from, v, max) {
-                    Some((tc, edge, x0, vc)) if dt >= tc => Motion::Spring { start: start + tc, edge, x0, v0: vc }.at_ms(now, max),
-                    _ if dt >= Motion::fling_rest(v) => (from + v / FLING_K * (1.0 - (-FLING_K * dt as f32).exp()), None),
-                    _ => (from + v / FLING_K * (1.0 - (-FLING_K * dt as f32).exp()), Some(self)),
+                    Some((tc, edge, x0, vc)) if dt >= tc => Motion::Spring {
+                        start: start + tc,
+                        edge,
+                        x0,
+                        v0: vc,
+                    }
+                    .at_ms(now, max),
+                    _ if dt >= Motion::fling_rest(v) => (
+                        from + v / FLING_K * (1.0 - (-FLING_K * dt as f32).exp()),
+                        None,
+                    ),
+                    _ => (
+                        from + v / FLING_K * (1.0 - (-FLING_K * dt as f32).exp()),
+                        Some(self),
+                    ),
                 }
             }
-            Motion::Spring { start, edge, x0, v0 } => {
+            Motion::Spring {
+                start,
+                edge,
+                x0,
+                v0,
+            } => {
                 let dt = (now - start).max(0.0);
                 if dt >= spring_rest(x0, v0) {
                     return (edge, None);
@@ -281,7 +312,13 @@ impl Motion {
 
 /// Offset to show for a raw (finger-space) offset: past an end it resists like a rubber band.
 fn band(raw: f32, max: f32, dim: f32) -> f32 {
-    let rubber = |d: f32| if dim <= 0.0 { 0.0 } else { dim * (1.0 - 1.0 / (d * BAND_C / dim + 1.0)) };
+    let rubber = |d: f32| {
+        if dim <= 0.0 {
+            0.0
+        } else {
+            dim * (1.0 - 1.0 / (d * BAND_C / dim + 1.0))
+        }
+    };
     if raw < 0.0 {
         -rubber(-raw)
     } else if raw > max {
@@ -293,7 +330,13 @@ fn band(raw: f32, max: f32, dim: f32) -> f32 {
 
 /// Inverse of `band`.
 fn unband(shown: f32, max: f32, dim: f32) -> f32 {
-    let unrubber = |s: f32| if dim <= 0.0 { 0.0 } else { dim / BAND_C * s / (dim - s.min(dim * 0.999)) };
+    let unrubber = |s: f32| {
+        if dim <= 0.0 {
+            0.0
+        } else {
+            dim / BAND_C * s / (dim - s.min(dim * 0.999))
+        }
+    };
     if shown < 0.0 {
         -unrubber(-shown)
     } else if shown > max {
@@ -305,7 +348,11 @@ fn unband(shown: f32, max: f32, dim: f32) -> f32 {
 
 /// How much the shown offset moves per point of finger movement at this raw offset.
 fn band_slope(raw: f32, max: f32, dim: f32) -> f32 {
-    let past = if raw < 0.0 { -raw } else { (raw - max).max(0.0) };
+    let past = if raw < 0.0 {
+        -raw
+    } else {
+        (raw - max).max(0.0)
+    };
     if dim <= 0.0 {
         return 1.0;
     }
@@ -405,7 +452,9 @@ enum SelDrag {
 
 impl<A: App> Runtime<A> {
     pub fn new(data_dir: &str) -> Self {
-        let env = Env { data_dir: data_dir.to_string() };
+        let env = Env {
+            data_dir: data_dir.to_string(),
+        };
         Runtime {
             host: Host::new::<A>(&env),
             app: A::new(&env),
@@ -457,7 +506,11 @@ impl<A: App> Runtime<A> {
     /// The host's device pixels per point (`UIScreen.scale`, Android's `density`). Optional: without
     /// it the slop is `TOUCH_SLOP` points; with it, that distance rounded up to whole device pixels.
     pub fn set_density(&mut self, pixels_per_point: f32) {
-        self.density = if pixels_per_point.is_finite() && pixels_per_point > 0.0 { pixels_per_point } else { 1.0 };
+        self.density = if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+            pixels_per_point
+        } else {
+            1.0
+        };
     }
 
     /// How far (points) a finger may travel before it is more than a tap.
@@ -486,7 +539,12 @@ impl<A: App> Runtime<A> {
     }
 
     pub(crate) fn cx(&self) -> Cx {
-        Cx { now: self.now(), busy_until: self.busy_until, calls: Vec::new(), next_token: self.host.next_token }
+        Cx {
+            now: self.now(),
+            busy_until: self.busy_until,
+            calls: Vec::new(),
+            next_token: self.host.next_token,
+        }
     }
 
     /// The native views the current frame places, in z-order: the host puts a real view at each slot,
@@ -501,7 +559,11 @@ impl<A: App> Runtime<A> {
     /// returns (the slots ride after the commands, so a host needs no second foreign call per frame).
     pub fn scene(&mut self) -> (Vec<DrawCmd>, Vec<NativeSlot>) {
         let frame = self.frame();
-        let slots = if frame.natives.is_empty() { Vec::new() } else { Self::slots_of(&frame.natives) };
+        let slots = if frame.natives.is_empty() {
+            Vec::new()
+        } else {
+            Self::slots_of(&frame.natives)
+        };
         (frame.cmds, slots)
     }
 
@@ -522,13 +584,18 @@ impl<A: App> Runtime<A> {
     // ---- scrolling ----------------------------------------------------------------------------
 
     fn geom(&self, id: &str) -> AreaGeom {
-        self.geoms.get(id).copied().unwrap_or(AreaGeom { max: f32::MAX, view: 0.0 })
+        self.geoms.get(id).copied().unwrap_or(AreaGeom {
+            max: f32::MAX,
+            view: 0.0,
+        })
     }
 
     /// Current scroll offset of an area, as drawn: coasting and bounce included, so it is a little
     /// outside `0..=max` while the user pulls past an end or the bounce settles.
     pub fn scroll_offset(&self, id: &str) -> f32 {
-        let Some(s) = self.scrolls.get(id) else { return 0.0 };
+        let Some(s) = self.scrolls.get(id) else {
+            return 0.0;
+        };
         match s.motion {
             Some(m) => m.at(self.now(), self.geom(id).max).0,
             None => s.offset,
@@ -547,7 +614,15 @@ impl<A: App> Runtime<A> {
     /// built the rows, so this goes there, looks again, and repeats until the end stays put.
     pub fn scroll_to_end(&mut self, id: &str) {
         for _ in 0..16 {
-            let Some(max) = self.frame().scrolls.iter().find(|s| s.id == id).map(|s| s.max_offset()) else { return };
+            let Some(max) = self
+                .frame()
+                .scrolls
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| s.max_offset())
+            else {
+                return;
+            };
             if self.scroll_offset(id) >= max - 0.01 && self.scroll_offset(id) <= max + 0.01 {
                 return;
             }
@@ -577,9 +652,18 @@ impl<A: App> Runtime<A> {
             let edge = if shown < 0.0 { 0.0 } else { g.max };
             // The content moves slower than the finger while it is banded.
             let slope = band_slope(unband(shown, g.max, g.view), g.max, g.view);
-            Some(Motion::Spring { start: now as f64, edge, x0: shown - edge, v0: v * slope })
+            Some(Motion::Spring {
+                start: now as f64,
+                edge,
+                x0: shown - edge,
+                v0: v * slope,
+            })
         } else if v.abs() >= FLING_START {
-            Some(Motion::Fling { start: now as f64, from: shown, v })
+            Some(Motion::Fling {
+                start: now as f64,
+                from: shown,
+                v,
+            })
         } else {
             None
         };
@@ -603,7 +687,13 @@ impl<A: App> Runtime<A> {
             if delta == 0.0 || !delta.is_finite() {
                 continue;
             }
-            let Some(area) = frame.scrolls.iter().find(|s| s.axis == axis && s.max_offset() > 0.0 && s.rect.contains(x, y)) else { continue };
+            let Some(area) = frame
+                .scrolls
+                .iter()
+                .find(|s| s.axis == axis && s.max_offset() > 0.0 && s.rect.contains(x, y))
+            else {
+                continue;
+            };
             let before = self.scroll_offset(&area.id);
             self.scroll_to(&area.id, before + delta);
             moved |= self.scroll_offset(&area.id) != before;
@@ -666,7 +756,10 @@ impl<A: App> Runtime<A> {
     fn sync_native_views(&mut self, natives: &[NativeInfo]) {
         let now = self.now();
         let mut calls: Vec<PluginCall> = Vec::new();
-        let drawn: Vec<&NativeInfo> = natives.iter().filter(|n| n.visible.w > 0.0 && n.visible.h > 0.0).collect();
+        let drawn: Vec<&NativeInfo> = natives
+            .iter()
+            .filter(|n| n.visible.w > 0.0 && n.visible.h > 0.0)
+            .collect();
         for n in &drawn {
             // A view of a kind this plugin does not provide is a wiring mistake, not a call.
             let provides = self.host.plugins.provides(&n.ns, &n.kind);
@@ -674,20 +767,42 @@ impl<A: App> Runtime<A> {
                 continue;
             }
             let props = n.props.clone();
-            let unchanged = self.native_live.get(&n.id).is_some_and(|v| v.props == props && v.ns == n.ns && v.kind == n.kind);
+            let unchanged = self
+                .native_live
+                .get(&n.id)
+                .is_some_and(|v| v.props == props && v.ns == n.ns && v.kind == n.kind);
             // Drawing it again cancels a pending destroy: a re-render or a scroll never churns views.
             self.native_dying.remove(&n.id);
             if unchanged {
                 continue;
             }
-            calls.push(native_call(&n.ns, OP_PROPS, &json!({ "id": n.id, "kind": n.kind, "props": props })));
-            self.native_live.insert(n.id.clone(), NativeView { ns: n.ns.clone(), kind: n.kind.clone(), props, ok: true });
+            calls.push(native_call(
+                &n.ns,
+                OP_PROPS,
+                &json!({ "id": n.id, "kind": n.kind, "props": props }),
+            ));
+            self.native_live.insert(
+                n.id.clone(),
+                NativeView {
+                    ns: n.ns.clone(),
+                    kind: n.kind.clone(),
+                    props,
+                    ok: true,
+                },
+            );
         }
         // Views that are no longer drawn (or are scrolled fully out) die `NATIVE_DESTROY_MS` later.
         let live: Vec<String> = drawn.iter().map(|n| n.id.clone()).collect();
-        let gone: Vec<String> = self.native_live.keys().filter(|id| !live.contains(id)).cloned().collect();
+        let gone: Vec<String> = self
+            .native_live
+            .keys()
+            .filter(|id| !live.contains(id))
+            .cloned()
+            .collect();
         for id in gone {
-            self.native_dying.entry(id.clone()).or_insert(now + NATIVE_DESTROY_MS);
+            self.native_dying
+                .entry(id.clone())
+                .or_insert(now + NATIVE_DESTROY_MS);
         }
         for call in calls {
             self.route_call(call);
@@ -706,7 +821,12 @@ impl<A: App> Runtime<A> {
             return;
         }
         let now = self.now();
-        let due: Vec<String> = self.native_dying.iter().filter(|(_, at)| now >= **at).map(|(id, _)| id.clone()).collect();
+        let due: Vec<String> = self
+            .native_dying
+            .iter()
+            .filter(|(_, at)| now >= **at)
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in due {
             self.native_dying.remove(&id);
             if let Some(view) = self.native_live.remove(&id) {
@@ -724,13 +844,17 @@ impl<A: App> Runtime<A> {
             // host's view: those are overdrawn. The placeholder's own commands (index >= `cmds_from`)
             // and anything wider than the slot (the background behind it) do not count.
             let overdrawn = cmds.iter().skip(n.cmds_from).any(|c| match c {
-                DrawCmd::RoundRect { x, y, w, h, .. } | DrawCmd::Text { x, y, w, h, .. } | DrawCmd::Image { x, y, w, h, .. } => {
+                DrawCmd::RoundRect { x, y, w, h, .. }
+                | DrawCmd::Text { x, y, w, h, .. }
+                | DrawCmd::Image { x, y, w, h, .. } => {
                     let r = Rect::new(*x, *y, *w, *h);
                     r.w > 0.0
                         && r.h > 0.0
                         && r.w <= n.rect.w + 0.01
                         && r.h <= n.rect.h + 0.01
-                        && n.rect.intersect(&r).is_some_and(|i| (i.w - r.w).abs() < 0.01 && (i.h - r.h).abs() < 0.01)
+                        && n.rect
+                            .intersect(&r)
+                            .is_some_and(|i| (i.w - r.w).abs() < 0.01 && (i.h - r.h).abs() < 0.01)
                 }
                 DrawCmd::PushClip { .. } | DrawCmd::PopClip => false,
             });
@@ -747,7 +871,14 @@ impl<A: App> Runtime<A> {
     fn build_frame(&mut self) -> (Frame<A::Action>, bool) {
         let now = self.now();
         let pressed = self.pressed();
-        let mut ui = Ui::new(self.width, self.height, self.insets, Theme::new(self.app.dark()), now, pressed);
+        let mut ui = Ui::new(
+            self.width,
+            self.height,
+            self.insets,
+            Theme::new(self.app.dark()),
+            now,
+            pressed,
+        );
         ui.focus = self.focus.clone();
         ui.selection = self.selection.clone();
         ui.sel_dragging = self.sel_drag.is_some();
@@ -774,11 +905,26 @@ impl<A: App> Runtime<A> {
 
         // Learn the scroll extents, then settle motion that has ended and clamp areas at rest.
         for s in &ui.scrolls {
-            self.geoms.insert(s.id.clone(), AreaGeom { max: s.max_offset(), view: s.viewport_len() });
+            self.geoms.insert(
+                s.id.clone(),
+                AreaGeom {
+                    max: s.max_offset(),
+                    view: s.viewport_len(),
+                },
+            );
         }
         // Areas a finger holds keep their offset (it may be past an end) until it lets go.
         let held: Vec<&str> = match self.drag.as_ref() {
-            Some(d) => d.caught.iter().map(String::as_str).chain(if let Claim::Scroll(a) = &d.claim { Some(a.id.as_str()) } else { None }).collect(),
+            Some(d) => d
+                .caught
+                .iter()
+                .map(String::as_str)
+                .chain(if let Claim::Scroll(a) = &d.claim {
+                    Some(a.id.as_str())
+                } else {
+                    None
+                })
+                .collect(),
             None => Vec::new(),
         };
         let (mut until, mut again) = (0, false);
@@ -805,10 +951,18 @@ impl<A: App> Runtime<A> {
         }
         self.busy_until = self.busy_until.max(until);
 
-        if self.focus.as_ref().is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f)) {
+        if self
+            .focus
+            .as_ref()
+            .is_some_and(|f| !ui.fields.iter().any(|x| &x.id == f))
+        {
             self.focus = None;
         }
-        if self.selection.as_ref().is_some_and(|s| !ui.selectables.iter().any(|x| x.id == s.id && x.text == s.text)) {
+        if self.selection.as_ref().is_some_and(|s| {
+            !ui.selectables
+                .iter()
+                .any(|x| x.id == s.id && x.text == s.text)
+        }) {
             self.selection = None;
         }
         // The caret follows the focused field (only for apps that edit at the caret). A change that the frame
@@ -829,7 +983,12 @@ impl<A: App> Runtime<A> {
             .as_ref()
             .and_then(|s| ui.selectables.iter().find(|x| x.id == s.id))
             .cloned()
-            .or_else(|| self.caret.as_ref().and_then(|c| ui.fields.iter().find(|f| f.id == c.id)).map(|f| f.view.clone()));
+            .or_else(|| {
+                self.caret
+                    .as_ref()
+                    .and_then(|c| ui.fields.iter().find(|f| f.id == c.id))
+                    .map(|f| f.view.clone())
+            });
         self.announce_live(&ui.nodes);
         // Native views: the frame carries one slot each, and the host's view is above the canvas, so a
         // hit fully inside a live interactive slot can never be reached (dropped here, so `describe`
@@ -850,13 +1009,29 @@ impl<A: App> Runtime<A> {
         if !natives.is_empty() || !self.native_live.is_empty() || !self.native_dying.is_empty() {
             self.sync_native_views(&natives);
         }
-        (Frame { cmds: ui.cmds, hits, nodes: ui.nodes, fields: ui.fields, scrolls: ui.scrolls, gestures: ui.gestures, selectables: ui.selectables, natives }, again)
+        (
+            Frame {
+                cmds: ui.cmds,
+                hits,
+                nodes: ui.nodes,
+                fields: ui.fields,
+                scrolls: ui.scrolls,
+                gestures: ui.gestures,
+                selectables: ui.selectables,
+                natives,
+            },
+            again,
+        )
     }
 
     /// Keeps the caret on the focused field: created at the end of the value when the field gets focus,
     /// clamped to the value, following the end when it sat there and the app changed the value.
     fn check_caret(&mut self, fields: &[FieldInfo]) {
-        let Some(field) = self.focus.as_ref().and_then(|f| fields.iter().find(|x| &x.id == f)) else {
+        let Some(field) = self
+            .focus
+            .as_ref()
+            .and_then(|f| fields.iter().find(|x| &x.id == f))
+        else {
             self.caret = None;
             return;
         };
@@ -881,7 +1056,9 @@ impl<A: App> Runtime<A> {
         let mut next = HashMap::new();
         let mut cx = self.cx();
         for n in nodes {
-            let (Some(level), Some(id)) = (n.live, n.id.as_ref()) else { continue };
+            let (Some(level), Some(id)) = (n.live, n.id.as_ref()) else {
+                continue;
+            };
             let text = n.label.clone().unwrap_or_default();
             if !text.is_empty() && self.live.get(id).is_some_and(|before| *before != text) {
                 match level {
@@ -904,7 +1081,11 @@ impl<A: App> Runtime<A> {
             Some(Motion::Spring { edge, .. }) if *edge > 0.0 => *edge += by,
             _ => {}
         }
-        if let Some(Drag { claim: Claim::Scroll(a), .. }) = self.drag.as_mut() {
+        if let Some(Drag {
+            claim: Claim::Scroll(a),
+            ..
+        }) = self.drag.as_mut()
+        {
             if a.id == id {
                 a.anchor_raw += by;
             }
@@ -917,7 +1098,10 @@ impl<A: App> Runtime<A> {
             return None;
         }
         let t = d.tap.as_ref()?;
-        t.rect.contains(d.current.0, d.current.1).then(|| t.action().cloned()).flatten()
+        t.rect
+            .contains(d.current.0, d.current.1)
+            .then(|| t.action().cloned())
+            .flatten()
     }
 
     // ---- pointer ------------------------------------------------------------------------------
@@ -981,19 +1165,40 @@ impl<A: App> Runtime<A> {
 
     /// A finger other than the first went down. Starts a pinch if the arena allows it, else ignores it.
     fn second_down(&mut self, id: u32, x: f32, y: f32) -> bool {
-        if self.pinch.is_some() || !self.drag.as_ref().is_some_and(|d| matches!(d.claim, Claim::Open)) {
+        if self.pinch.is_some()
+            || !self
+                .drag
+                .as_ref()
+                .is_some_and(|d| matches!(d.claim, Claim::Open))
+        {
             return false;
         }
         let p1 = self.drag.as_ref().map_or((x, y), |d| d.current);
         let mid = ((p1.0 + x) / 2.0, (p1.1 + y) / 2.0);
         let frame = self.frame();
-        let Some(region) = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::PINCH) && g.rect.contains(mid.0, mid.1)).max_by_key(|g| g.order).map(|g| g.id.clone()) else {
+        let Some(region) = frame
+            .gestures
+            .iter()
+            .filter(|g| g.kinds.contains(Kinds::PINCH) && g.rect.contains(mid.0, mid.1))
+            .max_by_key(|g| g.order)
+            .map(|g| g.id.clone())
+        else {
             return false;
         };
-        let mut pinch = Pinch { region, second: id, p1, p2: (x, y), dist0: 1.0, angle: 0.0, rotation: 0.0 };
+        let mut pinch = Pinch {
+            region,
+            second: id,
+            p1,
+            p2: (x, y),
+            dist0: 1.0,
+            angle: 0.0,
+            rotation: 0.0,
+        };
         let (dist, angle) = pinch.geometry();
         (pinch.dist0, pinch.angle) = (dist.max(1.0), angle);
-        let Some(d) = self.drag.as_mut() else { return false };
+        let Some(d) = self.drag.as_mut() else {
+            return false;
+        };
         // The pinch claims the touch for good: no tap, no long press, no scroll.
         d.tap = None;
         d.long = None;
@@ -1011,7 +1216,9 @@ impl<A: App> Runtime<A> {
 
     /// A finger of the pinch moved: deliver the new scale, rotation and centre.
     fn pinch_changed(&mut self) -> bool {
-        let Some(p) = self.pinch.as_mut() else { return false };
+        let Some(p) = self.pinch.as_mut() else {
+            return false;
+        };
         let (_, angle) = p.geometry();
         let mut delta = angle - p.angle;
         // The line between the fingers can cross the +-pi cut: take the short way round.
@@ -1029,7 +1236,9 @@ impl<A: App> Runtime<A> {
 
     /// Ends the pinch in progress, if any (`End` carries the last values). True if one ended.
     fn finish_pinch(&mut self) -> bool {
-        let Some(p) = self.pinch.take() else { return false };
+        let Some(p) = self.pinch.take() else {
+            return false;
+        };
         self.gesture(&p.region, p.event(PinchPhase::End));
         true
     }
@@ -1043,10 +1252,24 @@ impl<A: App> Runtime<A> {
                     match d.claim {
                         Claim::Scroll(a) => self.release_scroll(&a.id, 0.0),
                         Claim::Hold(Some(id)) => {
-                            self.gesture(&id, GestureEvent::HoldEnd { x: d.current.0, y: d.current.1 });
+                            self.gesture(
+                                &id,
+                                GestureEvent::HoldEnd {
+                                    x: d.current.0,
+                                    y: d.current.1,
+                                },
+                            );
                         }
                         Claim::Drag(id) => {
-                            self.gesture(&id, GestureEvent::DragEnd { x: d.current.0, y: d.current.1, vx: 0.0, vy: 0.0 });
+                            self.gesture(
+                                &id,
+                                GestureEvent::DragEnd {
+                                    x: d.current.0,
+                                    y: d.current.1,
+                                    vx: 0.0,
+                                    vy: 0.0,
+                                },
+                            );
                         }
                         Claim::Back { .. } => {
                             self.back_drag(BackDrag::Cancel { v: 0.0 });
@@ -1056,24 +1279,49 @@ impl<A: App> Runtime<A> {
                 }
                 let frame = self.frame();
                 // Long press candidates: the innermost (topmost) `hit_long` or `LONG_PRESS` region under the finger.
-                let long_hit = frame.hits.iter().rev().find(|h| h.long.is_some() && h.rect.contains(x, y));
-                let long_region = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::LONG_PRESS) && g.rect.contains(x, y)).max_by_key(|g| g.order);
+                let long_hit = frame
+                    .hits
+                    .iter()
+                    .rev()
+                    .find(|h| h.long.is_some() && h.rect.contains(x, y));
+                let long_region = frame
+                    .gestures
+                    .iter()
+                    .filter(|g| g.kinds.contains(Kinds::LONG_PRESS) && g.rect.contains(x, y))
+                    .max_by_key(|g| g.order);
                 let long_what = match (long_hit, long_region) {
                     (Some(h), Some(g)) if g.order > h.order => Some(LongWhat::Region(g.id.clone())),
                     (Some(h), _) => h.long.clone().map(LongWhat::Action),
                     (None, Some(g)) => Some(LongWhat::Region(g.id.clone())),
                     (None, None) => None,
                 };
-                let grab = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::GRAB) && g.rect.contains(x, y)).max_by_key(|g| g.order).map(|g| g.id.clone());
+                let grab = frame
+                    .gestures
+                    .iter()
+                    .filter(|g| g.kinds.contains(Kinds::GRAB) && g.rect.contains(x, y))
+                    .max_by_key(|g| g.order)
+                    .map(|g| g.id.clone());
                 // Scroll areas and `DRAG` regions under the finger, innermost first. A scroll area is
                 // recorded before the one it sits in; a region goes in front of the first area that is
                 // not smaller than it.
-                let mut rivals: Vec<(Rival, f32)> = frame.scrolls.iter().filter(|s| s.rect.contains(x, y)).map(|s| (Rival::Scroll(s.id.clone(), s.axis), s.rect.w * s.rect.h)).collect();
-                let mut regions: Vec<&GestureInfo> = frame.gestures.iter().filter(|g| g.kinds.contains(Kinds::DRAG) && g.rect.contains(x, y)).collect();
-                regions.sort_by(|a, b| (b.order).cmp(&a.order));
+                let mut rivals: Vec<(Rival, f32)> = frame
+                    .scrolls
+                    .iter()
+                    .filter(|s| s.rect.contains(x, y))
+                    .map(|s| (Rival::Scroll(s.id.clone(), s.axis), s.rect.w * s.rect.h))
+                    .collect();
+                let mut regions: Vec<&GestureInfo> = frame
+                    .gestures
+                    .iter()
+                    .filter(|g| g.kinds.contains(Kinds::DRAG) && g.rect.contains(x, y))
+                    .collect();
+                regions.sort_by_key(|g| std::cmp::Reverse(g.order));
                 for g in regions {
                     let size = g.rect.w * g.rect.h;
-                    let at = rivals.iter().position(|(_, s)| *s >= size).unwrap_or(rivals.len());
+                    let at = rivals
+                        .iter()
+                        .position(|(_, s)| *s >= size)
+                        .unwrap_or(rivals.len());
                     rivals.insert(at, (Rival::Drag(g.id.clone()), size));
                 }
                 let mut tap = frame.hits.into_iter().rev().find(|h| h.rect.contains(x, y));
@@ -1092,7 +1340,12 @@ impl<A: App> Runtime<A> {
                 let pressed = tap.is_some() || !caught.is_empty();
                 let swipe = tap.is_none();
                 let now = self.now();
-                let long = long_what.filter(|_| caught.is_empty()).map(|what| LongCand { at: now + LONG_PRESS_MS, what });
+                let long = long_what
+                    .filter(|_| caught.is_empty())
+                    .map(|what| LongCand {
+                        at: now + LONG_PRESS_MS,
+                        what,
+                    });
                 if let Some(l) = &long {
                     // Hosts keep asking for frames until the press is due, and one more: the frame at the due time polls it.
                     self.busy_until = self.busy_until.max(l.at + 1);
@@ -1103,7 +1356,18 @@ impl<A: App> Runtime<A> {
                 };
                 let rivals = rivals.into_iter().map(|(r, _)| r).collect();
                 let edge = x < EDGE_BACK_W && grab.is_none() && self.app.back().is_some();
-                self.drag = Some(Drag { start: (x, y), current: (x, y), tap, rivals, long, swipe, edge, caught, claim, samples: vec![(now, x, y)] });
+                self.drag = Some(Drag {
+                    start: (x, y),
+                    current: (x, y),
+                    tap,
+                    rivals,
+                    long,
+                    swipe,
+                    edge,
+                    caught,
+                    claim,
+                    samples: vec![(now, x, y)],
+                });
                 if let Some(id) = grab {
                     self.gesture(&id, GestureEvent::DragStart { x, y });
                     return true;
@@ -1115,7 +1379,9 @@ impl<A: App> Runtime<A> {
                 let before = self.pressed();
                 let now = self.now();
                 let slop = self.touch_slop();
-                let Some(mut d) = self.drag.take() else { return false };
+                let Some(mut d) = self.drag.take() else {
+                    return false;
+                };
                 d.current = (x, y);
                 let moved = ((x - d.start.0).powi(2) + (y - d.start.1).powi(2)).sqrt();
                 if moved > slop {
@@ -1128,7 +1394,13 @@ impl<A: App> Runtime<A> {
                         d.edge = false; // the first move past the slop was not toward the right: no back drag for this touch
                     }
                     if let Claim::Drag(id) = &d.claim {
-                        did |= self.gesture(id, GestureEvent::DragStart { x: d.start.0, y: d.start.1 });
+                        did |= self.gesture(
+                            id,
+                            GestureEvent::DragStart {
+                                x: d.start.0,
+                                y: d.start.1,
+                            },
+                        );
                     }
                 }
                 let mut scrolled = false;
@@ -1151,14 +1423,23 @@ impl<A: App> Runtime<A> {
                     Claim::Drag(id) => {
                         d.samples.push((now, x, y));
                         d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
-                        scrolled = self.gesture(id, GestureEvent::DragMove { x, y, dx: x - d.start.0, dy: y - d.start.1 });
+                        scrolled = self.gesture(
+                            id,
+                            GestureEvent::DragMove {
+                                x,
+                                y,
+                                dx: x - d.start.0,
+                                dy: y - d.start.1,
+                            },
+                        );
                     }
                     Claim::Back { .. } => {
                         d.samples.push((now, x, y));
                         d.samples.retain(|(t, _, _)| now.saturating_sub(*t) <= 100);
                         d.tap = None;
                         d.long = None;
-                        let followed = self.back_drag(BackDrag::Update(self.back_progress(d.start.0, x)));
+                        let followed =
+                            self.back_drag(BackDrag::Update(self.back_progress(d.start.0, x)));
                         if let Claim::Back { follow } = &mut d.claim {
                             *follow |= followed;
                         }
@@ -1176,7 +1457,9 @@ impl<A: App> Runtime<A> {
                 if self.drag.as_ref().is_some_and(|d| d.current != (x, y)) {
                     self.arena(Phase::Move, x, y);
                 }
-                let Some(d) = self.drag.take() else { return false };
+                let Some(d) = self.drag.take() else {
+                    return false;
+                };
                 match &d.claim {
                     Claim::Hold(id) => {
                         if let Some(id) = id {
@@ -1194,8 +1477,16 @@ impl<A: App> Runtime<A> {
                         let (vx, _) = release_speed(&d.samples, self.now(), x, y);
                         let (p, v) = (self.back_progress(d.start.0, x), vx / self.width.max(1.0));
                         let (dx, dy) = (x - d.start.0, y - d.start.1);
-                        let commit = if *follow { p + v * BACK_PROJECT_MS >= BACK_COMMIT } else { dx > BACK_LEGACY_PT && dx > dy.abs() };
-                        self.back_drag(if commit { BackDrag::Commit { v } } else { BackDrag::Cancel { v } });
+                        let commit = if *follow {
+                            p + v * BACK_PROJECT_MS >= BACK_COMMIT
+                        } else {
+                            dx > BACK_LEGACY_PT && dx > dy.abs()
+                        };
+                        self.back_drag(if commit {
+                            BackDrag::Commit { v }
+                        } else {
+                            BackDrag::Cancel { v }
+                        });
                         for id in &d.caught {
                             self.release_scroll(id, 0.0);
                         }
@@ -1210,7 +1501,11 @@ impl<A: App> Runtime<A> {
                     let dt = now.saturating_sub(first.0) as f32;
                     let pos = if a.axis == Axis::Vertical { y } else { x };
                     // Content velocity is opposite to the finger's.
-                    let v = if dt >= 1.0 { (-(pos - at(&first)) / dt).clamp(-FLING_MAX, FLING_MAX) } else { 0.0 };
+                    let v = if dt >= 1.0 {
+                        (-(pos - at(&first)) / dt).clamp(-FLING_MAX, FLING_MAX)
+                    } else {
+                        0.0
+                    };
                     self.release_scroll(&a.id, v);
                     return true;
                 }
@@ -1255,14 +1550,30 @@ impl<A: App> Runtime<A> {
                 }
             }
             Phase::Cancel => {
-                let Some(d) = self.drag.take() else { return false };
+                let Some(d) = self.drag.take() else {
+                    return false;
+                };
                 match &d.claim {
                     Claim::Scroll(a) => self.release_scroll(&a.id, 0.0),
                     Claim::Hold(Some(id)) => {
-                        self.gesture(id, GestureEvent::HoldEnd { x: d.current.0, y: d.current.1 });
+                        self.gesture(
+                            id,
+                            GestureEvent::HoldEnd {
+                                x: d.current.0,
+                                y: d.current.1,
+                            },
+                        );
                     }
                     Claim::Drag(id) => {
-                        self.gesture(id, GestureEvent::DragEnd { x: d.current.0, y: d.current.1, vx: 0.0, vy: 0.0 });
+                        self.gesture(
+                            id,
+                            GestureEvent::DragEnd {
+                                x: d.current.0,
+                                y: d.current.1,
+                                vx: 0.0,
+                                vy: 0.0,
+                            },
+                        );
                     }
                     Claim::Back { .. } => {
                         self.back_drag(BackDrag::Cancel { v: 0.0 });
@@ -1299,7 +1610,9 @@ impl<A: App> Runtime<A> {
         if !matches!(d.claim, Claim::Open) || !d.long.as_ref().is_some_and(|l| now >= l.at) {
             return;
         }
-        let Some(LongCand { what, .. }) = d.long.take() else { return };
+        let Some(LongCand { what, .. }) = d.long.take() else {
+            return;
+        };
         // The press claims the touch for good: the tap is gone, the finger cannot start a scroll any more.
         d.tap = None;
         let (x, y) = d.current;
@@ -1318,7 +1631,8 @@ impl<A: App> Runtime<A> {
                 return;
             }
             LongWhat::Region(id) => {
-                self.app.on_gesture(&id, GestureEvent::LongPress { x, y }, &mut cx);
+                self.app
+                    .on_gesture(&id, GestureEvent::LongPress { x, y }, &mut cx);
             }
         }
         self.end_cx(cx);
@@ -1351,18 +1665,33 @@ impl<A: App> Runtime<A> {
         if dx * dx + dy * dy <= slop * slop {
             return Claim::Open;
         }
-        let axis = if dy.abs() >= dx.abs() { Axis::Vertical } else { Axis::Horizontal };
+        let axis = if dy.abs() >= dx.abs() {
+            Axis::Vertical
+        } else {
+            Axis::Horizontal
+        };
         if d.edge && dx > 0.0 && dx > dy.abs() {
             return Claim::Back { follow: false };
         }
         for rival in &d.rivals {
             match rival {
                 Rival::Drag(id) => return Claim::Drag(id.clone()),
-                Rival::Scroll(id, a) if *a == axis && self.geoms.get(id).is_some_and(|g| g.max > 0.0) => {
-                    let anchor_pos = if axis == Axis::Vertical { d.start.1 } else { d.start.0 };
+                Rival::Scroll(id, a)
+                    if *a == axis && self.geoms.get(id).is_some_and(|g| g.max > 0.0) =>
+                {
+                    let anchor_pos = if axis == Axis::Vertical {
+                        d.start.1
+                    } else {
+                        d.start.0
+                    };
                     let g = self.geom(id);
                     let shown = self.scrolls.get(id).map_or(0.0, |s| s.offset);
-                    return Claim::Scroll(Active { id: id.clone(), axis, anchor_pos, anchor_raw: unband(shown, g.max, g.view) });
+                    return Claim::Scroll(Active {
+                        id: id.clone(),
+                        axis,
+                        anchor_pos,
+                        anchor_raw: unband(shown, g.max, g.view),
+                    });
                 }
                 Rival::Scroll(..) => {}
             }
@@ -1416,7 +1745,9 @@ impl<A: App> Runtime<A> {
     }
 
     fn input(&mut self, input: Input) -> bool {
-        let Some(field) = self.focus.clone() else { return false };
+        let Some(field) = self.focus.clone() else {
+            return false;
+        };
         if A::caret_editing() && !matches!(input, Input::Submit) {
             return self.caret_input(&field, input);
         }
@@ -1432,7 +1763,10 @@ impl<A: App> Runtime<A> {
 
     /// The field `id` as the last frame drew it.
     fn field_view(&mut self, id: &str) -> Option<FieldInfo> {
-        self.frame().fields.into_iter().find(|f| f.id.eq_ignore_ascii_case(id))
+        self.frame()
+            .fields
+            .into_iter()
+            .find(|f| f.id.eq_ignore_ascii_case(id))
     }
 
     /// The focused field and its caret, as the frame shows them (None when the app does not edit at the caret).
@@ -1451,15 +1785,22 @@ impl<A: App> Runtime<A> {
         if !A::caret_editing() {
             return;
         }
-        let Some(field) = self.field_view(id) else { return };
+        let Some(field) = self.field_view(id) else {
+            return;
+        };
         let _text = crate::text::enter(&self.text);
         let at = field.view.point_index(x, y);
-        self.caret = Some(Caret { from: field.view.lines.first().map_or(0, |l| l.start), ..Caret::at(&field.id, at, field.value.len()) });
+        self.caret = Some(Caret {
+            from: field.view.lines.first().map_or(0, |l| l.start),
+            ..Caret::at(&field.id, at, field.value.len())
+        });
     }
 
     /// Typed or deleted text in an app that edits at the caret: it replaces the range the caret covers.
     fn caret_input(&mut self, field: &str, input: Input) -> bool {
-        let Some((info, caret)) = self.caret_state() else { return false };
+        let Some((info, caret)) = self.caret_state() else {
+            return false;
+        };
         let range = caret.range();
         let edit = match input {
             Input::Text(t) => {
@@ -1469,10 +1810,22 @@ impl<A: App> Runtime<A> {
                 }
                 Edit { range, text }
             }
-            Input::Backspace if !range.is_empty() => Edit { range, text: String::new() },
+            Input::Backspace if !range.is_empty() => Edit {
+                range,
+                text: String::new(),
+            },
             Input::Backspace => {
-                let Some(prev) = crate::text::boundaries(&info.value).into_iter().rev().find(|b| *b < caret.focus) else { return false };
-                Edit { range: prev..caret.focus, text: String::new() }
+                let Some(prev) = crate::text::boundaries(&info.value)
+                    .into_iter()
+                    .rev()
+                    .find(|b| *b < caret.focus)
+                else {
+                    return false;
+                };
+                Edit {
+                    range: prev..caret.focus,
+                    text: String::new(),
+                }
             }
             Input::Submit => return false,
         };
@@ -1497,9 +1850,22 @@ impl<A: App> Runtime<A> {
     /// The text of the system clipboard has arrived for a paste the runtime asked for: it replaces the range.
     pub(crate) fn paste_arrived(&mut self, field: &str, text: &str) {
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
-        let Some(c) = self.caret.clone().filter(|c| c.id == field && !text.is_empty()) else { return };
+        let Some(c) = self
+            .caret
+            .clone()
+            .filter(|c| c.id == field && !text.is_empty())
+        else {
+            return;
+        };
         let len = self.caret_value.len();
-        self.apply_edit(field, Edit { range: c.range(), text }, len);
+        self.apply_edit(
+            field,
+            Edit {
+                range: c.range(),
+                text,
+            },
+            len,
+        );
     }
 
     /// Pastes the system clipboard into the focused field (asks the clipboard plugin; the text arrives with
@@ -1511,25 +1877,45 @@ impl<A: App> Runtime<A> {
     /// Selects bytes `start..end` of the text field `id` (a plain caret when equal) and focuses it.
     fn select_field(&mut self, id: &str, start: usize, end: usize) -> Result<(), String> {
         if !A::caret_editing() {
-            return Err(format!("the app does not edit '{id}' at a caret (App::caret_editing is false)"));
+            return Err(format!(
+                "the app does not edit '{id}' at a caret (App::caret_editing is false)"
+            ));
         }
-        let field = self.field_view(id).ok_or_else(|| format!("no text field '{id}' on the {} screen right now", self.app.screen()))?;
+        let field = self.field_view(id).ok_or_else(|| {
+            format!(
+                "no text field '{id}' on the {} screen right now",
+                self.app.screen()
+            )
+        })?;
         let bounds = crate::text::boundaries(&field.value);
         for (name, at) in [("start", start), ("end", end)] {
             if !bounds.contains(&at) {
-                return Err(format!("{name} {at} is not a character boundary of '{}' ({} bytes)", field.id, field.value.len()));
+                return Err(format!(
+                    "{name} {at} is not a character boundary of '{}' ({} bytes)",
+                    field.id,
+                    field.value.len()
+                ));
             }
         }
         self.focus = Some(field.id.clone());
         self.selection = None;
         let from = field.view.lines.first().map_or(0, |l| l.start);
-        self.caret = Some(Caret { id: field.id.clone(), anchor: start, focus: end, from, menu: false, len: field.value.len() });
+        self.caret = Some(Caret {
+            id: field.id.clone(),
+            anchor: start,
+            focus: end,
+            from,
+            menu: false,
+            len: field.value.len(),
+        });
         Ok(())
     }
 
     /// What the field's bubble buttons do.
     fn field_op(&mut self, op: SelOp) -> bool {
-        let Some((info, caret)) = self.caret_state() else { return false };
+        let Some((info, caret)) = self.caret_state() else {
+            return false;
+        };
         let range = caret.range();
         let mut cx = self.cx();
         let did = match op {
@@ -1545,7 +1931,14 @@ impl<A: App> Runtime<A> {
                 cx.copy(&info.value[range.clone()]);
                 cx.announce("Cut");
                 self.end_cx(cx);
-                return self.apply_edit(&info.id, Edit { range, text: String::new() }, info.value.len());
+                return self.apply_edit(
+                    &info.id,
+                    Edit {
+                        range,
+                        text: String::new(),
+                    },
+                    info.value.len(),
+                );
             }
             SelOp::Paste => {
                 let token = cx.paste();
@@ -1582,13 +1975,21 @@ impl<A: App> Runtime<A> {
         let bounds = crate::text::boundaries(&info.text);
         for (name, at) in [("start", start), ("end", end)] {
             if !bounds.contains(&at) {
-                return Err(format!("{name} {at} is not a character boundary of '{id}' ({} bytes)", info.text.len()));
+                return Err(format!(
+                    "{name} {at} is not a character boundary of '{id}' ({} bytes)",
+                    info.text.len()
+                ));
             }
         }
         if start == end {
             return Err("an empty range selects nothing (use `deselect` to clear)".to_string());
         }
-        self.selection = Some(Selection { id: info.id, text: info.text, anchor: start, focus: end });
+        self.selection = Some(Selection {
+            id: info.id,
+            text: info.text,
+            anchor: start,
+            focus: end,
+        });
         self.collapse_caret();
         Ok(())
     }
@@ -1605,7 +2006,10 @@ impl<A: App> Runtime<A> {
 
     /// Clears the selection (a field's range becomes a plain caret). True if there was one.
     pub fn deselect(&mut self) -> bool {
-        let range = self.caret.as_ref().is_some_and(|c| !c.is_collapsed() || c.menu);
+        let range = self
+            .caret
+            .as_ref()
+            .is_some_and(|c| !c.is_collapsed() || c.menu);
         self.collapse_caret();
         self.selection.take().is_some() | range
     }
@@ -1613,7 +2017,12 @@ impl<A: App> Runtime<A> {
     /// Is `id` a text field of an app that edits at the caret, and no selectable text?
     fn is_field_only(&mut self, id: &str) -> bool {
         let frame = self.frame();
-        A::caret_editing() && !frame.selectables.iter().any(|s| s.id.eq_ignore_ascii_case(id)) && frame.fields.iter().any(|f| f.id.eq_ignore_ascii_case(id))
+        A::caret_editing()
+            && !frame
+                .selectables
+                .iter()
+                .any(|s| s.id.eq_ignore_ascii_case(id))
+            && frame.fields.iter().any(|f| f.id.eq_ignore_ascii_case(id))
     }
 
     /// A field's range becomes a plain caret at its moving end and its bubble goes away.
@@ -1626,17 +2035,29 @@ impl<A: App> Runtime<A> {
     /// The selectable text `id` that is on screen now (ids match case-insensitively).
     fn selectable(&mut self, id: &str) -> Result<SelectableInfo, String> {
         let frame = self.frame();
-        let visible: Vec<&SelectableInfo> = frame.selectables.iter().filter(|s| s.visible).collect();
-        visible.iter().find(|s| s.id.eq_ignore_ascii_case(id)).map(|s| (*s).clone()).ok_or_else(|| {
-            let ids: Vec<&str> = visible.iter().map(|s| s.id.as_str()).collect();
-            format!("no selectable text '{id}' on the {} screen right now (selectable: {})", self.app.screen(), ids.join(", "))
-        })
+        let visible: Vec<&SelectableInfo> =
+            frame.selectables.iter().filter(|s| s.visible).collect();
+        visible
+            .iter()
+            .find(|s| s.id.eq_ignore_ascii_case(id))
+            .map(|s| (*s).clone())
+            .ok_or_else(|| {
+                let ids: Vec<&str> = visible.iter().map(|s| s.id.as_str()).collect();
+                format!(
+                    "no selectable text '{id}' on the {} screen right now (selectable: {})",
+                    self.app.screen(),
+                    ids.join(", ")
+                )
+            })
     }
 
     /// The whole text of the selectable widget `id` (see `select`).
     pub(crate) fn selectable_text(&mut self, id: &str) -> Result<String, String> {
         if self.is_field_only(id) {
-            return self.field_view(id).map(|f| f.value).ok_or_else(|| format!("no text field '{id}'"));
+            return self
+                .field_view(id)
+                .map(|f| f.value)
+                .ok_or_else(|| format!("no text field '{id}'"));
         }
         self.selectable(id).map(|s| s.text)
     }
@@ -1645,7 +2066,10 @@ impl<A: App> Runtime<A> {
     fn selectable_cached(&mut self, id: &str) -> Option<SelectableInfo> {
         match self.sel_cache.as_ref().filter(|c| c.id == id) {
             Some(c) => Some(c.clone()),
-            None => self.selectable(id).ok().or_else(|| self.field_view(id).map(|f| f.view)),
+            None => self
+                .selectable(id)
+                .ok()
+                .or_else(|| self.field_view(id).map(|f| f.view)),
         }
     }
 
@@ -1661,32 +2085,56 @@ impl<A: App> Runtime<A> {
         let field = kind.starts_with(region::FIELD_PREFIX.trim_end_matches('.'));
         match (kind, event) {
             ("rustcanvas.sel.text", GestureEvent::LongPress { x, y }) => {
-                let Some(info) = self.selectable(&id).ok() else { return false };
+                let Some(info) = self.selectable(&id).ok() else {
+                    return false;
+                };
                 let word = crate::text::word_at(&info.text, info.point_index(x, y));
                 if word.is_empty() {
                     return false;
                 }
-                self.selection = Some(Selection { id, text: info.text.clone(), anchor: word.start, focus: word.end });
+                self.selection = Some(Selection {
+                    id,
+                    text: info.text.clone(),
+                    anchor: word.start,
+                    focus: word.end,
+                });
                 self.collapse_caret();
                 self.sel_cache = Some(info);
                 self.sel_drag = Some(SelDrag::Hold(word));
                 true
             }
             ("rustcanvas.fld.text", GestureEvent::LongPress { x, y }) => {
-                let Some(info) = self.field_view(&id) else { return false };
+                let Some(info) = self.field_view(&id) else {
+                    return false;
+                };
                 // A long press focuses the field; on a word it selects it, elsewhere it puts the caret there and shows the menu.
                 let at = info.view.point_index(x, y);
                 let word = crate::text::word_at(&info.value, at);
-                let (anchor, focus, menu) = if word.is_empty() { (at, at, true) } else { (word.start, word.end, false) };
+                let (anchor, focus, menu) = if word.is_empty() {
+                    (at, at, true)
+                } else {
+                    (word.start, word.end, false)
+                };
                 self.focus = Some(info.id.clone());
                 self.selection = None;
-                self.caret = Some(Caret { id: info.id.clone(), anchor, focus, from: info.view.lines.first().map_or(0, |l| l.start), menu, len: info.value.len() });
+                self.caret = Some(Caret {
+                    id: info.id.clone(),
+                    anchor,
+                    focus,
+                    from: info.view.lines.first().map_or(0, |l| l.start),
+                    menu,
+                    len: info.value.len(),
+                });
                 self.sel_cache = Some(info.view);
                 self.sel_drag = Some(SelDrag::Hold(word));
                 true
             }
             ("rustcanvas.sel.text" | "rustcanvas.fld.text", GestureEvent::HoldMove { x, y }) => {
-                let (Some(SelDrag::Hold(word)), Some(info)) = (self.sel_drag.clone(), self.selectable_cached(&id)) else { return false };
+                let (Some(SelDrag::Hold(word)), Some(info)) =
+                    (self.sel_drag.clone(), self.selectable_cached(&id))
+                else {
+                    return false;
+                };
                 if word.is_empty() {
                     return false;
                 }
@@ -1700,16 +2148,44 @@ impl<A: App> Runtime<A> {
                 };
                 self.move_selection(&id, anchor, focus)
             }
-            ("rustcanvas.sel.text" | "rustcanvas.fld.text", GestureEvent::HoldEnd { .. }) | (_, GestureEvent::DragEnd { .. }) => self.sel_drag.take().is_some(),
-            ("rustcanvas.sel.start" | "rustcanvas.sel.end" | "rustcanvas.fld.start" | "rustcanvas.fld.end", GestureEvent::DragStart { x, y }) => {
-                let (Some(range), Some(info)) = (self.current_range(&id, field), self.selectable_cached(&id)) else { return false };
-                let (fixed, moving) = if kind.ends_with("start") { (range.end, range.start) } else { (range.start, range.end) };
+            ("rustcanvas.sel.text" | "rustcanvas.fld.text", GestureEvent::HoldEnd { .. })
+            | (_, GestureEvent::DragEnd { .. }) => self.sel_drag.take().is_some(),
+            (
+                "rustcanvas.sel.start"
+                | "rustcanvas.sel.end"
+                | "rustcanvas.fld.start"
+                | "rustcanvas.fld.end",
+                GestureEvent::DragStart { x, y },
+            ) => {
+                let (Some(range), Some(info)) =
+                    (self.current_range(&id, field), self.selectable_cached(&id))
+                else {
+                    return false;
+                };
+                let (fixed, moving) = if kind.ends_with("start") {
+                    (range.end, range.start)
+                } else {
+                    (range.start, range.end)
+                };
                 let caret = info.caret_point(moving);
-                self.sel_drag = Some(SelDrag::Handle { fixed, off: (caret.0 - x, caret.1 - y) });
+                self.sel_drag = Some(SelDrag::Handle {
+                    fixed,
+                    off: (caret.0 - x, caret.1 - y),
+                });
                 true
             }
-            ("rustcanvas.sel.start" | "rustcanvas.sel.end" | "rustcanvas.fld.start" | "rustcanvas.fld.end", GestureEvent::DragMove { x, y, .. }) => {
-                let (Some(SelDrag::Handle { fixed, off }), Some(info)) = (self.sel_drag.clone(), self.selectable_cached(&id)) else { return false };
+            (
+                "rustcanvas.sel.start"
+                | "rustcanvas.sel.end"
+                | "rustcanvas.fld.start"
+                | "rustcanvas.fld.end",
+                GestureEvent::DragMove { x, y, .. },
+            ) => {
+                let (Some(SelDrag::Handle { fixed, off }), Some(info)) =
+                    (self.sel_drag.clone(), self.selectable_cached(&id))
+                else {
+                    return false;
+                };
                 let at = info.point_index(x + off.0, y + off.1);
                 self.move_selection(&id, fixed, at)
             }
@@ -1720,15 +2196,25 @@ impl<A: App> Runtime<A> {
     /// The selected bytes of widget `id`: a selectable text's selection, or (`field`) a field's range.
     fn current_range(&self, id: &str, field: bool) -> Option<Range<usize>> {
         if field {
-            self.caret.as_ref().filter(|c| c.id == id && !c.is_collapsed()).map(Caret::range)
+            self.caret
+                .as_ref()
+                .filter(|c| c.id == id && !c.is_collapsed())
+                .map(Caret::range)
         } else {
-            self.selection.as_ref().filter(|s| s.id == id).map(Selection::range)
+            self.selection
+                .as_ref()
+                .filter(|s| s.id == id)
+                .map(Selection::range)
         }
     }
 
     /// Sets the selection (or a field's range) of widget `id` to `anchor..focus` unless that is empty (a selection never shrinks to nothing).
     fn move_selection(&mut self, id: &str, anchor: usize, focus: usize) -> bool {
-        if let Some(c) = self.caret.as_mut().filter(|c| c.id == id && self.selection.is_none()) {
+        if let Some(c) = self
+            .caret
+            .as_mut()
+            .filter(|c| c.id == id && self.selection.is_none())
+        {
             if anchor == focus || (c.anchor, c.focus) == (anchor, focus) {
                 return false;
             }
@@ -1736,7 +2222,11 @@ impl<A: App> Runtime<A> {
             return true;
         }
         match &mut self.selection {
-            Some(sel) if sel.id == id && anchor != focus && (sel.anchor, sel.focus) != (anchor, focus) => {
+            Some(sel)
+                if sel.id == id
+                    && anchor != focus
+                    && (sel.anchor, sel.focus) != (anchor, focus) =>
+            {
                 (sel.anchor, sel.focus) = (anchor, focus);
                 true
             }
@@ -1751,7 +2241,9 @@ impl<A: App> Runtime<A> {
         }
         match op {
             SelOp::Copy => {
-                let Some(sel) = self.selection.take() else { return false };
+                let Some(sel) = self.selection.take() else {
+                    return false;
+                };
                 let mut cx = self.cx();
                 cx.copy(sel.selected());
                 cx.announce("Copied");
@@ -1783,7 +2275,13 @@ impl<A: App> Runtime<A> {
 /// One call of the native-view channel (`native.props` / `native.cmd` / `native.destroy`): the same
 /// envelope as every other plugin call, with the view id and the payload in the json.
 pub(crate) fn native_call(ns: &str, op: &str, args: &Value) -> crate::plugin::PluginCall {
-    crate::plugin::PluginCall { ns: ns.to_string(), op: op.to_string(), token: 0, json: args.to_string(), bytes: Vec::new() }
+    crate::plugin::PluginCall {
+        ns: ns.to_string(),
+        op: op.to_string(),
+        token: 0,
+        json: args.to_string(),
+        bytes: Vec::new(),
+    }
 }
 
 /// Drops the hits a live interactive native slot covers: the host's view is above the canvas, so the
@@ -1791,19 +2289,31 @@ pub(crate) fn native_call(ns: &str, op: &str, args: &Value) -> crate::plugin::Pl
 /// (it is still reachable beside the view).
 fn drop_covered_hits<A>(natives: &[NativeInfo], hits: &mut Vec<Hit<A>>) {
     let covers = |n: &NativeInfo, r: &Rect| {
-        n.live && n.interactive && r.w > 0.0 && r.h > 0.0 && crate::geom::Rect::contains(&n.visible, r.x + r.w / 2.0, r.y + r.h / 2.0) && n.visible.intersect(r).is_some_and(|c| (c.w - r.w).abs() < 0.01 && (c.h - r.h).abs() < 0.01)
+        n.live
+            && n.interactive
+            && r.w > 0.0
+            && r.h > 0.0
+            && crate::geom::Rect::contains(&n.visible, r.x + r.w / 2.0, r.y + r.h / 2.0)
+            && n.visible
+                .intersect(r)
+                .is_some_and(|c| (c.w - r.w).abs() < 0.01 && (c.h - r.h).abs() < 0.01)
     };
     hits.retain(|h| !natives.iter().any(|n| covers(n, &h.rect)));
 }
 
 /// The finger's speed (points per ms) over the recent samples up to the release at (`x`, `y`).
 fn release_speed(samples: &[(u64, f32, f32)], now: u64, x: f32, y: f32) -> (f32, f32) {
-    let Some(first) = samples.first() else { return (0.0, 0.0) };
+    let Some(first) = samples.first() else {
+        return (0.0, 0.0);
+    };
     let dt = now.saturating_sub(first.0) as f32;
     if dt < 1.0 {
         return (0.0, 0.0);
     }
-    (((x - first.1) / dt).clamp(-FLING_MAX, FLING_MAX), ((y - first.2) / dt).clamp(-FLING_MAX, FLING_MAX))
+    (
+        ((x - first.1) / dt).clamp(-FLING_MAX, FLING_MAX),
+        ((y - first.2) / dt).clamp(-FLING_MAX, FLING_MAX),
+    )
 }
 
 pub fn swipe_direction(start: (f32, f32), end: (f32, f32), min: f32) -> Option<Dir> {
@@ -1812,7 +2322,11 @@ pub fn swipe_direction(start: (f32, f32), end: (f32, f32), min: f32) -> Option<D
         return None;
     }
     Some(if dx.abs() > dy.abs() {
-        if dx > 0.0 { Dir::Right } else { Dir::Left }
+        if dx > 0.0 {
+            Dir::Right
+        } else {
+            Dir::Left
+        }
     } else if dy > 0.0 {
         Dir::Down
     } else {
@@ -1834,10 +2348,18 @@ mod tests {
     impl App for Probe {
         type Action = u32;
         fn new(_: &Env) -> Self {
-            Probe { taps: 0, swipes: vec![] }
+            Probe {
+                taps: 0,
+                swipes: vec![],
+            }
         }
         fn view(&self, ui: &mut Ui<u32>) {
-            ui.button(Rect::new(100.0, 100.0, 100.0, 50.0), "Tap me", ButtonKind::Primary, 7);
+            ui.button(
+                Rect::new(100.0, 100.0, 100.0, 50.0),
+                "Tap me",
+                ButtonKind::Primary,
+                7,
+            );
         }
         fn update(&mut self, a: u32, cx: &mut Cx) {
             self.taps += a;
@@ -1907,8 +2429,22 @@ mod tests {
     fn describe_lists_actions_and_swipes_and_perform_refuses_unknown_ones() {
         let mut r = rt();
         let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
-        let ids: Vec<&str> = d["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["Tap:7", "Swipe:Up", "Swipe:Down", "Swipe:Left", "Swipe:Right"]);
+        let ids: Vec<&str> = d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "Tap:7",
+                "Swipe:Up",
+                "Swipe:Down",
+                "Swipe:Left",
+                "Swipe:Right"
+            ]
+        );
         assert_eq!(d["actions"][0]["label"], "Tap me");
         let bad: serde_json::Value = serde_json::from_str(&r.perform("Tap:8")).unwrap();
         assert_eq!(bad["ok"], false);
@@ -1927,14 +2463,28 @@ mod tests {
     impl App for ListApp {
         type Action = u32;
         fn new(_: &Env) -> Self {
-            ListApp { built: Default::default(), taps: vec![] }
+            ListApp {
+                built: Default::default(),
+                taps: vec![],
+            }
         }
         fn view(&self, ui: &mut Ui<u32>) {
             self.built.set(0);
-            ui.list("l", Rect::new(0.0, 100.0, 300.0, 400.0), 50.0, 40, |ui, i, r| {
-                self.built.set(self.built.get() + 1);
-                ui.button(r.inset(2.0), &format!("Row {i}"), ButtonKind::Secondary, i as u32);
-            });
+            ui.list(
+                "l",
+                Rect::new(0.0, 100.0, 300.0, 400.0),
+                50.0,
+                40,
+                |ui, i, r| {
+                    self.built.set(self.built.get() + 1);
+                    ui.button(
+                        r.inset(2.0),
+                        &format!("Row {i}"),
+                        ButtonKind::Secondary,
+                        i as u32,
+                    );
+                },
+            );
         }
         fn update(&mut self, a: u32, _: &mut Cx) {
             self.taps.push(a);
@@ -1957,7 +2507,12 @@ mod tests {
 
     fn texts(r: &mut Runtime<ListApp>) -> Vec<String> {
         let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
-        d["texts"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
+        d["texts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t.as_str().unwrap().to_string())
+            .collect()
     }
 
     #[test]
@@ -1975,7 +2530,10 @@ mod tests {
         let mut r = list_rt();
         r.pointer(Phase::Down, 150.0, 300.0); // on a row button
         r.pointer(Phase::Move, 150.0, 280.0);
-        assert!(r.pressed().is_none(), "the press look goes away once it scrolls");
+        assert!(
+            r.pressed().is_none(),
+            "the press look goes away once it scrolls"
+        );
         r.pointer(Phase::Move, 150.0, 200.0);
         r.pointer(Phase::Up, 150.0, 200.0); // same instant: no fling
         assert_eq!(r.scroll_offset("l"), 100.0);
@@ -2007,8 +2565,14 @@ mod tests {
         let mut r = list_rt();
         r.scroll_to("l", 125.0);
         let t = texts(&mut r);
-        assert!(!t.contains(&"Row 0".to_string()) && !t.contains(&"Row 1".to_string()), "{t:?}");
-        assert!(t.contains(&"Row 2".to_string()), "partly visible still counts");
+        assert!(
+            !t.contains(&"Row 0".to_string()) && !t.contains(&"Row 1".to_string()),
+            "{t:?}"
+        );
+        assert!(
+            t.contains(&"Row 2".to_string()),
+            "partly visible still counts"
+        );
         // The strip above the list (y < 100) shows a row's top half in the content, but not on screen.
         r.pointer(Phase::Down, 150.0, 90.0);
         r.pointer(Phase::Up, 150.0, 90.0);
@@ -2017,7 +2581,12 @@ mod tests {
         assert_eq!(d["scrolls"][0]["offset"], 125.0);
         assert_eq!(d["scrolls"][0]["max_offset"], 1600.0);
         assert_eq!(d["scrolls"][0]["content_height"], 2000.0);
-        let ids: Vec<&str> = d["actions"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap()).collect();
+        let ids: Vec<&str> = d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
         assert!(!ids.contains(&"Row:0") && ids.contains(&"Row:2"));
     }
 
@@ -2027,11 +2596,15 @@ mod tests {
         r.pointer(Phase::Down, 150.0, 200.0);
         r.pointer(Phase::Move, 150.0, 400.0); // pulls past the top (rubber band)
         r.pointer(Phase::Up, 150.0, 400.0);
-        assert!(r.scroll_offset("l") < 0.0, "it bounces back instead of snapping");
+        assert!(
+            r.scroll_offset("l") < 0.0,
+            "it bounces back instead of snapping"
+        );
         r.settle();
         r.frame();
         assert_eq!(r.scroll_offset("l"), 0.0);
-        let reply: serde_json::Value = serde_json::from_str(&r.run_command("scroll l bottom")).unwrap();
+        let reply: serde_json::Value =
+            serde_json::from_str(&r.run_command("scroll l bottom")).unwrap();
         assert_eq!(reply["offset"], 1600.0);
         r.run_command("scroll l by -100");
         assert_eq!(r.scroll_offset("l"), 1500.0);
@@ -2061,7 +2634,10 @@ mod tests {
         r.clock.skip(60_000);
         r.frame();
         let end = r.scroll_offset("l");
-        assert!(end > mid && end < 1600.0, "came to rest before the end: {end}");
+        assert!(
+            end > mid && end < 1600.0,
+            "came to rest before the end: {end}"
+        );
         assert!(!r.is_animating());
         assert_eq!(r.scroll_offset("l"), end, "rest is stable");
     }
@@ -2098,7 +2674,11 @@ mod tests {
         r.pointer(Phase::Up, 150.0, 300.0);
         r.clock.skip(60_000);
         r.frame();
-        assert_eq!(r.scroll_offset("l"), before, "it stopped where it was touched");
+        assert_eq!(
+            r.scroll_offset("l"),
+            before,
+            "it stopped where it was touched"
+        );
         assert!(r.app.taps.is_empty());
         assert!(!r.is_animating());
     }
@@ -2123,7 +2703,10 @@ mod tests {
         let pulled = r.scroll_offset("l");
         assert!(pulled < -30.0 && pulled > -100.0, "resists: {pulled}");
         r.pointer(Phase::Move, 150.0, 500.0); // 300 pt of finger
-        assert!(r.scroll_offset("l") > -400.0 && r.scroll_offset("l") < pulled, "keeps giving, ever less");
+        assert!(
+            r.scroll_offset("l") > -400.0 && r.scroll_offset("l") < pulled,
+            "keeps giving, ever less"
+        );
         // What is drawn agrees: the first row sits below the list's top edge by the pull.
         let f = r.frame();
         assert!((f.scrolls[0].offset - r.scroll_offset("l")).abs() < 1e-3);
@@ -2134,7 +2717,10 @@ mod tests {
         let start = r.scroll_offset("l");
         r.clock.skip(100);
         let mid = r.scroll_offset("l");
-        assert!(mid < 0.0 && mid > start, "on its way back: {start} -> {mid}");
+        assert!(
+            mid < 0.0 && mid > start,
+            "on its way back: {start} -> {mid}"
+        );
         r.clock.skip(1000);
         r.frame();
         assert_eq!(r.scroll_offset("l"), 0.0);
@@ -2152,7 +2738,11 @@ mod tests {
             r.frame();
             peak = peak.max(r.scroll_offset("l"));
         }
-        assert!(peak > 1600.0 + 5.0 && peak < 1600.0 + 120.0, "bounced past the end by {}", peak - 1600.0);
+        assert!(
+            peak > 1600.0 + 5.0 && peak < 1600.0 + 120.0,
+            "bounced past the end by {}",
+            peak - 1600.0
+        );
         assert_eq!(r.scroll_offset("l"), 1600.0);
         assert!(!r.is_animating());
     }
@@ -2217,13 +2807,20 @@ mod tests {
         assert_eq!(r.scroll_offset("l"), 120.0);
         assert!(!r.wheel(150.0, 50.0, 0.0, 120.0), "outside the list");
         assert_eq!(r.scroll_offset("l"), 120.0);
-        assert!(!r.wheel(150.0, 300.0, 50.0, 0.0), "a vertical list ignores sideways wheel");
+        assert!(
+            !r.wheel(150.0, 300.0, 50.0, 0.0),
+            "a vertical list ignores sideways wheel"
+        );
         r.wheel(150.0, 300.0, 0.0, -5000.0);
         assert_eq!(r.scroll_offset("l"), 0.0);
         assert!(!r.wheel(150.0, 300.0, 0.0, -10.0), "already at the top");
         assert!(!r.is_animating());
-        let reply: serde_json::Value = serde_json::from_str(&r.run_command("wheel 150 300 0 60")).unwrap();
-        assert_eq!((reply["ok"].clone(), reply["changed"].clone()), (true.into(), true.into()));
+        let reply: serde_json::Value =
+            serde_json::from_str(&r.run_command("wheel 150 300 0 60")).unwrap();
+        assert_eq!(
+            (reply["ok"].clone(), reply["changed"].clone()),
+            (true.into(), true.into())
+        );
         assert_eq!(r.scroll_offset("l"), 60.0);
     }
 
@@ -2238,15 +2835,26 @@ mod tests {
             StripApp { taps: vec![] }
         }
         fn view(&self, ui: &mut Ui<u32>) {
-            ui.list("page", Rect::new(0.0, 0.0, 300.0, 600.0), 100.0, 20, |ui, i, r| {
-                if i == 1 {
-                    ui.hscroll_area("strip", Rect::new(r.x, r.y, r.w, 50.0), 600.0, |ui, c| {
-                        for k in 0..10 {
-                            ui.button(Rect::new(c.x + k as f32 * 60.0, c.y, 56.0, 50.0), &format!("Chip {k}"), ButtonKind::Secondary, 100 + k);
-                        }
-                    });
-                }
-            });
+            ui.list(
+                "page",
+                Rect::new(0.0, 0.0, 300.0, 600.0),
+                100.0,
+                20,
+                |ui, i, r| {
+                    if i == 1 {
+                        ui.hscroll_area("strip", Rect::new(r.x, r.y, r.w, 50.0), 600.0, |ui, c| {
+                            for k in 0..10 {
+                                ui.button(
+                                    Rect::new(c.x + k as f32 * 60.0, c.y, 56.0, 50.0),
+                                    &format!("Chip {k}"),
+                                    ButtonKind::Secondary,
+                                    100 + k,
+                                );
+                            }
+                        });
+                    }
+                },
+            );
         }
         fn update(&mut self, a: u32, _: &mut Cx) {
             self.taps.push(a);
@@ -2272,20 +2880,42 @@ mod tests {
         let mut r = strip_rt();
         let f = r.frame();
         let strip = f.scrolls.iter().find(|s| s.id == "strip").unwrap();
-        assert_eq!((strip.axis, strip.max_offset(), strip.viewport_len(), strip.content_len), (Axis::Horizontal, 300.0, 300.0, 600.0));
+        assert_eq!(
+            (
+                strip.axis,
+                strip.max_offset(),
+                strip.viewport_len(),
+                strip.content_len
+            ),
+            (Axis::Horizontal, 300.0, 300.0, 600.0)
+        );
         r.pointer(Phase::Down, 250.0, 125.0); // on chip 4 (x 240..296)
         r.pointer(Phase::Move, 200.0, 126.0);
         r.pointer(Phase::Move, 100.0, 126.0);
         r.pointer(Phase::Up, 100.0, 126.0);
         assert_eq!(r.scroll_offset("strip"), 150.0);
-        assert_eq!(r.scroll_offset("page"), 0.0, "a sideways drag does not move the page");
+        assert_eq!(
+            r.scroll_offset("page"),
+            0.0,
+            "a sideways drag does not move the page"
+        );
         assert!(r.app.taps.is_empty(), "a drag is not a tap");
         // Chip 4 (x 90..146 now, it was 240..296) is tappable there; the first chip is scrolled out.
         r.pointer(Phase::Down, 100.0, 125.0);
         r.pointer(Phase::Up, 100.0, 125.0);
         assert_eq!(r.app.taps, vec![104]);
-        let ids: Vec<u32> = r.frame().hits.iter().filter_map(|h| h.action().copied()).filter(|a| *a >= 100).collect();
-        assert_eq!(ids, vec![102, 103, 104, 105, 106, 107], "chip 2 is half cut at the left edge, chips 0 1 8 9 are out of view");
+        let ids: Vec<u32> = r
+            .frame()
+            .hits
+            .iter()
+            .filter_map(|h| h.action().copied())
+            .filter(|a| *a >= 100)
+            .collect();
+        assert_eq!(
+            ids,
+            vec![102, 103, 104, 105, 106, 107],
+            "chip 2 is half cut at the left edge, chips 0 1 8 9 are out of view"
+        );
     }
 
     #[test]
@@ -2312,11 +2942,30 @@ mod tests {
         assert!(r.wheel(100.0, 125.0, 80.0, 0.0));
         assert_eq!(r.scroll_offset("strip"), 80.0);
         assert!(!r.wheel(100.0, 125.0, 0.0, 0.0));
-        assert!(r.wheel(100.0, 125.0, 0.0, 70.0), "dy on a strip falls through to the page");
-        assert_eq!((r.scroll_offset("strip"), r.scroll_offset("page")), (80.0, 70.0));
+        assert!(
+            r.wheel(100.0, 125.0, 0.0, 70.0),
+            "dy on a strip falls through to the page"
+        );
+        assert_eq!(
+            (r.scroll_offset("strip"), r.scroll_offset("page")),
+            (80.0, 70.0)
+        );
         let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
-        let strip = d["scrolls"].as_array().unwrap().iter().find(|s| s["id"] == "strip").unwrap().clone();
-        assert_eq!((strip["axis"].clone(), strip["max_offset"].clone(), strip["content_size"].clone()), ("horizontal".into(), 300.0.into(), 600.0.into()));
+        let strip = d["scrolls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "strip")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (
+                strip["axis"].clone(),
+                strip["max_offset"].clone(),
+                strip["content_size"].clone()
+            ),
+            ("horizontal".into(), 300.0.into(), 600.0.into())
+        );
         assert!(strip.get("content_height").is_none());
     }
 
@@ -2335,19 +2984,42 @@ mod tests {
             r.pointer(Phase::Up, 100.0, 325.0);
             (r.app.taps.len(), r.scroll_offset("l"))
         };
-        assert_eq!(tap_after(None, 0.0, 9.9).0, 1, "inside the slop it is a tap");
-        assert_eq!(tap_after(None, 0.0, -10.1), (0, 0.0), "past it the list claims the touch (and is back at 0 when the finger returns)");
-        assert_eq!(tap_after(None, 7.0, 7.0).0, 1, "9.9 pt along the diagonal is still a tap");
-        assert_eq!(tap_after(None, 8.0, 8.0).0, 0, "11.3 pt along the diagonal is not: the slop is a distance, not a box");
+        assert_eq!(
+            tap_after(None, 0.0, 9.9).0,
+            1,
+            "inside the slop it is a tap"
+        );
+        assert_eq!(
+            tap_after(None, 0.0, -10.1),
+            (0, 0.0),
+            "past it the list claims the touch (and is back at 0 when the finger returns)"
+        );
+        assert_eq!(
+            tap_after(None, 7.0, 7.0).0,
+            1,
+            "9.9 pt along the diagonal is still a tap"
+        );
+        assert_eq!(
+            tap_after(None, 8.0, 8.0).0,
+            0,
+            "11.3 pt along the diagonal is not: the slop is a distance, not a box"
+        );
         let mut r = list_rt();
         assert_eq!(r.touch_slop(), 10.0);
         r.set_density(2.625);
-        assert!((r.touch_slop() - 27.0 / 2.625).abs() < 1e-5, "10 pt is 26.25 px: 27 whole pixels");
+        assert!(
+            (r.touch_slop() - 27.0 / 2.625).abs() < 1e-5,
+            "10 pt is 26.25 px: 27 whole pixels"
+        );
         r.set_density(3.0);
         assert_eq!(r.touch_slop(), 10.0);
         r.set_density(f32::NAN);
         assert_eq!(r.touch_slop(), 10.0, "nonsense falls back to points");
-        assert_eq!(tap_after(Some(2.625), 0.0, -10.2).0, 1, "10.2 pt is inside the slop on a 2.625x screen");
+        assert_eq!(
+            tap_after(Some(2.625), 0.0, -10.2).0,
+            1,
+            "10.2 pt is inside the slop on a 2.625x screen"
+        );
         assert_eq!(tap_after(Some(2.625), 0.0, -10.4).0, 0);
     }
 
@@ -2362,11 +3034,18 @@ mod tests {
         // Swipe from the very same button: the list wins, the button does not fire, and nothing is pressed.
         r.pointer(Phase::Down, 150.0, 130.0);
         r.pointer(Phase::Move, 150.0, 100.0);
-        assert!(r.pressed().is_none(), "the press look goes as soon as the list claims the touch");
+        assert!(
+            r.pressed().is_none(),
+            "the press look goes as soon as the list claims the touch"
+        );
         r.pointer(Phase::Move, 150.0, 60.0);
         assert_eq!(r.scroll_offset("l"), 70.0, "the list followed the finger");
         r.pointer(Phase::Up, 150.0, 130.0); // back over the button: still not a tap
-        assert_eq!(r.app.taps, vec![0], "the second touch was a scroll, not a tap");
+        assert_eq!(
+            r.app.taps,
+            vec![0],
+            "the second touch was a scroll, not a tap"
+        );
     }
 
     #[test]
@@ -2377,8 +3056,16 @@ mod tests {
         r.pointer(Phase::Move, 200.0, 20.0); // now straight up
         r.pointer(Phase::Move, 150.0, -300.0);
         r.pointer(Phase::Up, 150.0, -300.0);
-        assert_eq!(r.scroll_offset("page"), 0.0, "the page did not get a share of it");
-        assert_eq!(r.scroll_offset("strip"), 100.0, "the strip followed the x movement only");
+        assert_eq!(
+            r.scroll_offset("page"),
+            0.0,
+            "the page did not get a share of it"
+        );
+        assert_eq!(
+            r.scroll_offset("strip"),
+            100.0,
+            "the strip followed the x movement only"
+        );
         assert!(r.app.taps.is_empty());
     }
 
@@ -2406,12 +3093,26 @@ mod tests {
     impl App for SwipeList {
         type Action = u32;
         fn new(_: &Env) -> Self {
-            SwipeList { taps: vec![], swipes: vec![] }
+            SwipeList {
+                taps: vec![],
+                swipes: vec![],
+            }
         }
         fn view(&self, ui: &mut Ui<u32>) {
-            ui.list("l", Rect::new(0.0, 0.0, 300.0, 400.0), 100.0, 20, |ui, i, r| {
-                ui.button(Rect::new(r.x, r.y + 10.0, 100.0, 80.0), &format!("B{i}"), ButtonKind::Secondary, i as u32);
-            });
+            ui.list(
+                "l",
+                Rect::new(0.0, 0.0, 300.0, 400.0),
+                100.0,
+                20,
+                |ui, i, r| {
+                    ui.button(
+                        Rect::new(r.x, r.y + 10.0, 100.0, 80.0),
+                        &format!("B{i}"),
+                        ButtonKind::Secondary,
+                        i as u32,
+                    );
+                },
+            );
         }
         fn update(&mut self, a: u32, _: &mut Cx) {
             self.taps.push(a);
@@ -2453,7 +3154,10 @@ mod tests {
         r.pointer(Phase::Move, 200.0, 200.0);
         r.pointer(Phase::Move, 200.0, 0.0);
         r.pointer(Phase::Up, 200.0, 0.0);
-        assert_eq!((r.scroll_offset("l"), r.app.swipes.clone()), (0.0, vec![Dir::Left, Dir::Up]));
+        assert_eq!(
+            (r.scroll_offset("l"), r.app.swipes.clone()),
+            (0.0, vec![Dir::Left, Dir::Up])
+        );
         // Vertical on the same empty space scrolls the list and is not a swipe.
         r.pointer(Phase::Down, 250.0, 300.0);
         r.pointer(Phase::Move, 250.0, 250.0);
@@ -2463,7 +3167,8 @@ mod tests {
     }
 
     #[test]
-    fn a_sideways_drag_that_starts_on_a_button_is_neither_a_swipe_nor_a_tap_once_it_leaves_the_button() {
+    fn a_sideways_drag_that_starts_on_a_button_is_neither_a_swipe_nor_a_tap_once_it_leaves_the_button(
+    ) {
         let mut r = swipe_list();
         r.pointer(Phase::Down, 50.0, 50.0);
         r.pointer(Phase::Move, 150.0, 52.0);
@@ -2505,14 +3210,25 @@ mod tests {
     impl App for Arena {
         type Action = u32;
         fn new(_: &Env) -> Self {
-            Arena { acts: vec![], events: vec![] }
+            Arena {
+                acts: vec![],
+                events: vec![],
+            }
         }
         fn view(&self, ui: &mut Ui<u32>) {
             ui.hit_long(Rect::new(0.0, 0.0, 300.0, 100.0), 1, 101);
-            ui.gesture("under", Rect::new(0.0, 200.0, 300.0, 100.0), Kinds::LONG_PRESS);
+            ui.gesture(
+                "under",
+                Rect::new(0.0, 200.0, 300.0, 100.0),
+                Kinds::LONG_PRESS,
+            );
             ui.hit_long(Rect::new(0.0, 200.0, 150.0, 100.0), 2, 102);
             ui.hit_long(Rect::new(0.0, 320.0, 300.0, 100.0), 3, 103);
-            ui.gesture("over", Rect::new(150.0, 320.0, 150.0, 100.0), Kinds::LONG_PRESS);
+            ui.gesture(
+                "over",
+                Rect::new(150.0, 320.0, 150.0, 100.0),
+                Kinds::LONG_PRESS,
+            );
             ui.gesture("drag_out", Rect::new(0.0, 430.0, 300.0, 140.0), Kinds::DRAG);
             ui.hscroll_area("s", Rect::new(0.0, 440.0, 300.0, 100.0), 600.0, |ui, c| {
                 ui.gesture("drag_in", Rect::new(c.x, c.y, 40.0, 40.0), Kinds::DRAG);
@@ -2543,14 +3259,22 @@ mod tests {
     }
 
     fn medium_haptics<A: App>(r: &mut Runtime<A>) -> usize {
-        r.plugin::<crate::plugin::Haptics>().unwrap().played.iter().filter(|h| **h == Haptic::Medium).count()
+        r.plugin::<crate::plugin::Haptics>()
+            .unwrap()
+            .played
+            .iter()
+            .filter(|h| **h == Haptic::Medium)
+            .count()
     }
 
     #[test]
     fn a_long_press_is_due_at_exactly_down_plus_500_ms_and_fires_once() {
         let mut r = arena();
         r.pointer(Phase::Down, 150.0, 50.0);
-        assert_eq!(r.busy_until, 1501, "hosts tick frames until the frame that polls it");
+        assert_eq!(
+            r.busy_until, 1501,
+            "hosts tick frames until the frame that polls it"
+        );
         r.clock.set(1499);
         r.frame();
         assert!(r.app.acts.is_empty());
@@ -2561,7 +3285,11 @@ mod tests {
         r.clock.set(9000);
         r.frame();
         r.pointer(Phase::Up, 151.0, 50.0);
-        assert_eq!((r.app.acts.clone(), r.long_presses, medium_haptics(&mut r)), (vec![101], 1, 1), "once, no tap, one medium haptic");
+        assert_eq!(
+            (r.app.acts.clone(), r.long_presses, medium_haptics(&mut r)),
+            (vec![101], 1, 1),
+            "once, no tap, one medium haptic"
+        );
     }
 
     #[test]
@@ -2574,7 +3302,11 @@ mod tests {
         r.clock.set(1700);
         r.frame();
         r.pointer(Phase::Up, 150.0, 50.0);
-        assert_eq!((r.app.acts.clone(), r.long_presses), (vec![1], 0), "it ends as the tap an open sequence is");
+        assert_eq!(
+            (r.app.acts.clone(), r.long_presses),
+            (vec![1], 0),
+            "it ends as the tap an open sequence is"
+        );
     }
 
     #[test]
@@ -2592,15 +3324,25 @@ mod tests {
         r.clock.set(2500);
         r.frame();
         r.pointer(Phase::Up, 250.0, 250.0);
-        assert!(matches!(r.app.events.as_slice(), [(id, GestureEvent::LongPress { x, y }), (_, GestureEvent::HoldEnd { .. })] if id == "under" && (*x, *y) == (250.0, 250.0)));
+        assert!(
+            matches!(r.app.events.as_slice(), [(id, GestureEvent::LongPress { x, y }), (_, GestureEvent::HoldEnd { .. })] if id == "under" && (*x, *y) == (250.0, 250.0))
+        );
         // A gesture region registered after a hit_long, on top of it: the region.
         r.clock.set(3000);
         r.pointer(Phase::Down, 200.0, 370.0);
         r.clock.set(3500);
         r.frame();
         r.pointer(Phase::Up, 200.0, 370.0);
-        assert!(matches!(r.app.events.get(2), Some((id, GestureEvent::LongPress { .. })) if id == "over"), "{:?}", r.app.events);
-        assert_eq!(r.app.acts, vec![102], "the hit_long below it did not fire, nor did its tap");
+        assert!(
+            matches!(r.app.events.get(2), Some((id, GestureEvent::LongPress { .. })) if id == "over"),
+            "{:?}",
+            r.app.events
+        );
+        assert_eq!(
+            r.app.acts,
+            vec![102],
+            "the hit_long below it did not fire, nor did its tap"
+        );
         // Beside the region, the hit_long.
         r.clock.set(4000);
         r.pointer(Phase::Down, 50.0, 370.0);
@@ -2618,7 +3360,9 @@ mod tests {
         r.pointer(Phase::Move, 20.0, 440.0);
         r.pointer(Phase::Move, 20.0, 400.0);
         r.pointer(Phase::Up, 20.0, 400.0);
-        assert!(matches!(r.app.events.first(), Some((id, GestureEvent::DragStart { .. })) if id == "drag_in"));
+        assert!(
+            matches!(r.app.events.first(), Some((id, GestureEvent::DragStart { .. })) if id == "drag_in")
+        );
         // Past `drag_in`, still in `s` and inside the bigger `drag_out`: `s` (smaller) scrolls on its axis ...
         r.app.events.clear();
         r.pointer(Phase::Down, 250.0, 500.0);
@@ -2632,19 +3376,28 @@ mod tests {
         r.pointer(Phase::Move, 250.0, 480.0);
         r.pointer(Phase::Move, 250.0, 430.0);
         r.pointer(Phase::Up, 250.0, 430.0);
-        assert!(matches!(r.app.events.first(), Some((id, GestureEvent::DragStart { .. })) if id == "drag_out"), "{:?}", r.app.events);
+        assert!(
+            matches!(r.app.events.first(), Some((id, GestureEvent::DragStart { .. })) if id == "drag_out"),
+            "{:?}",
+            r.app.events
+        );
     }
 
     #[test]
     fn a_grab_region_claims_at_touch_down_and_a_long_press_candidate_dies_with_the_drag() {
         let mut r = arena();
         r.pointer(Phase::Down, 20.0, 580.0);
-        assert!(matches!(r.app.events.as_slice(), [(id, GestureEvent::DragStart { .. })] if id == "grab"));
+        assert!(
+            matches!(r.app.events.as_slice(), [(id, GestureEvent::DragStart { .. })] if id == "grab")
+        );
         r.clock.set(2000);
         r.frame();
         r.pointer(Phase::Up, 20.0, 580.0);
         assert_eq!(r.long_presses, 0);
-        assert!(matches!(r.app.events.last(), Some((_, GestureEvent::DragEnd { .. }))));
+        assert!(matches!(
+            r.app.events.last(),
+            Some((_, GestureEvent::DragEnd { .. }))
+        ));
     }
 
     #[test]
@@ -2654,7 +3407,18 @@ mod tests {
         r.clock.set(1500);
         r.frame();
         r.pointer(Phase::Down, 150.0, 50.0); // the host lost the Up
-        let kinds: Vec<&str> = r.app.events.iter().map(|(_, e)| if matches!(e, GestureEvent::LongPress { .. }) { "press" } else { "end" }).collect();
+        let kinds: Vec<&str> = r
+            .app
+            .events
+            .iter()
+            .map(|(_, e)| {
+                if matches!(e, GestureEvent::LongPress { .. }) {
+                    "press"
+                } else {
+                    "end"
+                }
+            })
+            .collect();
         assert_eq!(kinds, ["press", "end"]);
         r.pointer(Phase::Up, 150.0, 50.0);
         assert_eq!(r.app.acts, vec![1], "the new touch is its own tap");
@@ -2664,11 +3428,25 @@ mod tests {
     fn describe_lists_the_long_press_actions_and_the_gesture_regions() {
         let mut r = arena();
         let d: serde_json::Value = serde_json::from_str(&r.describe()).unwrap();
-        let via: Vec<&str> = d["actions"].as_array().unwrap().iter().filter(|a| a["via"] == "long_press").map(|a| a["id"].as_str().unwrap()).collect();
+        let via: Vec<&str> = d["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|a| a["via"] == "long_press")
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
         assert_eq!(via, ["A:101", "A:102", "A:103"]);
-        let ids: Vec<&str> = d["gestures"].as_array().unwrap().iter().map(|g| g["id"].as_str().unwrap()).collect();
+        let ids: Vec<&str> = d["gestures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["id"].as_str().unwrap())
+            .collect();
         assert_eq!(ids, ["under", "over", "drag_out", "drag_in", "grab"]);
-        assert_eq!(d["gestures"][4]["kinds"], serde_json::json!(["drag", "grab"]));
+        assert_eq!(
+            d["gestures"][4]["kinds"],
+            serde_json::json!(["drag", "grab"])
+        );
         let bad: serde_json::Value = serde_json::from_str(&r.perform("A:101")).unwrap();
         assert_eq!(bad["ok"], true, "a long action is available to `do`");
     }
