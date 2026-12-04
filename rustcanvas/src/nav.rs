@@ -2,13 +2,17 @@
 //! type): push / pop / replace screens in `App::update`, draw them with `Nav::show` in `App::view`.
 //! A transition is a pure function of the Rust clock (`Ui::now - start`), so tests and agents
 //! fast-forward it like any animation, and what is tappable always matches what is drawn.
+//! The swipe back is the same picture driven by a finger: `Nav::drag` while it moves, `drag_end` when it lifts.
 use crate::anim::{ease_out, lerp, progress};
 use crate::app::Cx;
+use crate::gesture::BackDrag;
 use crate::theme::with_alpha;
 use crate::ui::Ui;
 
 /// Length of a push, pop or replace transition.
 pub const NAV_MS: f32 = 280.0;
+/// The shortest a pop or spring back takes, however fast the finger was.
+const MIN_MS: f32 = 80.0;
 /// How far the screen underneath slides while the top one covers or uncovers it (fraction of the width).
 const PARALLAX: f32 = 0.3;
 /// Opacity of the dimming veil over the lower screen at its darkest.
@@ -19,6 +23,8 @@ enum Kind {
     Push,
     Pop,
     Replace,
+    /// A back drag let go too early: the top screen springs back to the right place (the stack is unchanged).
+    Cancel,
 }
 
 #[derive(Clone, Debug)]
@@ -27,6 +33,24 @@ struct Transition<S> {
     /// The screen that is on its way out (for a pop: the one that was popped).
     leaving: S,
     start: u64,
+    /// Where it starts, as a fraction of the way: 0 for a push, a pop or a replace, the drag's progress
+    /// for a pop that finishes a swipe back (heading to 1) or a spring back (heading to 0).
+    from: f32,
+    ms: f32,
+}
+
+/// A swipe back in progress: the top screen is `base + p` of the width to the right of rest.
+#[derive(Clone, Copy, Debug)]
+struct Dragging {
+    /// Where the top screen already was when the finger grabbed it (a spring back still on its way).
+    base: f32,
+    p: f32,
+}
+
+impl Dragging {
+    fn shown(&self) -> f32 {
+        (self.base + self.p).clamp(0.0, 1.0)
+    }
 }
 
 /// A stack of screens, never empty. The last one is on top.
@@ -34,11 +58,12 @@ struct Transition<S> {
 pub struct Nav<S> {
     stack: Vec<S>,
     last: Option<Transition<S>>,
+    drag: Option<Dragging>,
 }
 
 impl<S: Clone> Nav<S> {
     pub fn new(root: S) -> Self {
-        Nav { stack: vec![root], last: None }
+        Nav { stack: vec![root], last: None, drag: None }
     }
 
     /// The screen the user is on (or heading to, mid-transition).
@@ -60,26 +85,64 @@ impl<S: Clone> Nav<S> {
         self.stack.len() > 1
     }
 
-    fn go(&mut self, kind: Kind, leaving: S, cx: &mut Cx) {
-        self.last = Some(Transition { kind, leaving, start: cx.now });
-        cx.animate(NAV_MS);
+    fn go(&mut self, kind: Kind, leaving: S, from: f32, ms: f32, cx: &mut Cx) {
+        self.last = Some(Transition { kind, leaving, start: cx.now, from, ms });
+        cx.animate(ms);
+    }
+
+    /// The transition if it is still running at `now`.
+    fn running(&self, now: u64) -> Option<&Transition<S>> {
+        self.last.as_ref().filter(|t| progress(now, t.start, t.ms) < 1.0)
+    }
+
+    /// How far to the right of rest the top screen is, as a fraction of the width, while a finger holds
+    /// it or it springs back (None: it is at rest, or another transition is running).
+    fn pulled(&self, now: u64) -> Option<f32> {
+        if let Some(d) = &self.drag {
+            return Some(d.shown());
+        }
+        self.running(now).filter(|t| t.kind == Kind::Cancel).map(|t| lerp(t.from, 0.0, ease_out(progress(now, t.start, t.ms))))
+    }
+
+    /// Ends the drag or spring back in progress and says where the top screen was (0 if at rest).
+    fn take_pulled(&mut self, now: u64) -> f32 {
+        let from = self.pulled(now).unwrap_or(0.0);
+        self.drag = None;
+        from
     }
 
     /// Opens `screen` on top, sliding in from the right.
     pub fn push(&mut self, screen: S, cx: &mut Cx) {
         let leaving = self.top().clone();
+        self.drag = None;
         self.stack.push(screen);
-        self.go(Kind::Push, leaving, cx);
+        self.go(Kind::Push, leaving, 0.0, NAV_MS, cx);
     }
 
-    /// Goes back one screen, sliding the top one out to the right. False (and nothing happens) at the root.
+    /// Goes back one screen, sliding the top one out to the right (from where a swipe back or a spring
+    /// back has it, if one is in progress). False (and nothing happens) at the root.
     pub fn pop(&mut self, cx: &mut Cx) -> bool {
         if !self.can_pop() {
             return false;
         }
-        let leaving = self.stack.pop().expect("checked above");
-        self.go(Kind::Pop, leaving, cx);
+        let from = self.take_pulled(cx.now);
+        self.finish_pop(from, 0.0, cx);
         true
+    }
+
+    /// Pops the top screen from `from` of the way out, at speed `v` (fractions of the width per ms).
+    fn finish_pop(&mut self, from: f32, v: f32, cx: &mut Cx) {
+        let leaving = self.stack.pop().expect("checked by the caller");
+        let ms = Self::finish_ms(1.0 - from, v);
+        self.go(Kind::Pop, leaving, from, ms, cx);
+    }
+
+    /// How long covering `left` of the width takes: the whole transition for the whole way, less for a
+    /// part, and no longer than the finger's own speed `v` (fractions of the width per ms, toward the goal) implies.
+    fn finish_ms(left: f32, v: f32) -> f32 {
+        let by_distance = left * NAV_MS;
+        let ms = if v > 0.0 { by_distance.min(left / v) } else { by_distance };
+        ms.max(MIN_MS).min(NAV_MS)
     }
 
     /// Goes back to the root screen in one pop transition.
@@ -87,32 +150,82 @@ impl<S: Clone> Nav<S> {
         if !self.can_pop() {
             return false;
         }
+        let from = self.take_pulled(cx.now);
         let leaving = self.top().clone();
         self.stack.truncate(1);
-        self.go(Kind::Pop, leaving, cx);
+        self.go(Kind::Pop, leaving, from, Self::finish_ms(1.0 - from, 0.0), cx);
         true
     }
 
     /// Swaps the top screen for `screen` with a cross-fade (the stack keeps its depth).
     pub fn replace(&mut self, screen: S, cx: &mut Cx) {
+        self.drag = None;
         let leaving = std::mem::replace(self.stack.last_mut().expect("a Nav is never empty"), screen);
-        self.go(Kind::Replace, leaving, cx);
+        self.go(Kind::Replace, leaving, 0.0, NAV_MS, cx);
+    }
+
+    /// A finger drags the top screen to the right: `p` is how far it has gone since the drag began, as a
+    /// fraction of the width (0..1). The screen underneath is uncovered as it goes. Call it on every
+    /// `BackDrag::Update`. If the top screen was still springing back from an earlier drag, the finger takes it
+    /// where it is. False (and nothing moves) at the root, or while a push, pop or replace is still running.
+    pub fn drag(&mut self, p: f32, cx: &mut Cx) -> bool {
+        if !self.can_pop() {
+            return false;
+        }
+        if self.drag.is_none() {
+            if self.running(cx.now).is_some_and(|t| t.kind != Kind::Cancel) {
+                return false;
+            }
+            let base = self.pulled(cx.now).unwrap_or(0.0);
+            self.last = None;
+            self.drag = Some(Dragging { base, p: 0.0 });
+        }
+        if let Some(d) = self.drag.as_mut() {
+            d.p = p.clamp(0.0, 1.0);
+        }
+        true
+    }
+
+    /// The finger lifted. `commit` pops the screen from where it is, `!commit` springs it back; `v` is the
+    /// finger's speed in widths per ms, positive to the right, and shortens the rest of the way. Both
+    /// run on the Rust clock from this moment, so the end state is the same at any frame rate. A commit
+    /// without a `drag` (it was refused) is a plain `pop`. False when nothing happened.
+    pub fn drag_end(&mut self, commit: bool, v: f32, cx: &mut Cx) -> bool {
+        let Some(d) = self.drag.take() else {
+            return commit && self.pop(cx);
+        };
+        let from = d.shown();
+        if commit && self.can_pop() {
+            self.finish_pop(from, v, cx);
+        } else if from > 0.0 {
+            let leaving = self.top().clone();
+            self.go(Kind::Cancel, leaving, from, Self::finish_ms(from, -v), cx);
+        }
+        true
+    }
+
+    /// `App::back_drag` in one line: the three events of a swipe back, forwarded to `drag` / `drag_end`.
+    pub fn back_drag(&mut self, event: BackDrag, cx: &mut Cx) -> bool {
+        match event {
+            BackDrag::Update(p) => self.drag(p, cx),
+            BackDrag::Commit { v } => self.drag_end(true, v, cx),
+            BackDrag::Cancel { v } => self.drag_end(false, v, cx),
+        }
+    }
+
+    /// True while a finger holds the top screen (between the first `drag` and `drag_end`).
+    pub fn is_dragging(&self) -> bool {
+        self.drag.is_some()
     }
 
     /// Draws the screens. Settled: just the top one, through `draw`. Mid-transition: the screen on
     /// its way out (drawn only, not tappable) and the top one, both moved to where the transition is
     /// now. The top screen's taps, accessibility nodes and fields move with its pixels; the screen
     /// on its way out has none. Give each screen its own scroll-area ids and text-field ids.
+    /// A swipe back (and the spring back after it) draws the top screen over the one underneath, at the
+    /// finger; the top screen stays live, the one it uncovers is only drawn.
     pub fn show<A: Clone + PartialEq>(&self, ui: &mut Ui<A>, mut draw: impl FnMut(&mut Ui<A>, &S)) {
-        let Some(t) = self.last.as_ref().filter(|t| progress(ui.now, t.start, NAV_MS) < 1.0) else {
-            draw(ui, self.top());
-            return;
-        };
-        ui.animate_until(t.start + NAV_MS.ceil() as u64);
-        let p = ease_out(progress(ui.now, t.start, NAV_MS));
         let (view, bg) = (ui.viewport, ui.theme.bg);
-        let (top, gone) = (self.top(), &t.leaving);
-        // The screen on its way out is drawn but inert; the top one stays live.
         let mut part = |ui: &mut Ui<A>, screen: &S, live: bool, backdrop: bool, dx: f32, alpha: f32| {
             let m = ui.snapshot();
             if backdrop {
@@ -130,6 +243,24 @@ impl<S: Clone> Nav<S> {
             }
         };
         let (w, veil) = (view.w, |ui: &mut Ui<A>, dim: f32| ui.fill(view, 0.0, with_alpha(0xFF000000, VEIL * dim)));
+        let now = ui.now;
+        let running = self.running(now);
+        if let (Some(q), [.., below, top]) = (self.pulled(now), self.stack.as_slice()) {
+            if let Some(t) = running.filter(|_| self.drag.is_none()) {
+                ui.animate_until(t.start + t.ms.ceil() as u64);
+            }
+            part(ui, below, false, false, -w * PARALLAX * (1.0 - q), 1.0);
+            veil(ui, 1.0 - q);
+            part(ui, top, true, true, w * q, 1.0);
+            return;
+        }
+        let Some(t) = running else {
+            draw(ui, self.top());
+            return;
+        };
+        ui.animate_until(t.start + t.ms.ceil() as u64);
+        let p = ease_out(progress(now, t.start, t.ms));
+        let (top, gone) = (self.top(), &t.leaving);
         match t.kind {
             Kind::Push => {
                 part(ui, gone, false, false, -w * PARALLAX * p, 1.0);
@@ -137,6 +268,7 @@ impl<S: Clone> Nav<S> {
                 part(ui, top, true, true, lerp(w, 0.0, p), 1.0);
             }
             Kind::Pop => {
+                let p = lerp(t.from, 1.0, p);
                 part(ui, top, true, false, -w * PARALLAX * (1.0 - p), 1.0);
                 veil(ui, 1.0 - p);
                 part(ui, gone, false, true, w * p, 1.0);
@@ -145,6 +277,7 @@ impl<S: Clone> Nav<S> {
                 part(ui, gone, false, false, 0.0, 1.0 - p);
                 part(ui, top, true, false, 0.0, p);
             }
+            Kind::Cancel => unreachable!("a spring back is drawn through `pulled`"),
         }
     }
 }

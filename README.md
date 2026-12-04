@@ -390,8 +390,21 @@ Back is an ordinary action with a stable id: override `App::back` to return it (
 and `do Back` works. `describe()` then lists `"back": "Back"`, `do Back` is allowed even without a button on screen, and
 the reflex command `back` is the system back press. Hosts forward the system back through `UiApp::back()` (false = nothing
 to go back to; the host lets the system handle it) and `HostStatus.back`: the Android back press (`BackHandler`, enabled
-only while Rust can go back) and the iOS edge swipe from the left (a pan that must start within 24 pt of the left edge and calls `back()` once it is
-released after moving more than 60 pt right) do exactly what the Back button does. The swipe pops with the normal slide; it does not yet follow the finger.
+only while Rust can go back) and the swipe from the left edge, which Rust recognizes itself (below), do what the Back button does.
+`examples/counter` pushes a Details screen from Settings.
+
+**Swipe back (finger-following).** A touch that goes down within 24 pt of the left screen edge (`EDGE_BACK_W`) while `App::back()` is `Some`
+claims the sequence on its first move past the slop that is mostly rightward (a mostly vertical first move leaves the touch to scroll as before;
+a tap on an edge button, a long press and a second finger for a pinch work as before). The runtime then calls `App::back_drag(BackDrag::Update(p))`
+on every move (`p` = finger travel right of where it began, as a fraction of the view width), then `Commit { v }` or `Cancel { v }` on release
+(`v` = release speed in widths per ms). An app that draws a `Nav` forwards it in one line, `fn back_drag(&mut self, e: BackDrag, cx: &mut Cx) -> bool { self.nav.back_drag(e, cx) }`:
+`Nav::drag(p, cx)` draws the top screen at `p` of the width with the lower one uncovered under it, `Nav::drag_end(commit, v, cx)` pops (or
+springs back) from where it is, as a pure function of the Rust clock, so the end state is the same at 30, 60 or 120 fps. It commits when the
+progress projected 150 ms ahead at the release speed reaches half the width. A finger that lands on a spring back still on its way takes it where
+it is. `Nav::pop` called while a drag is in progress also continues from the finger. An app that does not override `back_drag` keeps the old
+behaviour: nothing follows the finger and a release after more than 60 pt runs `back()`. Android's system back press (`BackHandler`) is still an instant `back()`;
+predictive back is not done.
+
 `examples/counter` pushes a Details screen from Settings.
 
 ## Performance vs native
@@ -475,7 +488,7 @@ Ordered by how much each helps "agent builds, human verifies the result".
    `App::fonts()` instead of a second bundled copy, and the bench host generator copying the fonts (it copies only `src/`).
 2. Selectable text: opt-in selectable paragraphs / labels, highlight, Copy / Select All bubble, agent `select` and copy through the clipboard plugin are done (see Text); long press to start, hold-and-drag and handles are done too; text-field selection (caret, range, Cut / Copy / Paste / Select All, runtime-owned paste) is done (see Text input); left: autoscroll at the edges, a drop handle for the plain caret, marked-text underline. Paragraph-level accessibility elements and
    announcements are done (see Accessibility).
-3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); left: a finger-following swipe back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); pinch / rotate (`Kinds::PINCH`, `Runtime::touch`, the hosts send every finger) is done (see Gesture arena); left: scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `RustCanvasPluginKit`, `rustcanvas-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `rustcanvas plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`RustCanvasPluginKit`, `rustcanvas-plugin-kit`) and the `rustcanvas` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
+3. Navigation: done for the stack with slide / fade transitions and system back (see Navigation); the finger-following swipe back from the left edge is done too (`App::back_drag`, `Nav::drag`); left: Android predictive back, shared-element transitions, deep links. Gestures: long press and drag / grab regions are done (see Gesture arena); pinch / rotate (`Kinds::PINCH`, `Runtime::touch`, the hosts send every finger) is done (see Gesture arena); left: scroll chaining. System APIs via plugins: the Rust core, headless transport, host glue (`host!` calls, `RustCanvasPluginKit`, `rustcanvas-plugin-kit`), startup handshake with error screen and the built-in native halves are done (see Plugins); the `rustcanvas plugin` CLI and third-party packaging are done (see docs/plugins.md); left: publishing the kit (`RustCanvasPluginKit`, `rustcanvas-plugin-kit`) and the `rustcanvas` crate, whose public URLs and coordinates in the plugin template are placeholders until then.
 4. A native-widget escape hatch for things Rust should not draw (maps, video, payments): the headless model (`ui.native`,
    slots in the frame, `Role::Native`, `natives` in `describe`, scroll / navigation / overdraw rules, placeholder PNG) and
    the widget channel (`native.*` calls and events, `Plugin::widgets()`, the destroy timer, the widget fake, the error screen)
