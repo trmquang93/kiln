@@ -5,6 +5,8 @@
 # the app's `fn plugins()`. Run after the names are filled in.
 #   add-plugin-kit.sh <rustcanvas-repo> <project-dir> <AppName> <bundle.id> <crate>
 # Used by scaffold.sh (--ui canvas) and bench/scripts/make-rustcanvas-host.sh. Skips the platform whose folder is missing.
+# In-place sed that works with both BSD (macOS) and GNU (Linux) sed: `sed -i ''` is BSD-only. Last argument is the file.
+sedi() { local f="${!#}" t; t="$(mktemp)" && sed "${@:1:$#-1}" "$f" > "$t" && cat "$t" > "$f"; local rc=$?; rm -f "$t"; return $rc; }
 set -euo pipefail
 RUSTCANVAS="$1"; DEST="$2"; NAME="$3"; BUNDLE="$4"; CRATE="$5"
 
@@ -35,7 +37,7 @@ if [ -d "$DEST/android" ]; then
   rsync -a --exclude build "$RUSTCANVAS/hosts/android/rustcanvas-plugin-kit/" "$DEST/android/rustcanvas-plugin-kit/"
   grep -q rustcanvas-plugin-kit "$DEST/android/settings.gradle.kts" || printf 'include(":rustcanvas-plugin-kit")\n' >> "$DEST/android/settings.gradle.kts"
   grep -q rustcanvas-plugin-kit "$DEST/android/app/build.gradle.kts" \
-    || sed -i '' 's|^dependencies {|dependencies {\n    implementation(project(":rustcanvas-plugin-kit"))|' "$DEST/android/app/build.gradle.kts"
+    || sedi 's|^dependencies {|dependencies {\n    implementation(project(":rustcanvas-plugin-kit"))|' "$DEST/android/app/build.gradle.kts"
   KOTLIN="$DEST/android/app/src/main/kotlin/${BUNDLE//.//}/RustCanvasPlugins.kt"
 fi
 # The registration point `rustcanvas plugin add` appends `.with(..)` lines above (only for an app whose lib.rs has the App impl).

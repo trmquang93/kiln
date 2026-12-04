@@ -14,6 +14,8 @@
 set -euo pipefail
 
 die() { echo "error: $*" >&2; exit 1; }
+# In-place sed that works with both BSD (macOS) and GNU (Linux) sed: `sed -i ''` is BSD-only. Last argument is the file.
+sedi() { local f="${!#}" t; t="$(mktemp)" && sed "${@:1:$#-1}" "$f" > "$t" && cat "$t" > "$f"; local rc=$?; rm -f "$t"; return $rc; }
 usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 NAME=""; BUNDLE=""; CRATE=""; DEST=""; IOS=1; ANDROID=1; UI=native
@@ -66,8 +68,9 @@ if [ "$UI" = canvas ]; then
   cp "$C/tests/flows.rs" "$DEST/__CRATE__/tests/flows.rs"
   # font for the headless `screenshot` (a project resource: swap in your own .ttf/.otf)
   mkdir -p "$DEST/__CRATE__/assets" && cp -R "$C/assets/fonts" "$DEST/__CRATE__/assets/fonts"
-  sed -i '' -e 's/counter::/__CRATE__::/g' -e 's/counter-reflex/reflex/g' -e 's/-p counter --bin //g' \
-    "$DEST/__CRATE__/src/bin/reflex.rs" "$DEST/__CRATE__/tests/flows.rs"
+  for f in "$DEST/__CRATE__/src/bin/reflex.rs" "$DEST/__CRATE__/tests/flows.rs"; do
+    sedi -e 's/counter::/__CRATE__::/g' -e 's/counter-reflex/reflex/g' -e 's/-p counter --bin //g' "$f"
+  done
   cat > "$DEST/__CRATE__/Cargo.toml" <<EOF
 [package]
 name = "__CRATE__"
@@ -123,7 +126,7 @@ fi
 
 # 2) Contents
 grep -rIl '__[A-Z_]*__' "$DEST" 2>/dev/null | while read -r f; do
-  sed -i '' -e "s/__APP_NAME__/$NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$f"
+  sedi -e "s/__APP_NAME__/$NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$f"
 done
 
 # 3) Names (deepest first)
