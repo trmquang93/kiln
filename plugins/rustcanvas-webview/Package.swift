@@ -7,7 +7,7 @@ let package = Package(
     name: "RustCanvasWebview",
     platforms: [.iOS(.v15), .macOS(.v13)],
     products: [.library(name: "RustCanvasWebview", targets: ["RustCanvasWebview"])],
-    dependencies: [.package(url: "https://github.com/rustcanvas-rs/RustCanvasPluginKit.git", from: "0.1.0")],
+    dependencies: [.package(url: "https://github.com/trmquang93/RustCanvasPluginKit.git", from: "0.1.0")],
     targets: [
         .target(
             name: "RustCanvasWebview",

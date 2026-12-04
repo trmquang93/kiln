@@ -33,14 +33,15 @@ pub const OLD_PLACEHOLDER_OWNER: &str = "rustcanvas-rs";
 #[cfg(test)]
 pub const RUSTCANVAS_OWNER: &str = "trmquang93";
 
-/// The Swift half takes RustCanvasPluginKit from here. It is the rustcanvas repository itself, not a separate
-/// `RustCanvasPluginKit` repository: the kit lives in the monorepo at `hosts/ios/RustCanvasPluginKit`, so `git push`ing it as its
-/// own repository would fork the source of truth. SwiftPM takes the package from a tag of this URL, whose checkout
-/// holds `Package.swift` at the root (a `RustCanvasPluginKit` split repository is the alternative if a root manifest is
-/// preferred). SwiftPM names a package by the last part of the URL: it must end in `rustcanvas`, and the plugin's
-/// `Package.swift` depends on the product `RustCanvasPluginKit` by that package name. Inside an app the app's own copy
-/// (`ios/RustCanvasPluginKit`, `android/rustcanvas-plugin-kit`) replaces both, so this URL never has to be reached there.
-pub const KIT_SWIFT_URL: &str = "https://github.com/trmquang93/rustcanvas.git";
+/// The Swift half takes RustCanvasPluginKit from here: a split repository holding the kit (`hosts/ios/RustCanvasPluginKit` of
+/// the monorepo, with its `Package.swift` at the root), tagged with the kit's version. SwiftPM names a package by the last
+/// part of the URL, and a local package by its folder name, so the URL must end in `RustCanvasPluginKit`: only then does the
+/// app's own copy (`ios/RustCanvasPluginKit`) replace it, and the plugin's `Package.swift` depends on the product
+/// `RustCanvasPluginKit` by that package name. (The monorepo URL `.../rustcanvas.git` has identity `rustcanvas`, so an app's
+/// copy could not override it: `xcodebuild` failed with "unknown package 'RustCanvasPluginKit'".) The repository has to be
+/// created and kept in step by the maintainer. Inside an app the app's own copy (`ios/RustCanvasPluginKit`,
+/// `android/rustcanvas-plugin-kit`) replaces both coordinates, so this URL never has to be reached there.
+pub const KIT_SWIFT_URL: &str = "https://github.com/trmquang93/RustCanvasPluginKit.git";
 
 /// The Maven coordinate of the Android half, owned by `github.com/trmquang93`: group `io.github.trmquang93` (the namespace
 /// Maven Central gives a GitHub account), artifact `rustcanvas-plugin-kit`. The kit's Kotlin package,
@@ -106,7 +107,7 @@ pub fn placeholder_owner(s: &str) -> Option<&'static str> {
 }
 
 pub const USAGE: &str = "\
-rustcanvas plugin new <name> --owner USER [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--rustcanvas DIR]
+rustcanvas plugin new <name> --owner USER [--widget KIND] [--dest DIR] [--group com.acme] [--no-ios] [--no-android] [--rustcanvas DIR]
 rustcanvas plugin add <path|crate[@version]|git-url> [--yes] [--no-permissions] [--rev REF] [--project DIR]
 rustcanvas plugin list [--project DIR]
 rustcanvas plugin check [--project DIR | --dir PLUGIN_DIR]
@@ -114,6 +115,8 @@ rustcanvas plugin publish [--bump patch|minor|major|X.Y.Z] [--maven central|gith
 
   A plugin is one Rust crate plus an optional Swift package and Gradle module that share one version. See docs/plugins.md.
   new      scaffold a plugin (rustcanvas-plugin.toml, src/lib.rs with a fake native half, Package.swift + ios/, android/, CI, README).
+           --widget <kind> makes it a native-widget plugin: a Rust builder + event parse + `Plugin::widgets()`, a `[[widget]]` entry,
+           and a view in Swift and Kotlin behind `makeWidget(kind, id, emit)`
            --owner <github user or org> is required: it is the repository the Swift package is fetched from by tag
   add      wire a plugin into the app: Cargo dependency, SwiftPM package, Gradle module, Info.plist keys and Android
            permissions (printed first; merged with --yes or after a y/N answer on a terminal), the `.with(..)` line under
@@ -296,11 +299,11 @@ mod tests {
         }
         assert_eq!(
             KIT_SWIFT_URL,
-            format!("https://github.com/{RUSTCANVAS_OWNER}/rustcanvas.git"),
-            "the kit's Swift package is fetched from the rustcanvas repository"
+            format!("https://github.com/{RUSTCANVAS_OWNER}/RustCanvasPluginKit.git"),
+            "the kit's Swift package is fetched from the RustCanvasPluginKit repository"
         );
         assert!(
-            KIT_SWIFT_URL.ends_with("/rustcanvas.git"),
+            KIT_SWIFT_URL.ends_with("/RustCanvasPluginKit.git"),
             "SwiftPM names the package after the URL: an app-side identity override has to match it"
         );
         assert_eq!(KIT_MAVEN, format!("io.github.trmquang93:rustcanvas-plugin-kit"));

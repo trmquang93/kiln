@@ -449,6 +449,27 @@ pub fn check_plugin(dir: &Path) -> Report {
             "keep `const API` and rustcanvas-plugin.toml `api` equal",
         );
     }
+    let declares = rust.contains("fn widgets(");
+    if declares || !m.widgets.is_empty() {
+        r.add(
+            "widget.manifest",
+            declares == !m.widgets.is_empty(),
+            match (declares, m.widgets.is_empty()) {
+                (true, false) => format!("the manifest lists the widget kinds {:?}", m.widgets),
+                (true, true) => "src/ declares widgets() but the manifest has no [[widget]]".to_string(),
+                _ => format!("the manifest lists widget kinds {:?} but src/ has no widgets()", m.widgets),
+            },
+            "keep `[[widget]] kind` entries in rustcanvas-plugin.toml and `Plugin::widgets()` in step",
+        );
+        for kind in &m.widgets {
+            r.add(
+                &format!("widget.{kind}.rust"),
+                declares && rust.contains(&format!("\"{kind}\"")),
+                format!("src/ provides the kind \"{kind}\" in widgets()"),
+                "return the kind from `Plugin::widgets()` and use it as `Widget::KIND`",
+            );
+        }
+    }
     if let Some(i) = &m.ios {
         let pkg = std::fs::read_to_string(dir.join("Package.swift")).unwrap_or_default();
         r.add(
@@ -469,6 +490,16 @@ pub fn check_plugin(dir: &Path) -> Report {
             format!("ios/ declares class {}", i.class),
             "declare the class named by ios.class in ios/Sources",
         );
+        if let Some(t) = &hit {
+            for kind in &m.widgets {
+                r.add(
+                    &format!("widget.{kind}.ios"),
+                    t.contains("RustCanvasWidgetProvider") && t.contains(&format!("\"{kind}\"")),
+                    format!("{} is a RustCanvasWidgetProvider whose makeWidget answers \"{kind}\"", i.class),
+                    "conform the Swift class to RustCanvasWidgetProvider and return a widget for the kind in makeWidget(kind:id:emit:)",
+                );
+            }
+        }
         if let Some(t) = hit {
             r.add(
                 "ios.ns",
@@ -526,6 +557,16 @@ pub fn check_plugin(dir: &Path) -> Report {
             format!("{} declares class {simple}", a.module),
             "declare the class named by android.class",
         );
+        if let Some(t) = &hit {
+            for kind in &m.widgets {
+                r.add(
+                    &format!("widget.{kind}.android"),
+                    t.contains("RustCanvasWidgetProvider") && t.contains(&format!("\"{kind}\"")),
+                    format!("{simple} is a RustCanvasWidgetProvider whose makeWidget answers \"{kind}\""),
+                    "implement RustCanvasWidgetProvider on the Kotlin class and return a widget for the kind in makeWidget(..)",
+                );
+            }
+        }
         if let Some(t) = hit {
             r.add(
                 "android.ns",

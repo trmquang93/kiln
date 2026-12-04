@@ -98,7 +98,7 @@ fn valid_group(g: &str) -> bool {
 pub fn run(tokens: &[String]) -> Result<Done, Fail> {
     let a = Args::parse(
         tokens,
-        &["dest", "group", "rustcanvas", "owner"],
+        &["dest", "group", "rustcanvas", "owner", "widget"],
         &["no-ios", "no-android"],
     )?;
     let [name] = a.pos.as_slice() else {
@@ -129,7 +129,16 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
             "--owner '{owner}' looks like a placeholder ({bad}); use your real GitHub user or organisation"
         )));
     }
+    let widget = match a.value("widget") {
+        Some(kind) => Some(widget_names(kind, &n)?),
+        None => None,
+    };
     let (ios, android) = (!a.flag("no-ios"), !a.flag("no-android"));
+    if widget.is_some() && !ios && !android {
+        return Err(Fail::usage(
+            "--widget needs a native half to hold the view: drop --no-ios or --no-android",
+        ));
+    }
     let dest = PathBuf::from(
         a.value("dest")
             .map(String::from)
@@ -180,10 +189,24 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         ("__KIT_MAVEN__", KIT_MAVEN.to_string()),
         ("__KIT_VERSION__", KIT_VERSION.to_string()),
     ];
+    let mut vars = vars;
+    if let Some(w) = &widget {
+        vars.push(("__KIND__", w.kind.clone()));
+        vars.push(("__WIDGET__", w.type_name.clone()));
+    }
     let template = root.join("skills/rustcanvas/templates/plugin");
     let mut files = 0;
     render(&template, &dest, "", &vars, ios, android, &mut files)?;
+    if widget.is_some() {
+        // the widget template holds only what differs from a plain plugin: it is rendered over it
+        let overlay = root.join("skills/rustcanvas/templates/plugin-widget");
+        let mut extra = 0;
+        render(&overlay, &dest, "", &vars, ios, android, &mut extra)?;
+    }
     let mut manifest = std::fs::read_to_string(dest.join("rustcanvas-plugin.toml"))?;
+    if let Some(w) = &widget {
+        manifest = add_widget(&manifest, &w.kind);
+    }
     manifest = strip_section(&manifest, "[ios]", !ios);
     manifest = strip_section(&manifest, "[android]", !android);
     std::fs::write(dest.join("rustcanvas-plugin.toml"), manifest)?;
@@ -207,12 +230,56 @@ pub fn run(tokens: &[String]) -> Result<Done, Fail> {
         human: human.join("\n"),
         json: json!({
             "dir": dest, "name": n.crate_name, "ns": n.ns, "crate_ident": n.crate_ident, "version": "0.1.0",
+            "widget": widget.as_ref().map(|w| json!({ "kind": w.kind, "type": w.type_name })),
             "ios": ios.then_some(&n.swift_pkg), "android": android.then(|| format!("{group}:{}", n.artifact)),
             "files": files, "gradle_wrapper": wrapper, "rustcanvas": root, "owner": owner,
             "repository": format!("https://github.com/{owner}/{}", n.crate_name),
             "kit": { "url": KIT_SWIFT_URL, "maven": KIT_MAVEN, "version": KIT_VERSION, "unpublished": kit.clone() },
         }),
     })
+}
+
+/// The view kind of `--widget map` and the Rust type of its builder.
+#[derive(Debug, PartialEq)]
+pub struct WidgetNames {
+    pub kind: String,
+    pub type_name: String,
+}
+
+/// `map`, `video_player`, `VideoPlayer` -> kind `video_player`, builder `VideoPlayer`. The builder may not share the
+/// plugin type's name (`rustcanvas plugin new video --widget video` would have two `Video`): it becomes `VideoView`.
+pub fn widget_names(kind: &str, plugin: &Names) -> Result<WidgetNames, Fail> {
+    let ok = kind.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && kind
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !ok {
+        return Err(Fail::usage(format!(
+            "invalid --widget kind '{kind}': use letters, digits, '-' or '_', starting with a letter"
+        )));
+    }
+    let kind = snake(kind);
+    let mut type_name: String = kind
+        .split('_')
+        .filter(|w| !w.is_empty())
+        .map(|w| w[..1].to_ascii_uppercase() + &w[1..])
+        .collect();
+    if type_name == plugin.type_name {
+        type_name.push_str("View");
+    }
+    Ok(WidgetNames { kind, type_name })
+}
+
+const WIDGET_ENTRY: &str = "[[widget]]\nkind = \"__KIND__\"                       # the view kind of the Rust builder; `makeWidget(kind, ..)` answers it in Swift and Kotlin\n";
+
+/// Adds the `[[widget]]` entry above the `[ios]` / `[android]` tables (an array of tables may sit anywhere).
+fn add_widget(manifest: &str, kind: &str) -> String {
+    let entry = WIDGET_ENTRY.replace("__KIND__", kind);
+    let at = ["\n[ios]", "\n[android]"].iter().filter_map(|h| manifest.find(h)).min();
+    match at {
+        Some(i) => format!("{}\n\n{entry}\n{}", manifest[..i].trim_end(), manifest[i + 1..].trim_start_matches('\n')),
+        None => format!("{}\n\n{entry}", manifest.trim_end()),
+    }
 }
 
 /// Copies the template tree into `dest`, replacing placeholders in names and text.
@@ -335,6 +402,28 @@ mod tests {
         );
         assert_eq!(names("MySensor").unwrap().ns, "my_sensor");
         assert!(names("clipboard").is_err() && names("1x").is_err() && names("a b").is_err());
+    }
+
+    #[test]
+    fn derives_the_widget_names_and_avoids_the_plugin_type() {
+        let p = names("maps").unwrap();
+        let w = widget_names("map", &p).unwrap();
+        assert_eq!((w.kind.as_str(), w.type_name.as_str()), ("map", "Map"));
+        let w = widget_names("VideoPlayer", &p).unwrap();
+        assert_eq!((w.kind.as_str(), w.type_name.as_str()), ("video_player", "VideoPlayer"));
+        let v = names("video").unwrap();
+        assert_eq!(widget_names("video", &v).unwrap().type_name, "VideoView");
+        assert!(widget_names("1x", &p).is_err() && widget_names("a b", &p).is_err());
+    }
+
+    #[test]
+    fn puts_the_widget_entry_before_the_native_tables() {
+        let t = "[plugin]\na = 1\n\n[rust]\nc = 1\n\n[ios]\nb = 2\n\n[android]\nd = 3\n";
+        let heads = |m: String| m.lines().filter(|l| l.starts_with('[')).map(String::from).collect::<Vec<_>>();
+        assert_eq!(heads(add_widget(t, "map")), ["[plugin]", "[rust]", "[[widget]]", "[ios]", "[android]"]);
+        let no_ios = "[plugin]\na = 1\n\n[android]\nd = 3\n";
+        assert_eq!(heads(add_widget(no_ios, "map")), ["[plugin]", "[[widget]]", "[android]"]);
+        assert!(add_widget("[plugin]\na = 1\n", "map").contains("kind = \"map\""));
     }
 
     #[test]

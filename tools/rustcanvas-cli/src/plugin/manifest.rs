@@ -24,7 +24,8 @@ pub struct Manifest {
     pub constructor: String,
     pub ios: Option<Ios>,
     pub android: Option<Android>,
-    /// `[[widget]] kind = ".."` entries: reserved for native widget plugins (read, not acted on yet).
+    /// `[[widget]] kind = ".."` entries: the view kinds of a native widget plugin. `plugin check` compares them with
+    /// `Plugin::widgets()` and with the Swift and Kotlin `makeWidget`.
     pub widgets: Vec<String>,
 }
 
