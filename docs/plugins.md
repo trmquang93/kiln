@@ -144,7 +144,7 @@ Credentials are read **only from environment variables**, checked for presence, 
 | --- | --- |
 | crates.io | `CARGO_REGISTRY_TOKEN` |
 | Maven Central | `MAVEN_USERNAME`, `MAVEN_PASSWORD` (Portal token), `ORG_GRADLE_PROJECT_signingInMemoryKey`, `ORG_GRADLE_PROJECT_signingInMemoryKeyPassword` |
-| GitHub Packages | `GITHUB_TOKEN` (`write:packages`); also set `[android] repository` in the manifest so consumers get the repo line |
+| GitHub Packages | `GITHUB_ACTOR` (your GitHub user name) and `GITHUB_TOKEN` (`write:packages`); the manifest's repository must be a `github.com/<owner>/<repo>` URL (the upload goes to `maven.pkg.github.com/<owner>/<repo>`); also set `[android] repository` in the manifest so consumers get the repo line |
 
 The generated `release.yml` (run by hand from the Actions tab, with the bump and Maven target as inputs) passes them from repository secrets.
 
