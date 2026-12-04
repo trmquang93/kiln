@@ -14,7 +14,6 @@ path = "src/bin/reflex.rs"
 
 [dependencies]
 rustcanvas = { path = "../../rustcanvas" }
-rustcanvas-webview = { path = "../../plugins/rustcanvas-webview" }
 serde_json = { workspace = true }
 uniffi = { workspace = true }
 

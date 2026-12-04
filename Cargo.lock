@@ -453,7 +453,6 @@ name = "native_app"
 version = "0.1.0"
 dependencies = [
  "rustcanvas",
- "rustcanvas-webview",
  "serde_json",
  "uniffi",
 ]
@@ -591,14 +590,6 @@ dependencies = [
 
 [[package]]
 name = "rustcanvas-plugin-battery"
-version = "0.1.0"
-dependencies = [
- "rustcanvas",
- "serde_json",
-]
-
-[[package]]
-name = "rustcanvas-webview"
 version = "0.1.0"
 dependencies = [
  "rustcanvas",
