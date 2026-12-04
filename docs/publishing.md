@@ -36,6 +36,26 @@ If a publish prints `no matching package` or a dependency error, wait about a mi
 - Bump `version` in the crate's `Cargo.toml` (and `Cargo.lock` follows), commit, tag `v<version>`; only then publish.
 - `rust-version` (MSRV) is **not set**: the dependencies need Rust 1.85 or newer (taffy, skrifa), but the code was only built with the current stable, so no lower claim has been tested. Set it once a build on that toolchain is proven.
 
+## Releasing 0.1.x
+
+`rustcanvas` 0.1.1 (the swipe-back release, see [CHANGELOG.md](../CHANGELOG.md)) goes **first**. `rustcanvas-cli` 0.1.1 embeds the scaffold and its scaffolded apps depend on `rustcanvas = "0.1.1"` from the registry, so the CLI is published only after `cargo search rustcanvas` shows 0.1.1 (the crates.io index can lag by about a minute). The framework version never depends on the CLI, so a CLI-only fix does not need a framework release.
+
+On the release commit (clean tree, `Cargo.lock` committed):
+
+```bash
+cargo test --workspace
+cargo publish --dry-run -p rustcanvas
+cargo login                                   # only if you are not logged in; paste the token when asked
+cargo publish -p rustcanvas
+git tag v0.1.1 && git push origin v0.1.1      # the CHANGELOG compare link points at this tag
+cargo search rustcanvas                       # repeat until it prints rustcanvas = "0.1.1"
+cargo publish --dry-run -p rustcanvas-cli     # now resolves rustcanvas 0.1.1 from the registry
+cargo publish -p rustcanvas-cli
+cargo install rustcanvas-cli --version 0.1.1  # smoke test from the registry
+```
+
+The `rustcanvas-cli` bump to 0.1.1 is its own commit. Tag the CLI release `rustcanvas-cli-v0.1.1` (the `v<version>` tag is the framework's).
+
 ## The embedded scaffold (rustcanvas-cli 0.1.1)
 
 `rustcanvas new`, `plugin new`, `plugin add` and `build` need `skills/`, `hosts/` and `examples/counter`, which live outside the crate (a published crate cannot reference `../../`). 0.1.0 therefore only worked from a repository checkout; 0.1.1 embeds them.
