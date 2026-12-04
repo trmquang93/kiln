@@ -3,6 +3,8 @@
 # emulator or phone, and pulls its screenshots.
 #   make-rustcanvas-host.sh gestures /tmp/x && android-gestures-test.sh <adb-serial> [host-root=/tmp/x] [evidence-dir]
 # Needs network the first time (androidx.test and UiAutomator are not in the host's offline cache).
+# In-place sed that works with both BSD (macOS) and GNU (Linux) sed: `sed -i ''` is BSD-only. Last argument is the file.
+sedi() { local f="${!#}" t; t="$(mktemp)" && sed "${@:1:$#-1}" "$f" > "$t" && cat "$t" > "$f"; local rc=$?; rm -f "$t"; return $rc; }
 set -euo pipefail
 SERIAL="${1:?usage: android-gestures-test.sh <adb-serial> [host-root] [evidence-dir]}"
 ROOT="${2:-/tmp/rustcanvas-bench}"
@@ -14,7 +16,7 @@ T="$A/app/src/androidTest/kotlin/${PKG//.//}"
 mkdir -p "$T"
 cp "$REPO/bench/android-gestures/PinchTest.kt" "$T/"
 grep -q androidx.test.runner "$A/app/build.gradle.kts" || {
-  sed -i '' 's|^    buildFeatures { compose = true }|    buildFeatures { compose = true }\n    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }|' "$A/app/build.gradle.kts"
+  sedi 's|^    buildFeatures { compose = true }|    buildFeatures { compose = true }\n    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }|' "$A/app/build.gradle.kts"
   cat >> "$A/app/build.gradle.kts" <<'GRADLE'
 
 dependencies {

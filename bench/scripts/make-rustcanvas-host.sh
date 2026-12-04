@@ -3,6 +3,8 @@
 #   make-rustcanvas-host.sh <todo|game2048|counter|gestures|plugin_demo|native_widget|native> [dest-root]   (default: /tmp/rustcanvas-bench)
 # The example crate is copied in (not linked), so the host project is self-contained. Reuses the
 # repo's reference hosts (hosts/ios, hosts/android) and the native project shell in skills/rustcanvas/templates/ (shared with the scaffold).
+# In-place sed that works with both BSD (macOS) and GNU (Linux) sed: `sed -i ''` is BSD-only. Last argument is the file.
+sedi() { local f="${!#}" t; t="$(mktemp)" && sed "${@:1:$#-1}" "$f" > "$t" && cat "$t" > "$f"; local rc=$?; rm -f "$t"; return $rc; }
 set -euo pipefail
 EX="${1:-}"   # the folder under examples/ (the crate is named like it, except `native`, which is the crate `native_app`)
 CRATE="${1:?usage: make-rustcanvas-host.sh <todo|game2048|counter|gestures|plugin_demo|native_widget|native> [dest-root]}"
@@ -31,7 +33,7 @@ mkdir -p "$K/${BUNDLE//.//}"
 mv "$K/__BUNDLE_PATH__"/* "$K/${BUNDLE//.//}/"
 rmdir "$K/__BUNDLE_PATH__"
 grep -rIl '__[A-Z_]*__' "$DEST" | while read -r f; do
-  sed -i '' -e "s/__APP_NAME__/$NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$f"
+  sedi -e "s/__APP_NAME__/$NAME/g" -e "s/__BUNDLE_ID__/$BUNDLE/g" -e "s/__CRATE__/$CRATE/g" "$f"
 done
 find "$DEST" -depth -name '*__APP_NAME__*' | while read -r f; do mv "$f" "$(dirname "$f")/$(basename "$f" | sed "s/__APP_NAME__/$NAME/g")"; done
 chmod +x "$DEST"/build-*.sh
@@ -68,7 +70,7 @@ lto = true
 strip = true
 TOML
 rm -f "$DEST/$CRATE/src/bin/reflex.rs"
-sed -i '' '/^\[\[bin\]\]$/{N;N;/reflex/d;}' "$DEST/$CRATE/Cargo.toml"
+sedi '/^\[\[bin\]\]$/{N;N;/reflex/d;}' "$DEST/$CRATE/Cargo.toml"
 
 # The repo's reference host views.
 cp "$REPO/hosts/ios/ContentView.swift" "$DEST/ios/$NAME/ContentView.swift"
@@ -140,5 +142,5 @@ else
 fi
 
 # Release builds must be installable: sign them with the debug key (benchmark only).
-sed -i '' 's|^    buildFeatures { compose = true }|    buildFeatures { compose = true }\n    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }|' "$DEST/android/app/build.gradle.kts"
+sedi 's|^    buildFeatures { compose = true }|    buildFeatures { compose = true }\n    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }|' "$DEST/android/app/build.gradle.kts"
 echo "$DEST"
