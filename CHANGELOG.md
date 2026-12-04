@@ -2,6 +2,20 @@
 
 Changes to the `rustcanvas` crate. The `rustcanvas-cli` crate is versioned independently (see [docs/publishing.md](docs/publishing.md)). Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [SemVer](https://semver.org/) (below 1.0 a breaking change is a minor bump).
 
+## [0.1.2]
+
+### Added
+- Colour sprites. `DrawCmd::Sprite` and `Ui::sprite(name, rect)` / `Ui::sprite_with(name, rect, SpriteOpts)` paint a bundled image in its own colours (`Ui::image` stays a template: alpha plus one tint). `SpriteOpts`: `src` crop in pixels, `rot` (radians, clockwise) around `pivot` (fractions of the rect), `flip_x`, `flip_y`, `tint` (multiplies each channel and the alpha). Rotation is draw-only: `hit` / `hit_labeled` use the unrotated rect. `shift_since`, `transform_since` and clip culling handle it like an image (a rotated sprite is culled by its rotated bounds, `DrawCmd::bounds`).
+- `Ui::line(a, b, width, color)` and `DrawCmd::Line`: a straight line with round caps.
+- Atlases. `App::atlases() -> Vec<AtlasAsset>`: one PNG with named frames (`AtlasAsset { name, png, frames: Vec<(String, [u32; 4])> }`); `ui.sprite("<frame>", rect)` draws a frame. The runtime points such a sprite at its atlas and the frame's rect, so hosts decode each atlas once and need no atlas code. `host_images` lists what a host decodes.
+- `examples/sprites`: colour art drawn eight ways plus lines and atlas frames, with flow tests.
+
+### Changed
+- The UniFFI `DrawCmd` has the `Sprite` and `Line` variants and `UiApp::images()` also returns the atlas PNGs: use the hosts from this release (a host built from 0.1.1 fails to compile against the new enum).
+
+### rustcanvas-cli 0.1.2
+- Fixed: `rustcanvas build android` (and `plugin add`) regenerated `RustCanvasPlugins.kt` with the iOS bundle id's case in the `package` line and the folder (`com.acme.ArcherMaster`) instead of the Android `applicationId` (`com.acme.archermaster`). `dev android` and `agent android` also use the `applicationId` now.
+
 ## [0.1.1]
 
 ### Added
@@ -18,5 +32,6 @@ Changes to the `rustcanvas` crate. The `rustcanvas-cli` crate is versioned indep
 
 First release: the framework (`App`, `Ui`, runtime, flex layout, scroll areas and virtualized lists, gesture arena with pinch, `Nav` with slide transitions, shaped text layout, accessibility tree, agent API and headless renderer behind the `render` feature, `host!` bindings, plugin API).
 
+[0.1.2]: https://github.com/trmquang93/rustcanvas/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/trmquang93/rustcanvas/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/trmquang93/rustcanvas/releases/tag/v0.1.0

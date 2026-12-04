@@ -11,7 +11,7 @@ There is **no** `rustcanvas-plugin-kit` crate. That name is the Android Gradle m
 
 ## Order
 
-Neither crate depends on a workspace crate by path (`rustcanvas` has only registry dependencies; `rustcanvas-cli` needs `serde_json` and `toml`, not `rustcanvas`), so either can go first and no wait is needed between them. Publish `rustcanvas` first anyway (the CLI's README links to it). Publish `rustcanvas-cli` 0.1.1 (not 0.1.0, already on the registry); `rustcanvas` stays at 0.1.0 unless it changed. Nothing else is published: the examples and `bench` are apps, `tools/uniffi-bindgen` is a local runner, and `plugins/rustcanvas-webview` (which depends on `rustcanvas` with `version` + `path`) can be published after `rustcanvas` is on the registry, once its `repository` URL is real.
+Neither crate depends on a workspace crate by path (`rustcanvas` has only registry dependencies; `rustcanvas-cli` needs `serde_json` and `toml`, not `rustcanvas`), so either can go first and no wait is needed between them. Publish `rustcanvas` first anyway (the CLI's README links to it). Publish `rustcanvas` 0.1.2 and `rustcanvas-cli` 0.1.2 (0.1.0 and 0.1.1 are not to be republished). Nothing else is published: the examples and `bench` are apps, `tools/uniffi-bindgen` is a local runner, and `plugins/rustcanvas-webview` (which depends on `rustcanvas` with `version` + `path`) can be published after `rustcanvas` is on the registry, once its `repository` URL is real.
 
 ## Commands
 
@@ -24,7 +24,7 @@ cargo publish --dry-run -p rustcanvas-cli
 cargo login                                  # paste a token from crates.io/settings/tokens when asked
 cargo publish -p rustcanvas
 cargo publish -p rustcanvas-cli
-cargo install rustcanvas-cli --version 0.1.1 # smoke test from the registry (0.1.0 only works from a checkout: skip it)
+cargo install rustcanvas-cli --version 0.1.2 # smoke test from the registry (0.1.0 only works from a checkout: skip it)
 ```
 
 If a publish prints `no matching package` or a dependency error, wait about a minute for the crates.io index and run it again. After a path dependency to a published crate exists (a future crate that depends on `rustcanvas`), publish in dependency order and wait for `cargo search <crate>` to show the new version before the next one.
@@ -36,9 +36,9 @@ If a publish prints `no matching package` or a dependency error, wait about a mi
 - Bump `version` in the crate's `Cargo.toml` (and `Cargo.lock` follows), commit, tag `v<version>`; only then publish.
 - `rust-version` (MSRV) is **not set**: the dependencies need Rust 1.85 or newer (taffy, skrifa), but the code was only built with the current stable, so no lower claim has been tested. Set it once a build on that toolchain is proven.
 
-## Releasing 0.1.x
+## Releasing 0.1.2
 
-`rustcanvas` 0.1.1 (the swipe-back release, see [CHANGELOG.md](../CHANGELOG.md)) goes **first**. `rustcanvas-cli` 0.1.1 embeds the scaffold and its scaffolded apps depend on `rustcanvas = "0.1.1"` from the registry, so the CLI is published only after `cargo search rustcanvas` shows 0.1.1 (the crates.io index can lag by about a minute). The framework version never depends on the CLI, so a CLI-only fix does not need a framework release.
+`rustcanvas` 0.1.2 (colour sprites, line, atlas; see [CHANGELOG.md](../CHANGELOG.md)) goes **first**. `rustcanvas-cli` 0.1.2 embeds the scaffold and its scaffolded apps depend on `rustcanvas = "0.1.2"` from the registry, so the CLI is published only after `cargo search rustcanvas` shows 0.1.2 (the crates.io index can lag by about a minute). The framework version never depends on the CLI, so a CLI-only fix does not need a framework release.
 
 On the release commit (clean tree, `Cargo.lock` committed):
 
@@ -47,16 +47,16 @@ cargo test --workspace
 cargo publish --dry-run -p rustcanvas
 cargo login                                   # only if you are not logged in; paste the token when asked
 cargo publish -p rustcanvas
-git tag v0.1.1 && git push origin v0.1.1      # the CHANGELOG compare link points at this tag
-cargo search rustcanvas                       # repeat until it prints rustcanvas = "0.1.1"
-cargo publish --dry-run -p rustcanvas-cli     # now resolves rustcanvas 0.1.1 from the registry
+git tag v0.1.2 && git push origin v0.1.2      # the CHANGELOG compare link points at this tag
+cargo search rustcanvas                       # repeat until it prints rustcanvas = "0.1.2"
+cargo publish --dry-run -p rustcanvas-cli     # now resolves rustcanvas 0.1.2 from the registry
 cargo publish -p rustcanvas-cli
-cargo install rustcanvas-cli --version 0.1.1  # smoke test from the registry
+cargo install rustcanvas-cli --version 0.1.2  # smoke test from the registry
 ```
 
-The `rustcanvas-cli` bump to 0.1.1 is its own commit. Tag the CLI release `rustcanvas-cli-v0.1.1` (the `v<version>` tag is the framework's).
+The `rustcanvas-cli` bump to 0.1.2 is its own commit. Tag the CLI release `rustcanvas-cli-v0.1.2` (the `v<version>` tag is the framework's).
 
-## The embedded scaffold (rustcanvas-cli 0.1.1)
+## The embedded scaffold (rustcanvas-cli 0.1.1 and later)
 
 `rustcanvas new`, `plugin new`, `plugin add` and `build` need `skills/`, `hosts/` and `examples/counter`, which live outside the crate (a published crate cannot reference `../../`). 0.1.0 therefore only worked from a repository checkout; 0.1.1 embeds them.
 
