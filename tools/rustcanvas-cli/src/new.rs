@@ -160,7 +160,7 @@ pub fn rustcanvas_root(flag: Option<&str>) -> Result<PathBuf, Fail> {
         .into_iter()
         .find(|p| is_rustcanvas_root(p))
         .and_then(|p| p.canonicalize().ok())
-        .ok_or_else(|| Fail::new("rustcanvas checkout not found: pass --rustcanvas <path> or set RUSTCANVAS=<path> (it must contain skills/rustcanvas)"))
+        .ok_or_else(|| Fail::new("rustcanvas checkout not found: this command copies the starter app, host views and skill from the repository (not shipped in the crate). Run `git clone https://github.com/trmquang93/rustcanvas`, then pass --rustcanvas <path> or set RUSTCANVAS=<path> (it must contain skills/rustcanvas)"))
 }
 
 #[cfg(test)]

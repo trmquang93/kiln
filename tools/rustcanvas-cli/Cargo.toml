@@ -5,7 +5,9 @@ edition = "2021"
 description = "The `rustcanvas` command: scaffold, build and run rustcanvas apps for iOS and Android (scriptable, --json)."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/trmquang93/rustcanvas"
-publish = false
+readme = "README.md"
+keywords = ["rustcanvas", "cli", "ios", "android", "scaffold"]
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "rustcanvas"
